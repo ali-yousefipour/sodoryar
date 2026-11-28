@@ -99,3 +99,24 @@
   .app-shell .main-wrap>.content :where(.heading h2,.card:not(.receipt):not(.invoice-paper)>h2){font-size:16px}
   .app-shell .main-wrap>.content .invoice-extras .extra-invoice-row{align-items:stretch}
 }
+
+/* Company dashboard and IAM workspace: responsive, compact, consistent. */
+.sy-page-heading,.sy-subscription-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.sy-page-heading h1{margin:0!important}.sy-page-heading p{margin:4px 0 0}
+.content .sy-subscription{border-inline-start:4px solid #2b9b8e!important}
+.sy-subscription-heading h2{margin:0!important}
+.sy-subscription-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
+.sy-subscription-values>div{background:#f6f5fb;border-radius:12px;padding:13px;display:grid;gap:5px}
+.sy-subscription-values small{color:#68677a;font-size:12px}
+.sy-subscription-values strong{color:#46367f;font-size:clamp(17px,2vw,24px);font-weight:850}
+.content .sy-user-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+.sy-tabs{display:flex;gap:6px;flex-wrap:wrap;padding:6px;border:1px solid #e1dfeb;border-radius:14px;background:#fff;margin:16px 0}
+.content .sy-tabs button{flex:1 1 auto;background:#f6f5fa;color:#52496d;box-shadow:none;min-height:44px;padding:8px 12px}
+.content .sy-tabs button[aria-pressed=true]{background:#56439b;color:#fff}
+.sy-tabset [data-sy-panel][hidden]{display:none!important}
+.sy-user-create{width:min(94vw,780px);max-height:88vh;max-height:88dvh;overflow-y:auto}
+.sy-user-create .choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.sy-user-create .choice{min-height:40px;padding:7px 10px;align-items:center}
+.sy-user-create fieldset{min-width:0}
+.sy-user-create .dialog-actions{position:sticky;bottom:0;background:#fff;padding:10px 0;border-top:1px solid #e1dfeb}
+@media(max-width:600px){.content .sy-user-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.sy-user-create .choices{grid-template-columns:1fr}.sy-tabs button{flex:1 1 40%}.sy-subscription-values{gap:7px}.sy-subscription-values>div{padding:10px}.sy-page-heading>button{width:100%}}
