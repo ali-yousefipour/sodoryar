@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 function bank_reconciliation_ready(): bool {
-    return (int)query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('invoice_payment_bank_snapshot','bank_statement_entries','bank_reconciliation_links')")->fetchColumn()===3;
+    return (int)query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('invoice_payment_bank_snapshot','bank_statement_entries','bank_reconciliation_links','company_bank_accounts','pos_account_registry','invoice_void_refunds','expense_payments','expense_settlements','expense_returns')")->fetchColumn()===9;
 }
 function bank_reconciliation_guard(): int {
     require_permission('reports.view');require_permission('finance.reconcile');
