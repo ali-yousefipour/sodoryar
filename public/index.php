@@ -37,6 +37,7 @@ require __DIR__ . '/_private/src/photos.php';
 require __DIR__ . '/_private/src/reporting.php';
 require __DIR__ . '/_private/src/invoice_payments.php';
 require __DIR__ . '/_private/src/invoice_revisions.php';
+require __DIR__ . '/_private/src/bank_reconciliation.php';
 require __DIR__ . '/_private/src/invoice_numbers.php';
 require __DIR__ . '/_private/src/invoice_management.php';
 require __DIR__ . '/_private/src/global_search.php';
@@ -141,7 +142,7 @@ if ($page==='dashboard_detail') {
     if ($_SERVER['REQUEST_METHOD']!=='GET') { http_response_code(405); exit; }
     try {
         $key=$_GET['key']??'';
-        if(!is_string($key)||!in_array($key,['today_count','month_count','today_total','month_total','receipts_today','cash_today','pos_today','due_total','unsettled_count','open_cashboxes','pending_cashboxes','unreviewed_issues','customers','services','invoices','revenue'],true)){http_response_code(400);exit;}
+        if(!is_string($key)||!in_array($key,['today_count','month_count','today_total','month_total','receipts_today','cash_today','pos_today','due_total','credit_total','unsettled_count','open_cashboxes','pending_cashboxes','unreviewed_issues','customers','services','invoices','revenue'],true)){http_response_code(400);exit;}
         if($key==='customers'&&!can('customers.view')){http_response_code(403);echo json_encode(['error'=>'دسترسی به اطلاعات رانندگان مجاز نیست.'],JSON_UNESCAPED_UNICODE);exit;}
         $today=date('Y-m-d');
         [$jy,$jm]=gregorian_to_jalali((int)date('Y'),(int)date('n'),(int)date('j'));
@@ -244,6 +245,11 @@ try {
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && $page !== 'login') {
         verify_csrf();
         $action = (string) ($_POST['action'] ?? '');
+        if ($page==='finance_center' && in_array($action,['bank_statement_add','bank_match','bank_map_receipt'],true)) {
+            match($action){'bank_statement_add'=>bank_statement_add($_POST),'bank_match'=>bank_match_statement($_POST),'bank_map_receipt'=>bank_map_legacy_receipt($_POST)};
+            $_SESSION['flash']='عملیات تطبیق بانکی ثبت شد.';
+            header('Location: ?page=finance_center&bank_reconciliation=1&account_id='.(int)($_POST['account_id']??0));exit;
+        }
         if ($action === 'select_company' && is_super()) {
             $id = filter_var($_POST['company_id'] ?? null, FILTER_VALIDATE_INT);
             if (!$id || !query('SELECT id FROM companies WHERE id=? AND is_active=1',[$id])->fetch()) throw new RuntimeException('شرکت معتبر نیست.');
@@ -1248,7 +1254,7 @@ foreach(query('SELECT * FROM companies ORDER BY id DESC')->fetchAll() as $c): $a
 <?php endif; endif; ?>
 <section class="dashboard-hero"><div><span class="hero-eyebrow">مرکز کنترل خدمات</span><h1>داشبورد <?=e($companyName ?: 'صدوریار')?></h1><p>نمای یکپارچه فعالیت‌های شرکت، وضعیت خدمات و امور مالی</p></div><div class="hero-actions"><?php if(can('invoices.create')): ?><a class="hero-button" href="?page=invoices">+ صدور فاکتور جدید</a><?php endif; ?><a class="hero-secondary" href="?page=profile">حساب کاربری</a></div></section>
 <?php if(!can('reports.view')): ?><div class="card"><h2>خوش آمدید</h2><p class="muted">برای مشاهده گزارش‌های مالی، مدیر شرکت باید دسترسی مربوط را برای حساب شما فعال کند.</p></div><?php else: ?>
-<?php $validInvoice=database_table_exists('invoice_voids')?' AND NOT EXISTS(SELECT 1 FROM invoice_voids v WHERE v.invoice_id=invoices.id AND v.company_id=invoices.company_id)':''; $dashboardOwn=document_scope()==='own'; $dashboardScopeSql=$dashboardOwn?' AND user_id=?':''; $dashboardScopeParams=$dashboardOwn?[user()['id']]:[]; $stats=query('SELECT (SELECT COUNT(*) FROM customers WHERE company_id=?) customers,(SELECT COUNT(*) FROM services WHERE company_id=? AND is_active=1) services,(SELECT COUNT(*) FROM invoices WHERE company_id=?'.$dashboardScopeSql.$validInvoice.') invoices,(SELECT COALESCE(SUM(total_amount),0) FROM invoices WHERE company_id=?'.$dashboardScopeSql.$validInvoice.') revenue',array_merge([$tenant,$tenant,$tenant],$dashboardScopeParams,[$tenant],$dashboardScopeParams))->fetch(); ?>
+<?php $validInvoice=database_table_exists('invoice_voids')?' AND NOT EXISTS(SELECT 1 FROM invoice_voids v WHERE v.invoice_id=invoices.id AND v.company_id=invoices.company_id)':''; $dashboardOwn=document_scope()==='own'; $dashboardScopeSql=($dashboardOwn?' AND user_id=?':'').report_branch_sql((int)$tenant,'invoices.branch_id',$_GET['branch_id']??''); $dashboardScopeParams=$dashboardOwn?[user()['id']]:[]; $stats=query('SELECT (SELECT COUNT(*) FROM customers WHERE company_id=?) customers,(SELECT COUNT(*) FROM services WHERE company_id=? AND is_active=1) services,(SELECT COUNT(*) FROM invoices WHERE company_id=?'.$dashboardScopeSql.$validInvoice.') invoices,(SELECT COALESCE(SUM(total_amount),0) FROM invoices WHERE company_id=?'.$dashboardScopeSql.$validInvoice.') revenue',array_merge([$tenant,$tenant,$tenant],$dashboardScopeParams,[$tenant],$dashboardScopeParams))->fetch(); ?>
 <?php [$todayJy,$todayJm]=gregorian_to_jalali((int)date('Y'),(int)date('n'),(int)date('j')); $jalaliMonthStart=jalali_to_gregorian_date(sprintf('%04d-%02d-01',$todayJy,$todayJm)); $dashboardToday=date('Y-m-d'); $period=query('SELECT COALESCE(SUM(CASE WHEN COALESCE(invoice_date, DATE(created_at))=? THEN 1 ELSE 0 END),0) today_count,COALESCE(SUM(CASE WHEN COALESCE(invoice_date, DATE(created_at)) BETWEEN ? AND ? THEN 1 ELSE 0 END),0) month_count,COALESCE(SUM(CASE WHEN COALESCE(invoice_date, DATE(created_at))=? THEN total_amount ELSE 0 END),0) today_total,COALESCE(SUM(CASE WHEN COALESCE(invoice_date, DATE(created_at)) BETWEEN ? AND ? THEN total_amount ELSE 0 END),0) month_total FROM invoices WHERE company_id=?'.$dashboardScopeSql.$validInvoice,array_merge([$dashboardToday,$jalaliMonthStart,$dashboardToday,$dashboardToday,$jalaliMonthStart,$dashboardToday,$tenant],$dashboardScopeParams))->fetch(); ?>
 <div class="stats"><?php
 render_dashboard_stat('today_count','خدمات ثبت‌شده امروز',$period['today_count']);
@@ -1264,6 +1270,7 @@ render_dashboard_stat('receipts_today','کل دریافتی قطعی امروز'
 render_dashboard_stat('cash_today','دریافت نقدی امروز',$financeNow['cash_today'],'تومان');
 render_dashboard_stat('pos_today','دریافت کارتخوان امروز',$financeNow['pos_today'],'تومان؛ ثبت قطعی در سامانه');
 render_dashboard_stat('due_total','مانده کل مطالبات',$financeNow['due_total'],'تومان؛ اسناد معتبر');
+render_dashboard_stat('credit_total','بستانکاری مشتریان',$financeNow['credit_total'],'تومان؛ دریافت مازاد');
 render_dashboard_stat('unsettled_count','فاکتورهای تسویه‌نشده',$financeNow['unsettled_count']);
 render_dashboard_stat('open_cashboxes','صندوق‌های باز',$financeNow['open_cashboxes']);
 render_dashboard_stat('pending_cashboxes','صندوق‌های در انتظار تأیید',$financeNow['pending_cashboxes']);
@@ -1342,7 +1349,8 @@ foreach($invoiceTerminals as $terminal): if(branches_ready()&&!in_array((int)$te
 <section data-wizard-stage="4" class="invoice-panel" hidden><h2>بررسی نهایی فاکتور</h2><div data-wizard-review></div></section></div><p data-wizard-error role="alert" class="invoice-wizard-error"></p><div class="invoice-form-footer"><div class="invoice-footer-summary"><span>مبلغ فاکتور (تومان)</span><strong data-wizard-total>۰</strong></div><div class="invoice-footer-actions"><button type="button" class="secondary" data-wizard-cancel>انصراف</button><button type="button" class="secondary" data-wizard-prev hidden>مرحله قبل</button><button type="button" data-wizard-next>مرحله بعد</button><button type="submit" class="invoice-submit" hidden>ذخیره فاکتور</button><?php if(can('invoices.view') && can('invoices.print')): ?><button type="submit" data-print="1" hidden>ذخیره و چاپ</button><?php endif; ?><button type="submit" data-save-next="1" hidden>ذخیره و ثبت سند جدید</button></div></div></form></div></dialog>
 <?php endif; ?><?php if(can('invoices.view')): ?><div class="card invoice-history"><div class="invoice-history-heading"><div><h2>آخرین فاکتورها</h2><p>سوابق صدور، دریافت و مانده حساب</p></div><a href="?page=invoice_manager">مشاهده همه</a></div><?php render_invoices($tenant,50); ?></div><?php endif; ?>
 <?php elseif($page==='finance_center'): ?>
-<?php render_finance_presets((int)$tenant); ?>
+<?php if(can('finance.reconcile')): ?><p><a class="button-link" href="?page=finance_center&amp;bank_reconciliation=1">تطبیق گردش بانکی</a> <a class="button-link secondary" href="?page=finance_center">گزارش‌های تخصصی</a></p><?php endif; ?>
+<?php if(isset($_GET['bank_reconciliation'])&&can('finance.reconcile')){try{render_bank_reconciliation((int)$tenant);}catch(Throwable $ex){echo '<p class="error">'.e(public_operation_error($ex)).'</p>';}}else render_finance_presets((int)$tenant); ?>
 <?php elseif($page==='reports'): ?>
 <h1>گزارش‌گیری پیشرفته</h1><p class="muted">فیلتر براساس تاریخ، کاربر، نوع پرداخت، شماره فاکتور و کد ملی راننده</p>
 <?php render_report_filters('reports',$reportFilter); $reportData=invoice_report($tenant,$reportFilter); ?>
