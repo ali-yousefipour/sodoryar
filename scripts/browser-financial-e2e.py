@@ -570,6 +570,8 @@ def main() -> None:
         manager_a.screenshot(path=str(OUTPUT / "settings-mobile.png"), full_page=True)
         # Exercise branch editing and recoverable archiving only in the guarded disposable site.
         manager_a.goto(f"{ORIGIN}/?page=branches")
+        manager_a.locator('[data-dialog-open="syBranchCreate"]').click()
+        expect(manager_a.locator('#syBranchCreate')).to_be_visible()
         branch_add = manager_a.locator('form').filter(has=manager_a.locator('input[name="number"]'))
         branch_add.locator('[name="number"]').fill('887')
         branch_add.locator('[name="name"]').fill('CI branch lifecycle')
@@ -593,6 +595,8 @@ def main() -> None:
         branch_card.locator('[name="is_active"]').check()
         branch_card.get_by_role('button', name='ذخیره شعبه', exact=True).click()
         manager_a.goto(f"{ORIGIN}/?page=branch_users")
+        manager_a.locator('[data-dialog-open="syBranchAssign"]').click()
+        expect(manager_a.locator('#syBranchAssign')).to_be_visible()
         assignment = manager_a.locator('form').filter(has=manager_a.locator('[name="action"][value="assign"]'))
         assignment.locator('[name="branch_id"]').select_option(branch_id)
         assigned_user = assignment.locator('[name="user_id"]').input_value()
@@ -624,6 +628,39 @@ def main() -> None:
                     raise AssertionError(
                         f"{route} overflows {width}px viewport ({document_width}px > {actual_viewport}px)"
                     )
+            # Open actual modal entrypoints and check viewport / composite date geometry.
+            for route, trigger, dialog_id in (
+                ("customers", '[data-dialog-open="syDriverCreate"]', "syDriverCreate"),
+                ("customers", '[data-dialog-open="syDriverLink"]', "syDriverLink"),
+                ("users", '[data-dialog-open="syCreateUser"]', "syCreateUser"),
+                ("services", '[data-dialog-open="serviceCreate"]', "serviceCreate"),
+                ("branches", '[data-dialog-open="syBranchCreate"]', "syBranchCreate"),
+                ("branch_users", '[data-dialog-open="syBranchAssign"]', "syBranchAssign"),
+                ("bank_accounts", '[data-dialog-open="syAccountCreate"]', "syAccountCreate"),
+                ("cashbox", '[data-dialog-open="syRegisterCreate"]', "syRegisterCreate"),
+                ("cashbox", '[data-dialog-open="syShiftStart"]', "syShiftStart"),
+                ("invoices", "#invoiceWizardOpen", "invoiceWizard"),
+            ):
+                manager_a.goto(f"{ORIGIN}/?page={route}")
+                opener = manager_a.locator(trigger)
+                expect(opener).to_be_visible()
+                opener.click()
+                dialog = manager_a.locator(f"#{dialog_id}")
+                expect(dialog).to_be_visible()
+                bounds = dialog.bounding_box()
+                assert bounds and bounds["x"] >= -2 and bounds["x"] + bounds["width"] <= width + 2, f"{dialog_id} exceeds {width}px viewport"
+                assert dialog.evaluate("(el) => el.scrollWidth <= el.clientWidth + 2"), f"{dialog_id} horizontal overflow at {width}px"
+                if dialog_id == "invoiceWizard":
+                    date = dialog.locator(".invoice-date-picker")
+                    picker = date.locator("[data-jalali-open]").bounding_box()
+                    today = date.locator("[data-jalali-today]").bounding_box()
+                    container = date.bounding_box()
+                    assert picker and today and container
+                    assert abs(picker["y"] - today["y"]) <= 3, "Date controls are not aligned"
+                    assert picker["x"] >= container["x"] - 2 and today["x"] >= container["x"] - 2
+                    assert max(picker["x"] + picker["width"], today["x"] + today["width"]) <= container["x"] + container["width"] + 2
+                manager_a.keyboard.press("Escape")
+                expect(dialog).not_to_be_visible()
             manager_a.goto(f"{ORIGIN}/?page=receipt&id={invoice_id.group(1)}")
             expect(manager_a.locator(".receipt")).to_be_visible()
             assert manager_a.evaluate("document.documentElement.scrollWidth") <= width + 2, (
