@@ -231,3 +231,37 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
  .app-shell .content :is(.form-grid,.company-form-grid,.invoice-details-grid){grid-template-columns:minmax(0,1fr)}
  .app-shell .content :is(.company-dialog-heading,.invoice-panel-heading,.settings-panel-heading){flex-wrap:wrap}
 }
+
+/* Dense desktop controls, including standalone toolbars and later module rules.
+   Keep multiline text and touch layouts usable; no print changes. */
+@media screen and (min-width:901px){
+ .app-shell{--ui-control:30px;--ui-pad:4px 8px;--ui-gap:7px}
+ .app-shell .main-wrap>.content :is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select):not(.receipt *):not(.invoice-paper *){
+   box-sizing:border-box;height:30px!important;min-height:30px!important;font-size:12px!important;line-height:1.5!important;padding:4px 8px!important;margin-block:0;max-width:100%;border-radius:7px!important
+ }
+ .app-shell .main-wrap>.content select:not([multiple]):not([size]){padding-inline-end:23px!important}
+ .app-shell .main-wrap>.content select:is([multiple],[size]){height:auto!important;min-height:64px!important}
+ .app-shell .main-wrap>.content textarea:not(.receipt *):not(.invoice-paper *){min-height:52px!important;padding:5px 8px!important;font-size:12px!important;line-height:1.55!important}
+ .app-shell .main-wrap>.content :is(button,.button-link):not(.stat):not(.jalali-day):not(.receipt *):not(.invoice-paper *){
+   min-height:30px!important;font-size:12px!important;line-height:1.4!important;padding:4px 9px!important;border-radius:7px!important
+ }
+ .app-shell .main-wrap>.content :is(.heading,.management-actions,.dialog-actions,.company-dialog-footer,.invoice-footer-actions,.invoice-page-actions,.company-hero-actions,.manager-quick-filters)>:is(button,.button-link,a.hero-button,a.hero-secondary){
+   width:auto!important;flex:0 0 auto;min-width:0!important;max-width:100%;align-self:center
+ }
+ .app-shell .main-wrap>.content .form-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:7px 10px}
+ .app-shell .main-wrap>.content .form-grid>button:not(.wide){justify-self:start;align-self:end;width:auto!important;min-width:90px!important}
+ .app-shell .main-wrap>.content .form-grid>.wide{grid-column:1/-1}
+ .app-shell .main-wrap>.content :is(.company-toolbar,.manager-filters,.sd-table-toolbar){gap:6px 9px;padding-block:6px;align-items:end}
+ .app-shell .main-wrap>.content :is(.company-toolbar,.sd-table-toolbar) input[type=search]{width:clamp(150px,19vw,260px)!important}
+ .app-shell .main-wrap>.content .sd-table-limit select,.app-shell .main-wrap>.content .sd-table-status select{width:auto!important;min-width:74px}
+ .app-shell .main-wrap>.content .money-input-shell{min-height:30px;height:auto;border-radius:7px}
+ .app-shell .main-wrap>.content .money-input-shell .money-input-unit{padding-inline:7px;font-size:10px}
+ .app-shell .main-wrap>.content .sd-sort-button{width:100%;padding:4px 8px!important;border-radius:0!important}
+ .app-shell .main-wrap>.content :is(.company-jalali-field,.jalali-field,.invoice-date-picker) button{width:100%;min-height:30px!important}
+ .app-shell .main-wrap>.content .jalali-dialog button{padding:3px 5px!important}
+ .app-shell .main-wrap>.content #invoiceWizard textarea{height:auto!important;min-height:52px!important}
+ .app-shell .main-wrap>.content #invoiceWizard .payment-mode-group button{padding:4px 6px!important}
+}
+@media screen and (min-width:901px) and (pointer:coarse){
+ .app-shell .main-wrap>.content :is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select,button,.button-link):not(.receipt *):not(.invoice-paper *){min-height:44px!important;height:auto!important}
+}
