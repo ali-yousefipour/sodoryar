@@ -30,7 +30,7 @@ function dashboard_financial_snapshot(int $tenant): array {
          COALESCE(SUM(GREATEST(COALESCE(pay.paid,0)-i.total_amount,0)),0) total_credit,
         COALESCE(SUM(CASE WHEN COALESCE(pay.paid,0)<i.total_amount THEN 1 ELSE 0 END),0) unsettled
         FROM invoices i LEFT JOIN
-        (SELECT company_id,invoice_id,SUM(amount) paid FROM invoice_payments
+        (SELECT company_id,invoice_id,SUM('.invoice_net_payment_sql().') paid FROM invoice_payments
          WHERE company_id=? AND voided_at IS NULL GROUP BY company_id,invoice_id) pay
         ON pay.company_id=i.company_id AND pay.invoice_id=i.id
         WHERE i.company_id=?'.$scope.$activeInvoice,[$tenant,$tenant])->fetch();
@@ -94,7 +94,7 @@ function dashboard_detail(int $tenant,string $key,string $today,string $monthSta
     }elseif(in_array($key,['due_total','credit_total','unsettled_count'],true)){
         if(!invoice_payment_ledger_ready())return [[],[]];
         $headers=['شماره فاکتور','تاکسیران','مبلغ فاکتور','دریافتی',$key==='credit_total'?'بستانکاری (تومان)':'مانده (تومان)'];
-        $sql="SELECT i.invoice_number,$person customer,i.total_amount,COALESCE(pay.paid,0) paid FROM invoices i".$customer." LEFT JOIN (SELECT company_id,invoice_id,SUM(amount) paid FROM invoice_payments WHERE company_id=? AND voided_at IS NULL GROUP BY company_id,invoice_id) pay ON pay.company_id=i.company_id AND pay.invoice_id=i.id WHERE i.company_id=? AND COALESCE(pay.paid,0)".($key==='credit_total'?'>':'<')."i.total_amount".$scope.$valid;
+        $sql="SELECT i.invoice_number,$person customer,i.total_amount,COALESCE(pay.paid,0) paid FROM invoices i".$customer." LEFT JOIN (SELECT company_id,invoice_id,SUM(".invoice_net_payment_sql().") paid FROM invoice_payments WHERE company_id=? AND voided_at IS NULL GROUP BY company_id,invoice_id) pay ON pay.company_id=i.company_id AND pay.invoice_id=i.id WHERE i.company_id=? AND COALESCE(pay.paid,0)".($key==='credit_total'?'>':'<')."i.total_amount".$scope.$valid;
         foreach(query($sql.' ORDER BY i.id DESC',[$tenant,$tenant])->fetchAll() as $r)$rows[]=[display_financial_reference($r['invoice_number']),$r['customer'],money($r['total_amount']),money($r['paid']),money(abs(invoice_checked_total($r['total_amount'])-invoice_checked_total($r['paid'])))];
     }elseif(in_array($key,['open_cashboxes','pending_cashboxes'],true)){
         if(!cashbox_ready())return [[],[]];
