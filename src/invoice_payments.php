@@ -43,6 +43,7 @@ function invoice_refund_for_void(int $tenant,int $invoiceId,array $input): void 
         }else{
             $terminal=(int)$row['terminal_id'];
             if(!$terminal)throw new RuntimeException('کارتخوان دریافت اولیه نامشخص است؛ ابتدا مشخصات دریافت را اصلاح کنید.');
+            if(function_exists('bank_reconciliation_ready')&&bank_reconciliation_ready()&&!query('SELECT payment_id FROM invoice_payment_bank_snapshot WHERE company_id=? AND payment_id=?',[$tenant,$receiptId])->fetch())throw new RuntimeException('ابتدا مقصد بانکی دریافت اولیه را مستند کنید.');
             if($reference===(string)$row['tracking_number']||$reference===(string)$row['reference_number'])throw new RuntimeException('مرجع استرداد باید مستقل از مرجع دریافت اولیه باشد.');
         }
         query('INSERT INTO invoice_void_refunds(company_id,invoice_id,payment_id,branch_id,amount,method,terminal_id,cash_shift_id,cash_adjustment_id,reference,actor_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[$tenant,$invoiceId,$receiptId,$branch,$amount,$row['payment_method'],$terminal,$shift,$adjustment,$reference,$actor]);
@@ -130,6 +131,7 @@ function create_invoice_payment_rows(int $tenant,int $invoiceId,int $creator,arr
             $cashShift=branch_payment_shift($tenant,$creator,$branch,$row);
             query('INSERT INTO invoice_payments(company_id,invoice_id,branch_id,payment_method,amount,terminal_id,tracking_number,reference_number,paid_at,created_by,cash_shift_id) VALUES(?,?,?,?,?,?,?,?,NOW(),?,?)',
                 [$tenant,$invoiceId,$branch,$row['method'],$row['amount'],$row['terminal']??null,$row['tracking']?:null,$row['reference']?:null,$creator,$cashShift]);
+            if(function_exists('bank_snapshot_pos_receipt'))bank_snapshot_pos_receipt($tenant,$invoiceId,(int)db()->lastInsertId(),$creator,$row);
             continue;
         }
         $terminal=$row['terminal']??null;
@@ -144,6 +146,7 @@ function create_invoice_payment_rows(int $tenant,int $invoiceId,int $creator,arr
             query('INSERT INTO invoice_payments (company_id,invoice_id,payment_method,amount,terminal_id,tracking_number,reference_number,paid_at,created_by) VALUES (?,?,?,?,?,?,?,NOW(),?)',
                 [$tenant,$invoiceId,$row['method'],$row['amount'],$terminal,$row['tracking']!==''?$row['tracking']:null,$row['reference']?:null,$creator]);
         }
+        if(function_exists('bank_snapshot_pos_receipt'))bank_snapshot_pos_receipt($tenant,$invoiceId,(int)db()->lastInsertId(),$creator,$row);
     }
 }
 /** Company lock serializes receipt checks across different invoices and sessions. */
@@ -189,7 +192,9 @@ function invoice_followup_record(int $tenant,int $invoiceId,int $creator,array $
         $shift=branch_payment_shift($tenant,$creator,$branch,$row);
         query('INSERT INTO invoice_payments(company_id,invoice_id,branch_id,payment_method,amount,terminal_id,tracking_number,reference_number,paid_at,created_by,request_key,cash_shift_id) VALUES(?,?,?,?,?,?,?,?,NOW(),?,?,?)',
             [$tenant,$invoiceId,$branch,$row['method'],$row['amount'],$row['terminal']??null,$row['tracking']?:null,$row['reference']?:null,$creator,$key,$shift]);
-        return (int)db()->lastInsertId();
+        $paymentId=(int)db()->lastInsertId();
+        if(function_exists('bank_snapshot_pos_receipt'))bank_snapshot_pos_receipt($tenant,$invoiceId,$paymentId,$creator,$row);
+        return $paymentId;
     }
     $terminal=$row['terminal']??null;
     if ($terminal!==null && !query('SELECT id FROM pos_settings WHERE id=? AND company_id=? AND is_active=1',[$terminal,$tenant])->fetch()) {
@@ -204,7 +209,9 @@ function invoice_followup_record(int $tenant,int $invoiceId,int $creator,array $
         query('INSERT INTO invoice_payments (company_id,invoice_id,payment_method,amount,terminal_id,tracking_number,reference_number,paid_at,created_by,request_key) VALUES (?,?,?,?,?,?,?,NOW(),?,?)',
             [$tenant,$invoiceId,$row['method'],$row['amount'],$terminal,$row['tracking']!==''?$row['tracking']:null,$row['reference']?:null,$creator,$key]);
     }
-    return (int)db()->lastInsertId();
+    $paymentId=(int)db()->lastInsertId();
+        if(function_exists('bank_snapshot_pos_receipt'))bank_snapshot_pos_receipt($tenant,$invoiceId,$paymentId,$creator,$row);
+        return $paymentId;
 }
 
 /** Corrections are not new collections. Keep receipt identity, timestamp, creator and shift.
@@ -223,6 +230,12 @@ function correct_invoice_payment_rows(int $tenant,int $invoiceId,array $old,arra
         $paidAt=(string)$before['paid_at'];
         accounting_assert_write_open($tenant,substr($paidAt,0,10));
         $terminal=$after['terminal']??null;
+        if(function_exists('bank_reconciliation_ready')&&bank_reconciliation_ready()){
+            $changedMethod=$before['payment_method']!==$after['method']||(int)($before['terminal_id']??0)!==(int)($terminal??0);
+            $changedReference=(string)($before['tracking_number']??'')!==(string)($after['tracking']??'')||(string)($before['reference_number']??'')!==(string)($after['reference']??'');
+            if(bank_receipt_is_matched($tenant,(int)$before['id'])&&($changedMethod||$changedReference))throw new RuntimeException('دریافت تطبیق‌یافته با بانک قابل تغییر مستقیم نیست.');
+            if($changedMethod&&query('SELECT payment_id FROM invoice_payment_bank_snapshot WHERE company_id=? AND payment_id=?',[$tenant,$before['id']])->fetch())throw new RuntimeException('مقصد بانکی مستند دریافت قابل تغییر مستقیم نیست.');
+        }
         if(function_exists('branches_ready')&&branches_ready()){
             $receipt=query('SELECT branch_id,cash_shift_id,created_by FROM invoice_payments WHERE company_id=? AND invoice_id=? AND id=? FOR UPDATE',[$tenant,$invoiceId,$before['id']])->fetch();
             if(!$receipt)throw new RuntimeException('دریافت اولیه یافت نشد.');
