@@ -39,6 +39,8 @@ function driver_account_data(int $tenant,int $customerId,int $page=1): array {
         FROM invoices i'.$paymentJoin.'
         WHERE i.company_id=? AND i.customer_id=?'.$scope.$valid.'
         ORDER BY i.id DESC LIMIT 30 OFFSET '.(int)$offset,[$tenant,$customerId])->fetchAll();
+    $balances=query('SELECT COALESCE(SUM(GREATEST(i.total_amount-'.$paidExpr.',0)),0) due,COALESCE(SUM(GREATEST('.$paidExpr.'-i.total_amount,0)),0) credit FROM invoices i'.$paymentJoin.' WHERE i.company_id=? AND i.customer_id=?'.$scope.$valid,[$tenant,$customerId])->fetch();
+    $summary=array_merge($summary,$balances);
     $history=[];
     if($ledger) {
         $history=query('SELECT p.id,p.amount,p.payment_method,p.paid_at,p.tracking_number,
@@ -63,7 +65,7 @@ function render_driver_account(int $tenant,int $customerId): void {
     echo '<div class="stats"><article class="stat"><span>تعداد فاکتور معتبر</span><b>'.fa_digits((string)$data['summary']['invoices']).'</b></article>'
       .'<article class="stat"><span>جمع خدمات و فاکتورها</span><b>'.money_toman($invoiced).'</b></article>'
       .'<article class="stat"><span>جمع وجوه دریافت‌شده</span><b>'.money_toman($paid).'</b></article>'
-      .'<article class="stat"><span>مانده مطالبات</span><b>'.money_toman(max(0,$invoiced-$paid)).'</b></article></div>';
+      .'<article class="stat"><span>مانده مطالبات</span><b>' .money_toman($data['summary']['due']).'</b></article><article class="stat"><span>بستانکاری مشتری</span><b>'.money_toman($data['summary']['credit']).'</b></article></div>';
     echo '<div class="card"><h2>مشخصات پرونده</h2><p>خط فعالیت: '.e($customer['line_area']?:'ثبت نشده')
       .' | کد خط: '.e($customer['line_code']?:'ثبت نشده').'</p>'
       .'<p>نشانی: '.e($customer['address']?:'ثبت نشده').'</p></div>';
