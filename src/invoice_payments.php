@@ -170,7 +170,7 @@ function get_invoice_payment_rows(int $tenant,int $invoiceId): array {
 function invoice_payment_totals(int $tenant,int $invoiceId,int $total): array {
     $payments=get_invoice_payment_rows($tenant,$invoiceId);
     $paid=0; foreach($payments as $p){$amount=invoice_payment_amount($p['amount']);if($amount>PHP_INT_MAX-$paid)throw new RuntimeException('جمع دریافت‌ها خارج از محدوده مجاز است.');$paid+=$amount;}
-    return ['payments'=>$payments,'paid'=>$paid,'remaining'=>max(0,$total-$paid)];
+    return ['payments'=>$payments,'paid'=>$paid,'remaining'=>max(0,$total-$paid),'credit'=>max(0,$paid-$total)];
 }
 
 /** Follow-up collections require 017 and execute under the caller's locked invoice transaction. */
