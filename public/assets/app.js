@@ -40,6 +40,27 @@ document.addEventListener('DOMContentLoaded',()=>{
   refresh();
 });
 document.addEventListener('DOMContentLoaded',()=>{
+  document.querySelectorAll('[data-sy-user-search]').forEach(search=>{
+    const roster=search.closest('.sy-roster');
+    if(!roster)return;
+    const rows=[...roster.querySelectorAll('[data-sy-user-row]')];
+    const empty=roster.querySelector('[data-sy-user-empty]');
+    const fold=value=>String(value??'').normalize('NFKC').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\u064B-\u065F\u0670\u200C\u200D]/g,'').replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).toLowerCase().replace(/\s+/g,'');
+    const refresh=()=>{
+      const words=search.value.trim().split(/\s+/).map(fold).filter(Boolean);
+      let count=0;
+      rows.forEach(row=>{
+        const text=fold([...row.cells].slice(0,4).map(cell=>cell.textContent).join(' '));
+        const matches=words.every(word=>text.includes(word));
+        row.hidden=!matches;
+        if(matches)count++;
+      });
+      if(empty)empty.hidden=count>0;
+    };
+    search.addEventListener('input',refresh);search.addEventListener('search',refresh);
+    search.addEventListener('keydown',event=>{if(event.key==='Escape'&&search.value){search.value='';refresh();event.preventDefault();}});
+    refresh();
+  });
   document.querySelectorAll('[data-sy-tabs]').forEach(root=>{
     const buttons=[...root.querySelectorAll('[data-sy-tab]')];
     const panels=[...root.querySelectorAll('[data-sy-panel]')];
