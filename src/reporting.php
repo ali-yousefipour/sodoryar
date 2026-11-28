@@ -254,6 +254,10 @@ function financial_control_exceptions(int $tenant,array $filter,int $limit=100):
     }
     $items=query('SELECT i.invoice_number,i.total_amount,COALESCE(SUM(it.price),0) item_total FROM invoices i LEFT JOIN invoice_items it ON it.company_id=i.company_id AND it.invoice_id=i.id WHERE i.company_id=? AND i.invoice_date>=? AND i.invoice_date<?'.$scope.$active.' GROUP BY i.id,i.invoice_number,i.total_amount HAVING item_total<>i.total_amount ORDER BY i.id DESC LIMIT '.(int)$limit,[$tenant,$dateFrom,$toExclusive])->fetchAll();
     foreach($items as $row)$issues[]=['kind'=>'عدم تطابق اقلام و جمع فاکتور','invoice'=>$row['invoice_number'],'detail'=>'اقلام '.money_toman($row['item_total']).' / فاکتور '.money_toman($row['total_amount'])];
+    if(function_exists('bank_reconciliation_ready')&&bank_reconciliation_ready()){
+        $bankIssues=query("SELECT i.invoice_number,p.id,p.amount,s.payment_id,COALESCE(m.matched,0) matched FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id LEFT JOIN invoice_payment_bank_snapshot s ON s.company_id=p.company_id AND s.payment_id=p.id LEFT JOIN (SELECT company_id,event_id,SUM(amount) matched FROM bank_reconciliation_links WHERE event_type='invoice_pos' GROUP BY company_id,event_id) m ON m.company_id=p.company_id AND m.event_id=p.id WHERE p.company_id=? AND p.payment_method='pos' AND p.voided_at IS NULL AND p.paid_at>=? AND p.paid_at<? AND (s.payment_id IS NULL OR COALESCE(m.matched,0)<p.amount)".$paymentScope.$active." ORDER BY p.id DESC LIMIT ".(int)$limit,[$tenant,$dateFrom.' 00:00:00',$toExclusive.' 00:00:00'])->fetchAll();
+        foreach($bankIssues as $row)$issues[]=['kind'=>$row['payment_id']===null?'مقصد بانکی نامستند':'تطبیق بانکی تکمیل نشده','invoice'=>$row['invoice_number'],'detail'=>'رسید '.fa_digits((string)$row['id']).' — مبلغ '.money_toman($row['amount']).' — تطبیق '.money_toman($row['matched'])];
+    }
     return $issues;
 }
 
