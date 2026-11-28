@@ -257,7 +257,7 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
  .app-shell .main-wrap>.content .money-input-shell{min-height:30px;height:auto;border-radius:7px}
  .app-shell .main-wrap>.content .money-input-shell .money-input-unit{padding-inline:7px;font-size:10px}
  .app-shell .main-wrap>.content .sd-sort-button{width:100%;padding:4px 8px!important;border-radius:0!important}
- .app-shell .main-wrap>.content :is(.company-jalali-field,.jalali-field,.invoice-date-picker) button{width:100%;min-height:30px!important}
+ .app-shell .main-wrap>.content :is(.company-jalali-field,.jalali-field) button[data-jalali-open]{min-height:30px!important}
  .app-shell .main-wrap>.content .jalali-dialog button{padding:3px 5px!important}
  .app-shell .main-wrap>.content #invoiceWizard textarea{height:auto!important;min-height:52px!important}
  .app-shell .main-wrap>.content #invoiceWizard .payment-mode-group button{padding:4px 6px!important}
@@ -333,4 +333,31 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
 }
 @media screen and (max-width:600px){
  .app-shell .content .sy-resource-dialog .form-grid{grid-template-columns:minmax(0,1fr)}
+}
+
+/* Wizard is a composite component, not a generic full-width form. */
+@media screen {
+ .app-shell .main-wrap>.content #invoiceWizard .invoice-date-picker{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:6px;align-items:center;min-width:0;width:100%;margin:0}
+ .app-shell .main-wrap>.content #invoiceWizard .invoice-date-picker button[data-jalali-open]{width:100%!important;min-width:0!important;text-align:right;padding-inline:10px!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .app-shell .main-wrap>.content #invoiceWizard .invoice-date-picker button[data-jalali-today]{width:auto!important;min-width:52px!important;justify-self:end;padding-inline:10px!important;white-space:nowrap}
+ .app-shell .main-wrap>.content #invoiceWizard .invoice-details-grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:12px}
+ .app-shell .main-wrap>.content #invoiceWizard :is(.invoice-driver-field,.invoice-date-wrap){min-width:0;grid-template-rows:auto auto;align-content:start;gap:5px}
+ .app-shell .main-wrap>.content #invoiceWizard .invoice-wizard-body{padding:14px 18px}
+ .app-shell .main-wrap>.content #invoiceWizard .invoice-wizard-header{padding:14px 18px 10px}
+ .app-shell .main-wrap>.content #invoiceWizard .invoice-form-footer{padding:10px 18px;align-items:center}
+ .app-shell .main-wrap>.content #invoiceWizard .invoice-footer-summary strong{font-size:18px!important}
+ .app-shell .main-wrap>.content #invoiceWizard .invoice-footer-actions button{min-width:80px!important}
+ .app-shell .main-wrap>.content #invoiceWizard .invoice-panel{padding:14px!important}
+ .app-shell .main-wrap>.content #invoiceWizard .invoice-panel-heading{margin-block:8px 12px}
+ .app-shell .main-wrap>.content #invoiceWizard .invoice-help{line-height:1.6;min-width:0}
+}
+@media screen and (min-width:901px){
+ .app-shell .main-wrap>.content #invoiceWizard{width:min(820px,calc(100vw - 32px));max-width:calc(100vw - 32px)}
+ .app-shell .main-wrap>.content #invoiceWizard :is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select,button){min-height:36px!important}
+ .app-shell .main-wrap>.content #invoiceWizard :is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select){height:36px!important}
+}
+@media screen and (max-width:760px){
+ .app-shell .main-wrap>.content #invoiceWizard .invoice-details-grid{grid-template-columns:minmax(0,1fr)}
+ .app-shell .main-wrap>.content #invoiceWizard :is(.invoice-wizard-body,.invoice-wizard-header,.invoice-form-footer){padding:10px 12px}
+ .app-shell .main-wrap>.content #invoiceWizard .invoice-footer-actions button{min-width:0!important}
 }
