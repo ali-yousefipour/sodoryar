@@ -126,3 +126,32 @@
 #siteSidebar #primaryNav .nav-section-label[hidden],
 #siteSidebar #primaryNav [data-nav-empty][hidden]{display:none!important}
 #siteSidebar [data-nav-search-status]:not(:empty){display:block;color:#eee9ff;min-height:18px}
+
+/* Compact company roster and subscription summary. */
+.app-shell .content .sy-page-heading{padding:20px 0 12px;gap:16px}
+.app-shell .content .sy-user-metrics{display:grid;gap:12px;margin:0 0 16px}
+.app-shell .content .sy-user-metrics>.stat{display:flex;flex-direction:column;justify-content:center;min-height:100px;gap:9px;padding:18px;border:1px solid #e3dfef;border-radius:16px;background:#fff;color:#29263f;box-shadow:0 4px 15px #29263f08}
+.app-shell .content .sy-user-metrics>.stat>b{font-size:28px;color:#56439b;line-height:1.3}
+.app-shell .content .sy-user-metrics>.stat>span{font-size:12px;color:#68677a}
+.app-shell .content .sy-roster .heading{align-items:center;gap:16px;flex-wrap:wrap}
+.sy-roster-search{display:grid;gap:4px;min-width:180px;max-width:100%;width:280px}
+.sy-roster .table-person{gap:10px;align-items:center}
+.sy-roster .table-wrap{overflow-x:auto}
+.sy-roster tr[hidden],.sy-roster [data-sy-user-empty][hidden]{display:none!important}
+.sy-roster-actions{display:flex;gap:6px;flex-wrap:wrap}
+.sy-user-tools{width:min(94vw,640px);max-height:88dvh;overflow-y:auto}
+.sy-user-tools .permission-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.sy-user-tools .permission-list label{display:flex;align-items:center;gap:8px;padding:8px;border:1px solid #e1dfeb;border-radius:8px;white-space:normal}
+.sy-user-tools .photo-upload{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:20px}
+.sy-user-tools .photo-upload input{max-width:100%;min-width:0}
+.app-shell .content .sy-subscription{background:linear-gradient(115deg,#f5fbfa,#fff);border:1px solid #c9e8df;border-inline-start:4px solid #2b9b8e!important;border-radius:18px;padding:20px}
+.sy-subscription .sy-subscription-values>div{background:#ffffffd9;border:1px solid #e0eee9}
+@media(max-width:600px){
+ .app-shell .content .sy-user-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ .app-shell .content .sy-user-metrics>.stat{padding:10px 6px;min-height:82px}
+ .app-shell .content .sy-user-metrics>.stat>b{font-size:22px}
+ .app-shell .content .sy-user-metrics>.stat>span{font-size:10px}
+ .sy-roster-search{width:100%}
+ .sy-user-tools .permission-list{grid-template-columns:1fr}
+ .app-shell .content .sy-subscription{padding:12px}
+}
