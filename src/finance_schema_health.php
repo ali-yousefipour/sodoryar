@@ -20,6 +20,7 @@ function sodoryar_finance_schema_checks(): array {
         'گردش تأیید و پیوست خصوصی (۰۲۹)'=>['expense_policies','expense_branch_approvers','expense_mutation_requests','expense_attachments.content_hash','expenses.version','expenses.subtotal','expenses.extra_amount','expenses.discount_amount'],
         'استرداد واقعی فاکتور (۰۳۲)'=>['invoice_void_refunds','invoice_void_refunds.payment_id','invoice_void_refunds.cash_adjustment_id'],
         'اصلاحیه مالی فاکتور (۰۳۳)'=>['invoice_revisions','invoice_revisions.before_items','invoice_revisions.after_items'],
+        'استرداد بستانکاری (۰۳۵)'=>['invoice_void_refunds.request_key','invoice_void_refunds.request_hash','invoice_void_refunds.reason'],
         'تطبیق مستقل بانکی (۰۳۴)'=>['invoice_payment_bank_snapshot','bank_statement_entries','bank_reconciliation_links'],
     ];
     $tables=query('SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE()')->fetchAll(PDO::FETCH_COLUMN);
