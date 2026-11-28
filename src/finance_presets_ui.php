@@ -71,7 +71,7 @@ function render_finance_presets(int $tenant): void {
     echo '</select></label><button type="button" class="secondary" data-finance-favorite="'.e($f['type']).'" aria-pressed="false">☆ افزودن به علاقه‌مندی‌ها</button>';
     foreach(['from'=>'از تاریخ','to'=>'تا تاریخ'] as $key=>$label){
         $id='finance-preset-date-'.$key;
-        echo '<label for="'.$id.'">'.e($label).' (شمسی)</label><div class="jalali-field">'
+        echo '<label for="'.$id.'">'.e($label).'</label><div class="jalali-field">'
            .'<input id="'.$id.'" type="hidden" name="date_'.$key.'" value="'.e($f[$key]).'" data-jalali-iso>'
            .'<button type="button" class="secondary" data-jalali-open>انتخاب تاریخ</button></div>';
     }
