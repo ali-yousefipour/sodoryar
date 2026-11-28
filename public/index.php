@@ -1378,6 +1378,7 @@ foreach($invoiceTerminals as $terminal): if(branches_ready()&&!in_array((int)$te
 <?php elseif($page==='reports'): ?>
 <h1>گزارش‌گیری پیشرفته</h1><p class="muted">فیلتر براساس تاریخ، کاربر، نوع پرداخت، شماره فاکتور و کد ملی راننده</p>
 <?php render_report_filters('reports',$reportFilter); $reportData=invoice_report($tenant,$reportFilter); ?>
+<div class="sy-tabset" data-sy-tabs><div class="sy-tabs" role="group" aria-label="گزارش‌های مالی"><button type="button" data-sy-tab="results">نتایج فاکتورها</button><button type="button" data-sy-tab="payments">ریز دریافت‌ها</button><?php if(invoice_payment_ledger_ready()): ?><button type="button" data-sy-tab="issues">مغایرت‌ها</button><?php endif; ?></div><section data-sy-panel="results">
 <div class="stats"><article class="stat"><span>تعداد فاکتورهای این گزارش</span><b><?=money($reportData['summary']['qty'])?></b></article><article class="stat"><span>مجموع مبالغ این گزارش</span><b><?=money($reportData['summary']['total'])?></b><small>تومان</small></article>
 <?php if(isset($reportData['summary']['cash_paid'])): ?>
 <article class="stat"><span>دریافتی نقدی فاکتورهای منتخب</span><b><?=money($reportData['summary']['cash_paid'])?></b><small>تومان</small></article>
@@ -1385,6 +1386,9 @@ foreach($invoiceTerminals as $terminal): if(branches_ready()&&!in_array((int)$te
 <article class="stat"><span>تعداد تراکنش‌ها</span><b><?=money($reportData['summary']['transaction_count'])?></b></article>
 <?php endif; ?></div>
 
+<div class="card"><h2>نتایج گزارش (۲۰۰ مورد آخر)</h2><?php render_table(['شماره فاکتور','تاریخ','کد ملی','مشتری','اپراتور','نوع پرداخت','کد پیگیری','مبلغ'],array_map(static fn($r)=>['invoice_number'=>$r['invoice_number'],'created_at'=>$r['invoice_date'] ?: $r['created_at'],'national_code'=>$r['national_code'],'customer'=>$r['customer'],'operator_name'=>$r['operator_name'],'payment_type'=>$r['payment_type']==='cash'?'نقدی':($r['payment_type']==='pos'?'کارتخوان':'ترکیبی'),'pos_ref'=>$r['pos_ref'],'total_amount'=>$r['total_amount']],$reportData['rows']),['total_amount']); ?></div>
+</section>
+<section data-sy-panel="issues">
 <?php if(invoice_payment_ledger_ready()): ?>
 <?php $controlIssues=financial_control_exceptions((int)$tenant,$reportFilter); ?>
 <?php $issueReviews=financial_issue_latest_reviews((int)$tenant,$controlIssues); ?>
@@ -1408,6 +1412,8 @@ foreach($invoiceTerminals as $terminal): if(branches_ready()&&!in_array((int)$te
 <?php if (!$controlIssues): ?><tr><td colspan="4">در بازه بررسی‌شده مغایرتی از انواع تحت پوشش شناسایی نشد.</td></tr><?php endif; ?>
 </tbody></table></div></section>
 <?php endif; ?>
+</section>
+<section data-sy-panel="payments">
 <?php $paymentReport=invoice_payment_report((int)$tenant,$reportFilter); ?>
 <?php if(invoice_payment_ledger_ready()): ?>
 <section class="card"><div class="heading"><div><h2>ریز تراکنش‌های دریافت</h2><p class="muted">مبنای این جدول زمان واقعی دریافت است؛ برای جلوگیری از دوباره‌شماری، هر تراکنش به‌صورت مستقل محاسبه می‌شود.</p></div></div>
@@ -1417,7 +1423,7 @@ foreach($invoiceTerminals as $terminal): if(branches_ready()&&!in_array((int)$te
 <?php foreach($paymentReport['rows'] as $transaction): ?><tr><td><?=e(display_financial_reference($transaction['invoice_number']))?></td><td><?=e(jalali_datetime($transaction['paid_at'],true))?></td><td><?=$transaction['payment_method']==='cash'?'نقدی':'کارتخوان'?></td><td><?=money_toman($transaction['amount'])?></td><td><?=e(display_financial_reference($transaction['tracking_number']??''))?></td><td><?=e($transaction['operator_name'])?></td></tr><?php endforeach; ?>
 <?php if (!$paymentReport['rows']): ?><tr><td colspan="6">تراکنشی در این بازه وجود ندارد.</td></tr><?php endif; ?></tbody></table></div></section>
 <?php else: ?><div class="alert">گزارش ریز تراکنش‌ها پس از اجرای میگرشن ۰۱۶ فعال می‌شود.</div><?php endif; ?>
-<div class="card"><h2>نتایج گزارش (۲۰۰ مورد آخر)</h2><?php render_table(['شماره فاکتور','تاریخ','کد ملی','مشتری','اپراتور','نوع پرداخت','کد پیگیری','مبلغ'],array_map(static fn($r)=>['invoice_number'=>$r['invoice_number'],'created_at'=>$r['invoice_date'] ?: $r['created_at'],'national_code'=>$r['national_code'],'customer'=>$r['customer'],'operator_name'=>$r['operator_name'],'payment_type'=>$r['payment_type']==='cash'?'نقدی':($r['payment_type']==='pos'?'کارتخوان':'ترکیبی'),'pos_ref'=>$r['pos_ref'],'total_amount'=>$r['total_amount']],$reportData['rows']),['total_amount']); ?></div>
+</section></div>
 <?php elseif($page==='payment_receipt'): ?>
 <?php render_individual_payment_receipt((int)$tenant,(int)($_GET['id']??0)); ?>
 <?php elseif($page==='receipt'): ?>
