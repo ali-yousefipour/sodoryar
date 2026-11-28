@@ -9,7 +9,7 @@ function render_individual_payment_receipt(int $tenant,int $paymentId): void {
         echo '<p class="alert">دفتر دریافت‌ها هنوز فعال نیست.</p>';return;
     }
     $payment=query('SELECT p.id,p.amount,p.payment_method,p.tracking_number,p.reference_number,p.terminal_id,
-      p.paid_at,p.created_by,p.voided_at,i.invoice_number,i.total_amount,i.user_id,c.first_name,c.last_name,c.national_code,
+      p.paid_at,p.created_by,p.voided_at,i.id invoice_id,i.invoice_number,i.total_amount,i.user_id,c.first_name,c.last_name,c.national_code,
       u.full_name operator_name
       FROM invoice_payments p
       JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id
@@ -18,6 +18,7 @@ function render_individual_payment_receipt(int $tenant,int $paymentId): void {
       WHERE p.company_id=? AND p.id=? LIMIT 1',[$tenant,$paymentId])->fetch();
     if(!$payment){echo '<div class="alert error">رسید پرداخت پیدا نشد.</div>';return;}
     require_document_owner((int)$payment['user_id']);
+    invoice_assert_branch_access($tenant,(int)$payment['invoice_id']);
     $voidInvoice=database_table_exists('invoice_voids')?query(
         'SELECT invoice_id FROM invoice_voids WHERE company_id=? AND invoice_id=(SELECT invoice_id FROM invoice_payments WHERE company_id=? AND id=?)',
         [$tenant,$tenant,$paymentId])->fetch():null;
