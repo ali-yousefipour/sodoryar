@@ -16,7 +16,7 @@ function finance_preset_format_value(string $key,mixed $value,array $money,bool 
         if($excel)return (int)$value;
         return money_toman($value);
     }
-    if(in_array($key,['period','voided_at','started_at'],true)){
+    if(in_array($key,['period','voided_at','started_at','refunded_at'],true)){
         if(preg_match('/^\d{4}-\d{2}-\d{2}(?:[ T].*)?$/',(string)$value)) {
             $date=jalali_datetime((string)$value,true);
             return $excel?$date:e($date);
@@ -27,7 +27,7 @@ function finance_preset_format_value(string $key,mixed $value,array $money,bool 
         $map=['open'=>'باز','pending'=>'در انتظار تأیید','approved'=>'تأییدشده','rejected'=>'ردشده'];
         $value=$map[$value]??(string)$value;
     }
-    if($key==='payment_method') $value=$value==='cash'?'نقدی':($value==='pos'?'کارتخوان':$value);
+    if(in_array($key,['payment_method','method'],true)) $value=$value==='cash'?'نقدی':($value==='pos'?'کارتخوان':$value);
     if(in_array($key,['invoice_number','invoice','national_code','id'],true))$value=display_financial_reference((string)$value);
     if(is_numeric($value) && !in_array($key,['national_code','invoice_number','invoice'],true))
         $value=fa_digits((string)$value);
