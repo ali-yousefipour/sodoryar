@@ -1084,27 +1084,27 @@ if ($tenant) {
     if (can('customers.view')) $navItems[]=['customers','تاکسیرانان','drivers','عملیات و صدور'];
     if (can('services.view')) $navItems[]=['services','خدمات و تعرفه‌ها','services','عملیات و صدور'];
     if (can('invoices.create')) $navItems[]=['invoices','صدور فاکتور جدید','invoices','عملیات روزانه'];
-    if (can('invoices.view')) $navItems[]=['invoice_manager','مدیریت و گزارش فاکتورها','reports','عملیات روزانه'];
-    if (can('expenses.view')) { $navItems[]=['expenses','هزینه‌ها','commissions','عملیات روزانه']; $navItems[]=['expense_reports','گزارش هزینه‌ها','reports','گزارش‌ها و نظارت']; }
-    if (can('cashbox.view')) $navItems[]=['cashbox','صندوق و تسویه روزانه','commissions','عملیات روزانه'];
-    if (can('periods.manage')) $navItems[]=['periods','قفل دوره‌های مالی','reports','گزارش‌ها و نظارت'];
-    if (can('periods.manage')) $navItems[]=['finance_health','سلامت ساختار مالی','settings','تنظیمات و پیکربندی'];
-    if (can('bills.view')) $navItems[]=['bills','فیش‌ها و قبوض','invoices','عملیات و صدور'];
+    if (can('invoices.view')) $navItems[]=['invoice_manager','مدیریت و گزارش فاکتورها','invoice_manager','عملیات روزانه'];
+    if (can('expenses.view')) { $navItems[]=['expenses','هزینه‌ها','expenses','عملیات روزانه']; $navItems[]=['expense_reports','گزارش هزینه‌ها','expense_reports','گزارش‌ها و نظارت']; }
+    if (can('cashbox.view')) $navItems[]=['cashbox','صندوق و تسویه روزانه','cashbox','عملیات روزانه'];
+    if (can('periods.manage')) $navItems[]=['periods','قفل دوره‌های مالی','periods','گزارش‌ها و نظارت'];
+    if (can('periods.manage')) $navItems[]=['finance_health','سلامت ساختار مالی','finance_health','تنظیمات و پیکربندی'];
+    if (can('bills.view')) $navItems[]=['bills','فیش‌ها و قبوض','bills','عملیات و صدور'];
     if (can('reports.view')) $navItems[]=['reports','گزارش مالی','reports','گزارش‌ها و نظارت'];
-    if (can('reports.view')) $navItems[]=['finance_center','مرکز گزارش‌های تخصصی','reports','گزارش‌ها و نظارت'];
+    if (can('reports.view')) $navItems[]=['finance_center','مرکز گزارش‌های تخصصی','finance_center','گزارش‌ها و نظارت'];
     if (can('commissions.view')) $navItems[]=['commissions','پورسانت','commissions','گزارش‌ها و نظارت'];
     if (can('activity.view')) $navItems[]=['activity','لاگ فعالیت‌ها','activity','گزارش‌ها و نظارت'];
     if (user()['role']!=='operator') {
         $navItems[]=['users','کاربران شرکت','users','کاربران و دسترسی'];
-        $navItems[]=['branches','مدیریت شعب','companies','تنظیمات و پیکربندی'];
-        $navItems[]=['bank_accounts','حساب‌های بانکی','commissions','تنظیمات و پیکربندی'];
-        $navItems[]=['branch_users','تخصیص کاربران به شعب','users','کاربران و دسترسی'];
-        $navItems[]=['roles','نقش‌ها و مجوزها','users','کاربران و دسترسی'];
-        if (can('pos.view')) $navItems[]=['pos','کارتخوان‌ها','services','تنظیمات و پیکربندی'];
+        $navItems[]=['branches','مدیریت شعب','branches','تنظیمات و پیکربندی'];
+        $navItems[]=['bank_accounts','حساب‌های بانکی','bank_accounts','تنظیمات و پیکربندی'];
+        $navItems[]=['branch_users','تخصیص کاربران به شعب','branch_users','کاربران و دسترسی'];
+        $navItems[]=['roles','نقش‌ها و مجوزها','roles','کاربران و دسترسی'];
+        if (can('pos.view')) $navItems[]=['pos','کارتخوان‌ها','pos','تنظیمات و پیکربندی'];
         $navItems[]=['templates','قالب چاپ','templates','تنظیمات و پیکربندی'];
         $navItems[]=['settings','تنظیمات شرکت','settings','تنظیمات و پیکربندی'];
     } elseif (can('pos.view')) {
-        $navItems[]=['pos','کارتخوان‌ها','services','تنظیمات و پیکربندی'];
+        $navItems[]=['pos','کارتخوان‌ها','pos','تنظیمات و پیکربندی'];
     }
 }
 $navItems[]=['profile','پروفایل و امنیت','profile','حساب کاربری'];
@@ -1115,7 +1115,7 @@ $navGroup=null;
 ?>
 <nav id="primaryNav" aria-label="منوی اصلی صدوریار" data-nav-menu>
 <?php foreach($navItems as [$navPage,$navLabel,$navIcon,$navCategory]): ?>
-<?php if ($navCategory!==$navGroup): $navGroup=$navCategory; ?><p class="nav-section-label"><?=e($navCategory)?></p><?php endif; ?>
+<?php if ($navCategory!==$navGroup): $navGroup=$navCategory; ?><button type="button" class="nav-section-label nav-group-toggle" data-nav-group="<?=e($navCategory)?>" aria-expanded="true"><span><?=e($navCategory)?></span><svg class="nav-group-chevron" aria-hidden="true"><use href="assets/sidebar-icons.svg#group_chevron"></use></svg></button><?php endif; ?>
 <a class="nav-link<?=($page===$navPage || (($page==='driver_account' && $navPage==='customers') || ($page==='service_rate_history' && $navPage==='services')))?' active':''?>" href="?page=<?=e($navPage)?>" data-nav-category="<?=e($navCategory)?>" <?=($page===$navPage || ($page==='driver_account' && $navPage==='customers'))?'aria-current="page"':''?> title="<?=e($navLabel)?>" aria-label="<?=e($navLabel)?>"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="assets/sidebar-icons.svg#<?=e($navIcon)?>"></use></svg><span class="nav-link-label"><?=e($navLabel)?></span></a>
 <?php endforeach; ?><p class="sidebar-no-results" data-nav-empty hidden>بخشی با این عبارت پیدا نشد.</p></nav>
 <div class="sidebar-footer">
