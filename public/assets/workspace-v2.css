@@ -101,3 +101,19 @@ body{background:var(--sd-paper);color:var(--sd-ink);font-size:14px;line-height:1
 @media(prefers-reduced-motion:reduce){
   .app-shell.sidebar-is-collapsed>.sidebar{transition:none}
 }
+
+/* Mobile navigation must remain reachable even if the application script fails
+   to load or the browser does not support newer MediaQueryList APIs. */
+@media screen and (max-width:900px){
+  .app-shell > #siteSidebar{min-width:0;max-width:100%;height:auto;overflow:visible;grid-template-columns:minmax(0,1fr) 48px}
+  #siteSidebar > .brand{min-width:0}
+  #siteSidebar > .sidebar-toggle{display:none!important;width:48px;min-width:48px;min-height:48px;padding:8px;justify-self:end}
+  #siteSidebar > nav#primaryNav{display:flex;grid-column:1/-1;min-width:0;max-height:55vh;max-height:55dvh;overflow:auto;flex-direction:column}
+  #siteSidebar > .sidebar-search{display:grid;grid-column:1/-1;min-width:0}
+  #siteSidebar.mobile-nav-ready > .sidebar-toggle{display:inline-flex!important}
+  #siteSidebar.mobile-nav-ready > nav#primaryNav:not(.nav-open){display:none}
+  #siteSidebar.mobile-nav-ready > .sidebar-search{display:none}
+  #siteSidebar.mobile-nav-ready.mobile-nav-open > .sidebar-search{display:grid}
+  #siteSidebar nav#primaryNav .nav-link{flex-shrink:0;min-height:44px}
+  #siteSidebar nav#primaryNav [hidden]{display:none!important}
+}
