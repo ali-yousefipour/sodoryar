@@ -36,6 +36,7 @@ require __DIR__ . '/_private/src/modules.php';
 require __DIR__ . '/_private/src/photos.php';
 require __DIR__ . '/_private/src/reporting.php';
 require __DIR__ . '/_private/src/invoice_payments.php';
+require __DIR__ . '/_private/src/invoice_revisions.php';
 require __DIR__ . '/_private/src/invoice_numbers.php';
 require __DIR__ . '/_private/src/invoice_management.php';
 require __DIR__ . '/_private/src/global_search.php';
@@ -759,6 +760,13 @@ try {
             } catch(Throwable $ex) { db()->rollBack(); throw $ex; }
             redirect('invoices','شیوه پرداخت فاکتور با ثبت سابقه اصلاح شد.');
         }
+        if (in_array($page,['invoices','invoice_manager'],true) && $action==='revise_invoice') {
+            $invoiceId=filter_var($_POST['invoice_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+            if(!$invoiceId)throw new RuntimeException('شناسه فاکتور نامعتبر است.');
+            invoice_revision_save(tenant_id(),$invoiceId,$_POST);
+            $_SESSION['flash']='اصلاحیه مالی با حفظ دریافت‌های قبلی ثبت شد.';
+            header('Location: ?page=invoice_manager&detail='.$invoiceId);exit;
+        }
         if (in_array($page,['invoices','invoice_manager'],true) && $action==='edit_invoice_date') {
             require_permission('invoices.payment_edit'); $tenant=tenant_id();
             $id=filter_var($_POST['invoice_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
@@ -835,7 +843,7 @@ try {
             } catch(Throwable $ex) { db()->rollBack(); throw $ex; }
             redirect($page,'پرداخت‌ها با حفظ سوابق قبلی اصلاح شدند.');
         }
-        if ($page==='invoices' && $action==='void') {
+        if (in_array($page,['invoices','invoice_manager'],true) && $action==='void') {
             require_permission('invoices.void'); $tenant=tenant_id();
             if (!database_table_exists('invoice_voids')) throw new RuntimeException('برای ابطال فاکتور ابتدا میگرشن دیتابیس ۰۰۶ را اجرا کنید.');
             $id=filter_var($_POST['invoice_id']??null,FILTER_VALIDATE_INT);
@@ -867,7 +875,7 @@ try {
                 db()->rollBack();
                 throw $ex;
             }
-            redirect('invoices','فاکتور با حفظ سوابق مالی باطل شد.');
+            redirect($page,'فاکتور با حفظ سوابق مالی باطل شد.');
         }
         if ($page==='reports' && $action==='financial_issue_review') {
             financial_issue_review_submit(tenant_id(),(int)user()['id'],
@@ -1413,7 +1421,7 @@ $voidRecord=database_table_exists('invoice_voids')?query('SELECT reason,voided_a
 <h3>جزئیات پرداخت</h3><table><thead><tr><th>روش پرداخت</th><th>مبلغ</th><th>رسید</th></tr></thead><tbody>
 <?php foreach($paymentSummary['payments'] as $pay): ?><tr><td><?=$pay['payment_method']==='cash'?'نقدی':'کارتخوان'?><?php if($pay['tracking_number']): ?> — <?=e(display_financial_reference($pay['tracking_number']))?><?php endif; ?></td><td><?=money_toman($pay['amount'])?></td><td><a href="?page=payment_receipt&amp;id=<?=e($pay['id'])?>">چاپ رسید</a></td></tr><?php endforeach; ?>
 <?php if (!$paymentSummary['payments'] && !invoice_payment_ledger_ready()): ?><tr><td><?=$invoice['payment_type']==='cash'?'نقدی':'کارتخوان'?></td><td><?=money_toman($invoice['total_amount'])?></td></tr><?php elseif (!$paymentSummary['payments']): ?><tr><td colspan="3">هنوز مبلغی دریافت نشده است.</td></tr><?php endif; ?>
-</tbody></table><p>جمع دریافتی: <?=money_toman(invoice_payment_ledger_ready()?$paymentSummary['paid']:(int)$invoice['total_amount'])?></p><p>مانده: <?=money_toman(invoice_payment_ledger_ready()?$paymentSummary['remaining']:0)?></p>
+</tbody></table><p>جمع دریافتی: <?=money_toman(invoice_payment_ledger_ready()?$paymentSummary['paid']:(int)$invoice['total_amount'])?></p><p>مانده: <?=money_toman(invoice_payment_ledger_ready()?$paymentSummary['remaining']:0)?></p><?php if(($paymentSummary['credit']??0)>0&&!$voidRecord): ?><p>بستانکاری مشتری: <?=money_toman($paymentSummary['credit'])?></p><?php endif; ?>
 <p class="receipt-payment-note">دریافت‌های معتبر ثبت‌شده در سامانه قطعی هستند و نیازی به تأیید جداگانه ندارند.</p>
 <?php elseif($section==='footer' && $selectedTemplate && $selectedTemplate['footer_text']!==''): ?><p class="receipt-footer"><?=e($selectedTemplate['footer_text'])?></p>
 <?php endif; endforeach; ?></div>
@@ -1484,6 +1492,7 @@ function render_invoice_edit_dialog(int $tenant,array $invoice,array $payments=[
             .'<label>دلیل اصلاح<textarea name="reason" minlength="5" maxlength="500" required></textarea></label>'
             .'<div class="dialog-actions"><button type="submit">ذخیره پرداخت</button></div></form></section>';
     }
+    if(can('finance.reconcile')&&invoice_revisions_ready())echo '<section class="invoice-edit-section"><a class="button-link secondary" href="?page=invoice_manager&amp;detail='.$id.'#invoiceRevision">اصلاح مبلغ و اقلام با سند اصلاحیه</a></section>';
     echo '</div></dialog>';
 }
 
