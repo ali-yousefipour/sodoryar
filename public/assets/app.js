@@ -211,7 +211,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     const clear=field.querySelector('[data-jalali-clear]');
     const jalaliOutput=hidden.dataset.jalaliOutput==='jalali';
     const periodType=jalaliOutput?field.closest('form')?.querySelector('[name=period_type]'):null;
-    const update=()=>{open.textContent=jalaliOutput?(hidden.value?persianDigits(hidden.value):'انتخاب دوره شمسی'):formatPersianDate(hidden.value);};
+    const update=()=>{open.textContent=jalaliOutput?(hidden.value?persianDigits(hidden.value):'انتخاب دوره'):formatPersianDate(hidden.value);};
     periodType?.addEventListener('change',()=>{
       if(!hidden.value)return;
       const parts=hidden.value.split('/');
@@ -232,7 +232,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         const iso=gregorianOfPersian(jy,jm,jd||1);if(iso)source=new Date(iso+'T00:00:00Z');
       }else if(hidden.value&&/^\d{4}-\d{2}-\d{2}$/.test(hidden.value))source=new Date(hidden.value+'T00:00:00Z');
       let {y,m}=persianParts(source);
-      const dialog=document.createElement('dialog');dialog.className='app-dialog jalali-dialog';dialog.setAttribute('aria-label','انتخاب تاریخ شمسی');
+      const dialog=document.createElement('dialog');dialog.className='app-dialog jalali-dialog';dialog.setAttribute('aria-label','انتخاب تاریخ');
       const title=document.createElement('strong');title.className='calendar-title';
       const grid=document.createElement('div');grid.className='calendar-grid';
       const prev=document.createElement('button'),next=document.createElement('button'),close=document.createElement('button');
