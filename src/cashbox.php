@@ -106,6 +106,7 @@ function cashbox_close_shift(int $tenant,int $shift,int $actor,int $declared,str
     if($declared<0||mb_strlen($note)>500) throw new RuntimeException('مبلغ یا توضیحات تسویه نامعتبر است.');
     db()->beginTransaction();
     try{
+        query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
         $row=query('SELECT id,operator_id,opening_cash,status FROM cash_shifts WHERE id=? AND company_id=? FOR UPDATE',[$shift,$tenant])->fetch();
         if(!$row || !in_array($row['status'],['open','rejected'],true)) throw new RuntimeException('این شیفت قابل بستن نیست.');
         if((int)$row['operator_id']!==$actor && !can('cashbox.manage')) throw new RuntimeException('بستن صندوق این کاربر مجاز نیست.');
@@ -127,6 +128,7 @@ function cashbox_review_shift(int $tenant,int $shift,int $actor,string $decision
     if(!can('cashbox.approve')) throw new RuntimeException('مجوز تأیید صندوق ندارید.');
     db()->beginTransaction();
     try{
+        query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
         $row=query('SELECT id,status,operator_id FROM cash_shifts WHERE company_id=? AND id=? FOR UPDATE',[$tenant,$shift])->fetch();
         if(!$row||$row['status']!=='pending') throw new RuntimeException('این صندوق در انتظار تأیید نیست.');
         if((int)$row['operator_id']===$actor) throw new RuntimeException('اپراتور نمی‌تواند تسویه صندوق خود را تأیید کند.');
