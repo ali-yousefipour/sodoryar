@@ -9,7 +9,7 @@ function dashboard_financial_snapshot(int $tenant): array {
     $tomorrow=$day->modify('+1 day')->format('Y-m-d');
     $empty=[
         'receipts_today'=>0,'cash_today'=>0,'pos_today'=>0,
-        'due_total'=>0,'unsettled_count'=>0,
+        'due_total'=>0,'credit_total'=>0,'unsettled_count'=>0,
         'open_cashboxes'=>0,'pending_cashboxes'=>0,'unreviewed_issues'=>0,
         'ledger_ready'=>invoice_payment_ledger_ready()
     ];
@@ -27,6 +27,7 @@ function dashboard_financial_snapshot(int $tenant): array {
         [$tenant,$today.' 00:00:00',$tomorrow.' 00:00:00'])->fetch();
     $due=query('SELECT
         COALESCE(SUM(GREATEST(i.total_amount-COALESCE(pay.paid,0),0)),0) total_due,
+         COALESCE(SUM(GREATEST(COALESCE(pay.paid,0)-i.total_amount,0)),0) total_credit,
         COALESCE(SUM(CASE WHEN COALESCE(pay.paid,0)<i.total_amount THEN 1 ELSE 0 END),0) unsettled
         FROM invoices i LEFT JOIN
         (SELECT company_id,invoice_id,SUM(amount) paid FROM invoice_payments
@@ -38,6 +39,7 @@ function dashboard_financial_snapshot(int $tenant): array {
     $empty['pos_today']=invoice_checked_total($receipt['pos_total']);
     $empty['receipts_today']=invoice_checked_sum($empty['cash_today'],$empty['pos_today']);
     $empty['due_total']=invoice_checked_total($due['total_due']);
+    $empty['credit_total']=invoice_checked_total($due['total_credit']);
     $empty['unsettled_count']=(int)$due['unsettled'];
     if(function_exists('cashbox_ready')&&cashbox_ready()){
         $operatorScope=document_scope()==='own'||!can('cashbox.manage')?
