@@ -766,6 +766,12 @@ try {
             } catch(Throwable $ex) { db()->rollBack(); throw $ex; }
             redirect('invoices','شیوه پرداخت فاکتور با ثبت سابقه اصلاح شد.');
         }
+        if (in_array($page,['invoices','invoice_manager'],true) && $action==='refund_credit') {
+            $id=filter_var($_POST['invoice_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+            if(!$id)throw new RuntimeException('شناسه فاکتور نامعتبر است.');
+            invoice_refund_credit(tenant_id(),$id,$_POST);
+            redirect('invoice_manager&detail='.$id,'استرداد بستانکاری ثبت شد.');
+        }
         if (in_array($page,['invoices','invoice_manager'],true) && $action==='revise_invoice') {
             $invoiceId=filter_var($_POST['invoice_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
             if(!$invoiceId)throw new RuntimeException('شناسه فاکتور نامعتبر است.');
@@ -1429,7 +1435,7 @@ $voidRecord=database_table_exists('invoice_voids')?query('SELECT reason,voided_a
 <h3>جزئیات پرداخت</h3><table><thead><tr><th>روش پرداخت</th><th>مبلغ</th><th>رسید</th></tr></thead><tbody>
 <?php foreach($paymentSummary['payments'] as $pay): ?><tr><td><?=$pay['payment_method']==='cash'?'نقدی':'کارتخوان'?><?php if($pay['tracking_number']): ?> — <?=e(display_financial_reference($pay['tracking_number']))?><?php endif; ?></td><td><?=money_toman($pay['amount'])?></td><td><a href="?page=payment_receipt&amp;id=<?=e($pay['id'])?>">چاپ رسید</a></td></tr><?php endforeach; ?>
 <?php if (!$paymentSummary['payments'] && !invoice_payment_ledger_ready()): ?><tr><td><?=$invoice['payment_type']==='cash'?'نقدی':'کارتخوان'?></td><td><?=money_toman($invoice['total_amount'])?></td></tr><?php elseif (!$paymentSummary['payments']): ?><tr><td colspan="3">هنوز مبلغی دریافت نشده است.</td></tr><?php endif; ?>
-</tbody></table><p>جمع دریافتی: <?=money_toman(invoice_payment_ledger_ready()?$paymentSummary['paid']:(int)$invoice['total_amount'])?></p><p>مانده: <?=money_toman(invoice_payment_ledger_ready()?$paymentSummary['remaining']:0)?></p><?php if(($paymentSummary['credit']??0)>0&&!$voidRecord): ?><p>بستانکاری مشتری: <?=money_toman($paymentSummary['credit'])?></p><?php endif; ?>
+</tbody></table><p>جمع دریافتی: <?=money_toman(invoice_payment_ledger_ready()?$paymentSummary['paid']:(int)$invoice['total_amount'])?></p><?php if(($paymentSummary['refunded']??0)>0): ?><p>استرداد: <?=money_toman($paymentSummary['refunded'])?></p><?php endif; ?><p>مانده: <?=money_toman(invoice_payment_ledger_ready()&&!$voidRecord?$paymentSummary['remaining']:0)?></p><?php if(($paymentSummary['credit']??0)>0&&!$voidRecord): ?><p>بستانکاری مشتری: <?=money_toman($paymentSummary['credit'])?></p><?php endif; ?>
 <p class="receipt-payment-note">دریافت‌های معتبر ثبت‌شده در سامانه قطعی هستند و نیازی به تأیید جداگانه ندارند.</p>
 <?php elseif($section==='footer' && $selectedTemplate && $selectedTemplate['footer_text']!==''): ?><p class="receipt-footer"><?=e($selectedTemplate['footer_text'])?></p>
 <?php endif; endforeach; ?></div>
@@ -1505,10 +1511,11 @@ function render_invoice_edit_dialog(int $tenant,array $invoice,array $payments=[
 }
 
 function render_invoice_void_refund_fields(array $payments): string {
+    $payments=array_values(array_filter($payments,static fn($p)=>($p['refundable']??$p['amount'])>0));
     if(!$payments)return '';
     if(!invoice_void_refunds_ready())return '<p class="alert error">استرداد نیازمند نصب مهاجرت ۰۳۲ است.</p>';
     $html='<p>برای دریافت نقدی، مبلغ از صندوق فعال شعبه کسر می‌شود. استرداد کارتخوان باید خارج از سامانه واقعاً انجام شده باشد.</p>';
-    foreach($payments as $p)$html.='<label>مرجع استرداد رسید '.e(fa_digits((string)$p['id'])).' — '.money_toman($p['amount']).'<input name="refund_reference['.(int)$p['id'].']" maxlength="120" required></label>';
+    foreach($payments as $p)$html.='<label>مرجع استرداد رسید '.e(fa_digits((string)$p['id'])).' — '.money_toman($p['refundable']??$p['amount']).'<input name="refund_reference['.(int)$p['id'].']" maxlength="120" required></label>';
     return $html.'<label class="choice"><input type="checkbox" name="refund_confirmed" value="1" required> استرداد واقعی تمام مبالغ را تأیید می‌کنم.</label>';
 }
 function render_invoices(int $tenant, int $limit): void {
@@ -1522,7 +1529,7 @@ function render_invoices(int $tenant, int $limit): void {
     if ($ledger && $rows) {
         $invoiceIds=array_map(static fn($invoice)=>(int)$invoice['id'],$rows);
         $placeholders=implode(',',array_fill(0,count($invoiceIds),'?'));
-        $paymentRows=query('SELECT id,invoice_id,payment_method,amount,terminal_id,tracking_number,reference_number,paid_at
+        $paymentRows=query('SELECT id,invoice_id,payment_method,amount,terminal_id,tracking_number,reference_number,paid_at,'.invoice_net_payment_sql().' refundable
             FROM invoice_payments WHERE company_id=? AND voided_at IS NULL AND invoice_id IN ('.$placeholders.')
             ORDER BY invoice_id,id',array_merge([$tenant],$invoiceIds))->fetchAll();
         foreach ($paymentRows as $paymentRow) {
@@ -1534,7 +1541,7 @@ function render_invoices(int $tenant, int $limit): void {
         $voided=$r['voided_at']!==null;
         $actualPayments=$paymentsByInvoice[(int)$r['id']]??[];
         $methods=array_unique(array_column($actualPayments,'payment_method'));
-        $paidAmount=array_sum(array_map(static fn($payment)=>(int)$payment['amount'],$actualPayments));
+        $paidAmount=0;foreach($actualPayments as $payment)$paidAmount=invoice_checked_sum($paidAmount,invoice_checked_total($payment['refundable']));
         $balance=$ledger?max(0,(int)$r['total_amount']-$paidAmount):0;
         $payLabel=count($methods)>1?'ترکیبی':(($methods[0]??$r['payment_type'])==='cash'?'نقدی':'کارتخوان');
         $payLabel.=count($actualPayments)>1?' ('.fa_digits((string)count($actualPayments)).' تراکنش)':'';
