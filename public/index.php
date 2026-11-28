@@ -652,6 +652,7 @@ try {
             if ($extras && !invoice_extensions_ready()) throw new RuntimeException('برای ثبت آیتم اضافی، ابتدا میگرشن دیتابیس ۰۰۶ را اجرا کنید.');
             db()->beginTransaction();
             try {
+                query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
                 if ($requestLedger) {
                     query('INSERT INTO invoice_create_requests(company_id,user_id,request_key,request_hash) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE request_key=request_key',[$tenant,$actor,$submittedNonce,$requestHash]);
                     $claimed=query('SELECT invoice_id,request_hash FROM invoice_create_requests WHERE company_id=? AND user_id=? AND request_key=? FOR UPDATE',[$tenant,$actor,$submittedNonce])->fetch();
@@ -767,6 +768,7 @@ try {
             if(!$id||!$parsed||$parsed->format('Y-m-d')!==$date||$date>date('Y-m-d')||mb_strlen($reason)<5||mb_strlen($reason)>500)throw new RuntimeException('تاریخ یا دلیل اصلاح معتبر نیست.');
             db()->beginTransaction();
             try{
+                query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
                 $invoice=query('SELECT * FROM invoices WHERE company_id=? AND id=? FOR UPDATE',[$tenant,$id])->fetch();
                 if(!$invoice)throw new RuntimeException('فاکتور پیدا نشد.');
                 require_document_owner((int)$invoice['user_id']);
@@ -776,6 +778,14 @@ try {
                 accounting_assert_write_open($tenant,$before);
                 accounting_assert_write_open($tenant,$date);
                 if($before!==$date){
+                    // Date changes must not silently change tariff meaning. Keep historical price snapshots.
+                    if(service_rates_ready()){
+                        $items=query('SELECT service_id,price FROM invoice_items WHERE company_id=? AND invoice_id=? AND service_id IS NOT NULL',[$tenant,$id])->fetchAll();
+                        foreach($items as $item){
+                            $rate=query('SELECT rate FROM service_rate_versions WHERE company_id=? AND service_id=? AND effective_from<=? ORDER BY effective_from DESC,id DESC LIMIT 1',[$tenant,$item['service_id'],$date])->fetchColumn();
+                            if($rate!==false&&(string)$rate!==(string)$item['price'])throw new RuntimeException('تعرفه تاریخ جدید با مبلغ ثبت‌شده متفاوت است؛ اصلاح مبلغ و تاریخ باید با سند اصلاحیه انجام شود.');
+                        }
+                    }
                     query('UPDATE invoices SET invoice_date=? WHERE company_id=? AND id=?',[$date,$tenant,$id]);
                     audit('invoice.date.update',json_encode(['invoice_id'=>$id,'reason'=>$reason,'before_date'=>$before,'after_date'=>$date],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$tenant);
                 }
