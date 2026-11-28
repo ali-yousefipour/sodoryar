@@ -13,7 +13,7 @@ function invoice_assert_branch_access(int $tenant,int $invoiceId): void {
     if(!$branch||!in_array((int)$branch,$allowed,true))throw new RuntimeException('سند خارج از شعب مجاز شماست.');
 }
 function invoice_void_refunds_ready(): bool {
-    return database_table_exists('invoice_void_refunds');
+    return (bool)query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='invoice_void_refunds'")->fetchColumn();
 }
 /** Fully refund actual receipts within the void transaction; no historical receipt is rewritten. */
 function invoice_refund_for_void(int $tenant,int $invoiceId,array $input): void {
@@ -203,6 +203,7 @@ function invoice_followup_record(int $tenant,int $invoiceId,int $creator,array $
  */
 function correct_invoice_payment_rows(int $tenant,int $invoiceId,array $old,array $replacement,string $reason): array {
     if(!db()->inTransaction())throw new LogicException('Receipt correction requires a transaction.');
+    if(invoice_void_refunds_ready()&&query('SELECT id FROM invoice_void_refunds WHERE company_id=? AND invoice_id=? LIMIT 1',[$tenant,$invoiceId])->fetch())throw new RuntimeException('دریافت دارای سند استرداد قابل اصلاح نیست.');
     if(!$old || count($old)!==count($replacement))throw new RuntimeException('تعداد تراکنش‌های قبلی در اصلاح فیش قابل تغییر نیست.');
     if(mb_strlen($reason)<5||mb_strlen($reason)>500)throw new RuntimeException('دلیل اصلاح نامعتبر است.');
     query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
