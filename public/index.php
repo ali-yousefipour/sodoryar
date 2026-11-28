@@ -1383,7 +1383,8 @@ foreach($invoiceTerminals as $terminal): if(branches_ready()&&!in_array((int)$te
 <?php elseif($page==='receipt'): ?>
 <?php
 $invoice=query('SELECT i.*,c.first_name,c.last_name,c.national_code FROM invoices i JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id WHERE i.id=? AND i.company_id=?',[(int)($_GET['id']??0),$tenant])->fetch();
-if ($invoice) { require_document_owner((int)$invoice['user_id']); invoice_assert_branch_access((int)$tenant,(int)$invoice['id']); }
+if ($invoice) require_document_owner((int)$invoice['user_id']);
+if ($invoice) invoice_assert_branch_access((int)$tenant,(int)$invoice['id']);
 $selectedTemplate=query('SELECT id,title,paper_type,header_text,footer_text,logo_path,layout_json FROM print_templates WHERE company_id=? ORDER BY is_default DESC,id DESC LIMIT 1',[$tenant])->fetch();
 $templateStyle=$selectedTemplate?json_decode((string)$selectedTemplate['layout_json'],true):[];
 $companyPrintDetails=query("SELECT setting_key,setting_value FROM app_settings WHERE company_id=? AND setting_key IN ('company_phone','company_address')",[$tenant])->fetchAll(PDO::FETCH_KEY_PAIR);
