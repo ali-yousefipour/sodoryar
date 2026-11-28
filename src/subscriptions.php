@@ -43,7 +43,7 @@ function sodoryar_subscription_jalali_end(string $startIso,int $months): string 
             // An anniversary on the 31st may land in a 30-day Jalali month.
         }
     }
-    if($anniversary===null) throw new RuntimeException('مدت اشتراک شمسی قابل محاسبه نیست.');
+    if($anniversary===null) throw new RuntimeException('مدت اشتراک قابل محاسبه نیست.');
     return (new DateTimeImmutable($anniversary,new DateTimeZone('Asia/Tehran')))
         ->modify('-1 day')->format('Y-m-d');
 }
