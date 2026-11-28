@@ -295,3 +295,42 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
  .app-shell .content .sy-driver-dialog .form-grid{grid-template-columns:minmax(0,1fr)}
  .sy-driver-link-form>button{justify-self:stretch}
 }
+
+/* Sidebar redesign: compact, readable navigation with clear grouping. */
+@media screen {
+ .app-shell>#siteSidebar{background:linear-gradient(160deg,#30294f 0%,#252b45 58%,#193b46 100%);border-inline-end:1px solid #ffffff1c;box-shadow:none;gap:5px}
+ #siteSidebar .brand{border-bottom:1px solid #ffffff20;border-radius:0;background:transparent;min-height:49px; padding:5px 3px 9px}
+ #siteSidebar .brand strong{font-size:17px;line-height:1.4}
+ #siteSidebar .brand small{font-size:10px;line-height:1.5;color:#d4d2e5}
+ #siteSidebar .sidebar-search{padding:5px 2px;gap:4px}
+ #siteSidebar .sidebar-search>label{font-size:10px;font-weight:600;color:#d4d2e5}
+ #siteSidebar .sidebar-search-field{border:1px solid #ffffff2e;background:#ffffff0b;border-radius:8px}
+ #siteSidebar nav#primaryNav{gap:2px;scrollbar-width:thin;scrollbar-color:#ffffff33 transparent}
+ #siteSidebar nav#primaryNav .nav-section-label{color:#bcb9d4;font-weight:600;font-size:10px;line-height:1.5;letter-spacing:0;margin:5px 0 0;padding:6px 7px 3px;border-top:1px solid #ffffff12}
+ #siteSidebar nav#primaryNav .nav-link{justify-content:flex-start;font-size:12px;font-weight:600;min-height:34px;line-height:1.5;padding:4px 7px;border-radius:7px;gap:8px;margin:0;color:#eeedf7;background:transparent;border:1px solid transparent;box-shadow:none}
+ #siteSidebar nav#primaryNav .nav-link .nav-icon{background:#ffffff0a;width:24px;height:24px;min-width:24px;flex:0 0 24px;padding:4px}
+ #siteSidebar nav#primaryNav .nav-link:hover{background:#ffffff12;border-color:#ffffff1c}
+ #siteSidebar nav#primaryNav .nav-link.active{color:#fff;background:#6653a4;border-color:#a696dd66;box-shadow:inset -3px 0 #81d6c5;font-weight:800}
+ #siteSidebar nav#primaryNav .nav-link.active .nav-icon{background:#ffffff20;color:#fff}
+ #siteSidebar nav#primaryNav .nav-link-label{min-width:0;overflow-wrap:anywhere}
+ #siteSidebar .sidebar-footer{border-top:1px solid #ffffff20;padding-top:6px;gap:5px}
+ #siteSidebar .sidebar-footer .sidebar-action{min-height:32px;font-size:11px;padding:4px 7px;border-radius:7px}
+ #siteSidebar .sidebar-collapse-toggle{min-width:28px;min-height:28px;padding:3px;border-radius:7px}
+ .app-shell .content [data-sy-panel][hidden]{display:none!important}
+ .app-shell .content .sy-resource-dialog{width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+ .app-shell .content .sy-resource-dialog>.heading{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e3e0eb;padding-bottom:9px;margin-bottom:12px}
+ .app-shell .content .sy-resource-dialog .form-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .app-shell .content .sy-resource-dialog .wide{grid-column:1/-1}
+ .app-shell .content .company-console .sy-tabs{margin:6px 0 12px}
+}
+@media screen and (min-width:901px){
+ .app-shell:not(.sidebar-is-collapsed)>.sidebar#siteSidebar{width:220px;padding:8px 9px}
+ .app-shell.sidebar-is-collapsed #siteSidebar nav#primaryNav .nav-link{justify-content:center;padding:4px}
+}
+@media screen and (max-width:900px){
+ #siteSidebar nav#primaryNav .nav-link{min-height:44px}
+ #siteSidebar .sidebar-footer .sidebar-action{min-height:44px}
+}
+@media screen and (max-width:600px){
+ .app-shell .content .sy-resource-dialog .form-grid{grid-template-columns:minmax(0,1fr)}
+}
