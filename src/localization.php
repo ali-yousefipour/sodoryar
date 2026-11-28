@@ -27,9 +27,9 @@ function jalali_datetime(?string $value, bool $dateOnly=false): string {
 
 function jalali_to_gregorian_date(string $jalali): string {
     $plain=strtr(trim($jalali),['۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4','۵'=>'5','۶'=>'6','۷'=>'7','۸'=>'8','۹'=>'9','٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4','٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9']);
-    if (!preg_match('/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})$/',$plain,$parts)) throw new RuntimeException('تاریخ شمسی باید به صورت ۱۴۰۵/۰۸/۱۶ باشد.');
+    if (!preg_match('/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})$/',$plain,$parts)) throw new RuntimeException('تاریخ باید به صورت ۱۴۰۵/۰۸/۱۶ باشد.');
     $target=sprintf('%04d/%02d/%02d',(int)$parts[1],(int)$parts[2],(int)$parts[3]);
-    if ((int)$parts[2]<1 || (int)$parts[2]>12 || (int)$parts[3]<1 || (int)$parts[3]>31) throw new RuntimeException('تاریخ شمسی نامعتبر است.');
+    if ((int)$parts[2]<1 || (int)$parts[2]>12 || (int)$parts[3]<1 || (int)$parts[3]>31) throw new RuntimeException('تاریخ نامعتبر است.');
     $start=new DateTimeImmutable(((int)$parts[1]+620).'-01-01',new DateTimeZone('UTC'));
     $lo=0; $hi=1100;
     while ($lo<=$hi) {
@@ -39,7 +39,7 @@ function jalali_to_gregorian_date(string $jalali): string {
         if ($value===$target) return $dt->format('Y-m-d');
         if ($value<$target) $lo=$mid+1; else $hi=$mid-1;
     }
-    throw new RuntimeException('تاریخ شمسی معتبر نیست.');
+    throw new RuntimeException('تاریخ معتبر نیست.');
 }
 
 /** Parse localized integer money inputs without changing the stored numeric unit. */
