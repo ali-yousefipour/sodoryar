@@ -65,19 +65,19 @@ function render_cashbox(int $tenant): void {
         $registers=query('SELECT id,name FROM cash_registers WHERE company_id=? AND is_active=1 ORDER BY name,id',[$tenant])->fetchAll();
     }
     if(can('cashbox.manage')){
-        echo '<div class="card"><h2>تعریف صندوق</h2><form class="form-grid" method="post">'.csrf_field()
+        echo '<button type="button" data-dialog-open="syRegisterCreate">+ صندوق جدید</button><dialog class="app-dialog sy-resource-dialog" id="syRegisterCreate" aria-labelledby="syRegisterCreateTitle"><div class="heading"><h2 id="syRegisterCreateTitle">تعریف صندوق</h2><button type="button" class="secondary small" data-dialog-close>بستن</button></div><form class="form-grid" method="post">'.csrf_field()
            .'<input type="hidden" name="action" value="register"><label>نام صندوق<input name="name" maxlength="120" required></label>'
            .$branchField
-           .'<button type="submit">ثبت صندوق</button></form></div>';
+           .'<div class="wide dialog-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button type="submit">ثبت صندوق</button></div></form></dialog>';
     }
     if(can('cashbox.open')){
-        echo '<div class="card"><h2>شروع شیفت</h2><form class="form-grid" method="post">'.csrf_field()
+        echo '<button type="button" data-dialog-open="syShiftStart">+ شروع شیفت</button><dialog class="app-dialog sy-resource-dialog" id="syShiftStart" aria-labelledby="syShiftStartTitle"><div class="heading"><h2 id="syShiftStartTitle">شروع شیفت</h2><button type="button" class="secondary small" data-dialog-close>بستن</button></div><form class="form-grid" method="post">'.csrf_field()
            .'<input type="hidden" name="action" value="start"><label>صندوق<select name="register_id" required><option value="">انتخاب کنید</option>';
         foreach($registers as $register){
             echo '<option value="'.(int)$register['id'].'">'.e($register['name']).'</option>';
         }
         echo '</select></label><label>موجودی نقدی اولیه (تومان)<input name="opening_cash" value="۰" inputmode="numeric" data-money-input required></label>'
-           .'<button type="submit"'.(!$registers?' disabled':'').'>شروع شیفت</button></form></div>';
+           .'<button type="submit"'.(!$registers?' disabled':'').'>شروع شیفت</button></form></dialog>';
     }
     $own=!can('cashbox.manage');
     $list=query('SELECT s.*,r.name register_name,u.full_name operator_name
