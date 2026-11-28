@@ -58,7 +58,7 @@ function expense_create(array $input): int {
         if(!is_array($p))throw new RuntimeException('پرداخت نامعتبر است.');
         $method=(string)($p['method']??'');$amount=invoice_payment_amount($p['amount']??'');
         if(!in_array($method,['cash','bank','personal'],true)||$amount>$total-$sum)throw new RuntimeException('جمع یا روش پرداخت نامعتبر است.');
-        $source=filter_var($p['source']??null,FILTER_VALIDATE_INT);$tracking=trim((string)($p['tracking']??''));
+        $source=filter_var($p['source']??null,FILTER_VALIDATE_INT);$tracking=trim(ascii_digits((string)($p['tracking']??'')));
         if(mb_strlen($tracking)>120||($method!=='personal'&&!$source)||($method==='bank'&&$tracking===''))throw new RuntimeException('منبع پرداخت معتبر نیست.');
         if($method==='bank')foreach($alloc as $previous)if($previous[0]==='bank'&&(int)$previous[2]===(int)$source&&$previous[3]===$tracking)throw new RuntimeException('مرجع پرداخت بانکی در همین سند تکراری است.');
         $alloc[]=[$method,$amount,$method==='personal'?null:$source,$tracking];$sum+=$amount;
