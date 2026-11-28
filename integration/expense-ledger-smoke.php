@@ -303,3 +303,22 @@ bank_match_statement(array_replace($bankMatch,['amount'=>'500','request_key'=>bi
 integration_assert((int)query('SELECT SUM(amount) FROM bank_reconciliation_links WHERE company_id=? AND statement_id=?',[$companyA,$bankStatement])->fetchColumn()===800,'Partial bank reconciliation not exact');
 integration_assert(bank_receipt_is_matched($companyA,$bankPayment),'Matched POS receipt not locked');
 echo "PASS: bank destination snapshots, rerunnable migration, statement idempotency, partial allocation and over-allocation rejection.\n";
+
+foreach([1,2] as $pass)apply_sql_fixture($root.'/database/migrations/035_invoice_credit_refunds.sql');
+integration_assert(invoice_credit_refunds_ready(),'Credit refund schema missing');
+$creditRegister=insert_fixture('INSERT INTO cash_registers(company_id,branch_id,name) VALUES(?,?,?)',[$companyA,$branch,'CI credit refund register']);
+query("UPDATE cash_shifts SET status='approved',closed_at=NOW() WHERE company_id=? AND operator_id=? AND status='open'",[$companyA,$userA]);
+$creditShift=insert_fixture("INSERT INTO cash_shifts(company_id,register_id,operator_id,opening_cash,started_at,status) VALUES(?,?,?,?,NOW(),'open')",[$companyA,$creditRegister,$userA,1000]);
+$creditPayment=(int)query('SELECT id FROM invoice_payments WHERE company_id=? AND invoice_id=?',[$companyA,$revisionInvoice])->fetchColumn();
+$creditInput=['payment_id'=>$creditPayment,'amount'=>'40','request_key'=>bin2hex(random_bytes(32)),'reference'=>'CI credit payout first','reason'=>'CI actual customer credit refund','refund_confirmed'=>'1'];
+invoice_refund_credit($companyA,$revisionInvoice,$creditInput);invoice_refund_credit($companyA,$revisionInvoice,$creditInput);
+integration_assert(invoice_payment_totals($companyA,$revisionInvoice,700)['credit']===60,'Credit refund or retry mismatch');
+integration_assert(cashbox_expected_cash($companyA,$creditShift)===960,'Cash payout duplicated or missing');
+expense_expect_blocked(fn()=>invoice_refund_credit($companyA,$revisionInvoice,array_replace($creditInput,['amount'=>'61','request_key'=>bin2hex(random_bytes(32)),'reference'=>'CI excess credit'])),'Excess credit refund accepted');
+invoice_refund_credit($companyA,$revisionInvoice,array_replace($creditInput,['amount'=>'60','request_key'=>bin2hex(random_bytes(32)),'reference'=>'CI final credit']));
+$netCredit=invoice_payment_totals($companyA,$revisionInvoice,700);
+integration_assert($netCredit['credit']===0&&$netCredit['paid']===700&&$netCredit['gross_paid']===800&&$netCredit['refunded']===100,'Credit settlement corrupted sale or receipt');
+integration_assert(cashbox_expected_cash($companyA,$creditShift)===900,'Second partial payout incorrect');
+$dbReport=dashboard_financial_snapshot($companyA);
+integration_assert($dbReport['credit_total']===0,'Dashboard still counts refunded credit');
+echo "PASS: multiple partial credit refunds, exact net balance, idempotency and cash control.\n";
