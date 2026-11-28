@@ -74,6 +74,7 @@ function finance_preset_input(array $input): array {
 function finance_invoice_scope(int $tenant,array $f,bool $useDate=true): array {
     $sql=' FROM invoices i JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id WHERE i.company_id=?';
     $params=[$tenant];
+    $sql.=report_branch_sql($tenant,'i.branch_id');
     if(database_table_exists('invoice_voids'))$sql.=' AND NOT EXISTS(SELECT 1 FROM invoice_voids v WHERE v.invoice_id=i.id AND v.company_id=i.company_id)';
     if(document_scope()==='own'){$sql.=' AND i.user_id=?';$params[]=(int)user()['id'];}
     if($useDate){
@@ -104,8 +105,9 @@ function finance_receipt_scope(int $tenant,array $f,string $method=''): array {
       JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id
       WHERE p.company_id=? AND p.voided_at IS NULL AND p.paid_at>=? AND p.paid_at<?';
     $params=[$tenant,$f['from'].' 00:00:00',$f['to_exclusive'].' 00:00:00'];
+    $sql.=report_branch_sql($tenant,'p.branch_id');
     if(database_table_exists('invoice_voids'))$sql.=' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.invoice_id=i.id AND v.company_id=i.company_id)';
-    if(document_scope()==='own'){$sql.=' AND i.user_id=?';$params[]=(int)user()['id'];}
+    if(document_scope()==='own'){$sql.=' AND p.created_by=?';$params[]=(int)user()['id'];}
     if($f['user']!==null){$sql.=' AND p.created_by=?';$params[]=$f['user'];}
     if($f['terminal']!==null){$sql.=' AND p.terminal_id=?';$params[]=$f['terminal'];}
     $filterMethod=$method!==''?$method:$f['method'];
@@ -253,6 +255,7 @@ function finance_preset_data(int $tenant,array $f,bool $export=false): array {
             JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id
             WHERE v.company_id=? AND v.voided_at>=? AND v.voided_at<?';
         $args=[$tenant,$f['from'].' 00:00:00',$f['to_exclusive'].' 00:00:00'];
+        $sql.=report_branch_sql($tenant,'i.branch_id');
         if(document_scope()==='own'){$sql.=' AND i.user_id=?';$args[]=(int)user()['id'];}
         if($f['user']!==null){$sql.=' AND v.voided_by=?';$args[]=$f['user'];}
         $rows=$execute('SELECT i.invoice_number,CONCAT(c.first_name,\' \',c.last_name) customer,
@@ -263,6 +266,7 @@ function finance_preset_data(int $tenant,array $f,bool $export=false): array {
         $sql=' FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id
               WHERE p.company_id=? AND p.voided_at IS NOT NULL AND p.voided_at>=? AND p.voided_at<?';
         $args=[$tenant,$f['from'].' 00:00:00',$f['to_exclusive'].' 00:00:00'];
+        $sql.=report_branch_sql($tenant,'p.branch_id');
         if(document_scope()==='own'){$sql.=' AND i.user_id=?';$args[]=(int)user()['id'];}
         $rows=$execute('SELECT i.invoice_number,p.id,p.payment_method,p.amount,p.voided_at,p.void_reason'
            .$sql.' ORDER BY p.voided_at DESC,p.id DESC',$args);
@@ -301,7 +305,7 @@ function finance_preset_data(int $tenant,array $f,bool $export=false): array {
     case 'approved_cashboxes':
         if(!function_exists('cashbox_ready')||!cashbox_ready()){$message='برای این گزارش ابتدا مهاجرت صندوق ۰۱۸ را اجرا کنید.';break;}
         $args=[$tenant,$f['from'].' 00:00:00',$f['to_exclusive'].' 00:00:00'];
-        $scope=document_scope()==='own'?' AND s.operator_id='.(int)user()['id']:'';
+        $scope=(document_scope()==='own'?' AND s.operator_id='.(int)user()['id']:'').report_branch_sql($tenant,'r.branch_id');
         if($f['user']!==null){$scope.=' AND s.operator_id=?';$args[]=$f['user'];}
         if($type==='approved_cashboxes')$scope.=" AND s.status='approved'";
         $rows=$execute('SELECT r.name register_name,u.full_name operator_name,s.started_at,s.status,
