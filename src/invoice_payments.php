@@ -12,6 +12,43 @@ function invoice_assert_branch_access(int $tenant,int $invoiceId): void {
     $allowed=array_map('intval',array_column(report_branch_choices($tenant),'id'));
     if(!$branch||!in_array((int)$branch,$allowed,true))throw new RuntimeException('سند خارج از شعب مجاز شماست.');
 }
+function invoice_void_refunds_ready(): bool {
+    return database_table_exists('invoice_void_refunds');
+}
+/** Fully refund actual receipts within the void transaction; no historical receipt is rewritten. */
+function invoice_refund_for_void(int $tenant,int $invoiceId,array $input): void {
+    if(!db()->inTransaction())throw new LogicException('Invoice refund requires transaction.');
+    $rows=get_invoice_payment_rows($tenant,$invoiceId);
+    if(!$rows)return;
+    if(!invoice_void_refunds_ready()||!branches_ready()||!cashbox_ready())throw new RuntimeException('برای ابطال دارای دریافت، مهاجرت ۰۳۲ و ساختار شعب و صندوق لازم است.');
+    if(($input['refund_confirmed']??'')!=='1')throw new RuntimeException('استرداد واقعی تمام دریافت‌ها باید تأیید شود.');
+    $refs=$input['refund_reference']??[];
+    if(!is_array($refs)||count($refs)!==count($rows))throw new RuntimeException('مرجع استرداد هر دریافت را وارد کنید.');
+    $actor=(int)user()['id'];
+    accounting_assert_write_open($tenant,date('Y-m-d'));
+    foreach($rows as $row){
+        $receiptId=(int)$row['id'];
+        $reference=trim(ascii_digits((string)($refs[$receiptId]??'')));
+        if($reference===''||mb_strlen($reference)>120)throw new RuntimeException('مرجع استرداد معتبر برای هر رسید الزامی است.');
+        $receipt=query('SELECT branch_id,cash_shift_id FROM invoice_payments WHERE company_id=? AND invoice_id=? AND id=? AND voided_at IS NULL FOR UPDATE',[$tenant,$invoiceId,$receiptId])->fetch();
+        if(!$receipt)throw new RuntimeException('دریافت اولیه یافت نشد.');
+        $branch=branch_require($tenant,$actor,$receipt['branch_id']);
+        $amount=invoice_payment_amount($row['amount']);
+        $shift=null;$adjustment=null;$terminal=null;
+        if($row['payment_method']==='cash'){
+            $shift=branch_payment_shift($tenant,$actor,$branch,['method'=>'cash']);
+            if($amount>cashbox_expected_cash($tenant,$shift))throw new RuntimeException('موجودی صندوق فعال شعبه برای استرداد کافی نیست.');
+            query("INSERT INTO cash_shift_adjustments(company_id,shift_id,direction,amount,reason,created_by) VALUES(?,?,'out',?,?,?)",[$tenant,$shift,$amount,'استرداد فاکتور '.$invoiceId.' رسید '.$receiptId,$actor]);
+            $adjustment=(int)db()->lastInsertId();
+        }else{
+            $terminal=(int)$row['terminal_id'];
+            if(!$terminal)throw new RuntimeException('کارتخوان دریافت اولیه نامشخص است؛ ابتدا مشخصات دریافت را اصلاح کنید.');
+            if($reference===(string)$row['tracking_number']||$reference===(string)$row['reference_number'])throw new RuntimeException('مرجع استرداد باید مستقل از مرجع دریافت اولیه باشد.');
+        }
+        query('INSERT INTO invoice_void_refunds(company_id,invoice_id,payment_id,branch_id,amount,method,terminal_id,cash_shift_id,cash_adjustment_id,reference,actor_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[$tenant,$invoiceId,$receiptId,$branch,$amount,$row['payment_method'],$terminal,$shift,$adjustment,$reference,$actor]);
+    }
+    audit('invoice.refund.confirmed',json_encode(['invoice_id'=>$invoiceId,'receipt_count'=>count($rows)],JSON_THROW_ON_ERROR),$tenant);
+}
 function invoice_payment_amount(mixed $value): int {
     if (!is_string($value) && !is_int($value)) throw new RuntimeException('مبلغ پرداخت نامعتبر است.');
     $input=trim(ascii_digits((string)$value));
@@ -180,7 +217,17 @@ function correct_invoice_payment_rows(int $tenant,int $invoiceId,array $old,arra
             $receipt=query('SELECT branch_id,cash_shift_id,created_by FROM invoice_payments WHERE company_id=? AND invoice_id=? AND id=? FOR UPDATE',[$tenant,$invoiceId,$before['id']])->fetch();
             if(!$receipt)throw new RuntimeException('دریافت اولیه یافت نشد.');
             branch_require($tenant,(int)user()['id'],$receipt['branch_id']);
-            if($before['payment_method']!==$after['method'])throw new RuntimeException('تغییر نوع دریافت نیازمند سند اصلاح گردش وجه است؛ اصلاح مستقیم مجاز نیست.');
+            $newShift=$receipt['cash_shift_id'];
+            if($before['payment_method']!==$after['method']){
+                if($after['method']==='cash'){
+                    $historical=query("SELECT s.id FROM cash_shifts s JOIN cash_registers r ON r.id=s.register_id AND r.company_id=s.company_id WHERE s.company_id=? AND s.operator_id=? AND r.branch_id=? AND s.status='open' AND s.started_at<=? ORDER BY s.id DESC LIMIT 1 FOR UPDATE",[$tenant,$receipt['created_by'],$receipt['branch_id'],$paidAt])->fetch();
+                    if(!$historical)throw new RuntimeException('صندوق باز و معتبر در زمان دریافت یافت نشد؛ اصلاح مستقیم مجاز نیست.');
+                    $newShift=(int)$historical['id'];
+                }else{
+                    if(!$newShift||cashbox_expected_cash($tenant,(int)$newShift)<(int)$before['amount'])throw new RuntimeException('اصلاح نوع دریافت، موجودی صندوق را نامعتبر می‌کند.');
+                    $newShift=null;
+                }
+            }
             if($after['method']==='pos' && (!$terminal||!query('SELECT a.terminal_id FROM pos_branch_assignments a WHERE a.company_id=? AND a.terminal_id=? AND a.branch_id=? AND a.effective_from<=? AND (a.effective_until IS NULL OR a.effective_until>?) FOR UPDATE',[$tenant,$terminal,$receipt['branch_id'],$paidAt,$paidAt])->fetch()))throw new RuntimeException('کارتخوان در تاریخ دریافت متعلق به شعبه نبوده است.');
         }
         if($terminal!==null && !query('SELECT id FROM pos_settings WHERE id=? AND company_id=? AND (is_active=1 OR id=?)',[$terminal,$tenant,$before['terminal_id']])->fetch())throw new RuntimeException('دستگاه کارتخوان نامعتبر است.');
@@ -191,11 +238,16 @@ function correct_invoice_payment_rows(int $tenant,int $invoiceId,array $old,arra
         }
         assert_unique_invoice_pos_receipt($tenant,$after,$paidAt,$invoiceId);
         $new=['id'=>(int)$before['id'],'payment_method'=>$after['method'],'amount'=>(int)$after['amount'],'terminal_id'=>$terminal,'tracking_number'=>$after['tracking']!==''?$after['tracking']:null,'reference_number'=>$after['reference']!==''?$after['reference']:null,'paid_at'=>$paidAt];
+        if(isset($receipt)){$before['cash_shift_id']=$receipt['cash_shift_id'];$new['cash_shift_id']=$newShift;}
         $changes[]=['before'=>$before,'after'=>$new];
     }
     foreach($changes as $change){
         $new=$change['after'];
-        query('UPDATE invoice_payments SET payment_method=?,terminal_id=?,tracking_number=?,reference_number=? WHERE id=? AND company_id=? AND invoice_id=? AND voided_at IS NULL',
+        if(array_key_exists('cash_shift_id',$new)){
+            query('UPDATE invoice_payments SET payment_method=?,terminal_id=?,tracking_number=?,reference_number=?,cash_shift_id=? WHERE id=? AND company_id=? AND invoice_id=? AND voided_at IS NULL',[$new['payment_method'],$new['terminal_id'],$new['tracking_number'],$new['reference_number'],$new['cash_shift_id'],$new['id'],$tenant,$invoiceId]);
+            foreach(array_unique(array_filter([$change['before']['cash_shift_id'],$new['cash_shift_id']])) as $shift)
+                if(cashbox_expected_cash($tenant,(int)$shift)<0)throw new RuntimeException('اصلاح دریافت موجب منفی شدن صندوق می‌شود.');
+        }else query('UPDATE invoice_payments SET payment_method=?,terminal_id=?,tracking_number=?,reference_number=? WHERE id=? AND company_id=? AND invoice_id=? AND voided_at IS NULL',
             [$new['payment_method'],$new['terminal_id'],$new['tracking_number'],$new['reference_number'],$new['id'],$tenant,$invoiceId]);
     }
     return $changes;
