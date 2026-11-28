@@ -32,7 +32,7 @@ function expense_dashboard(int $tenant,string $monthStart,string $today): void {
         $link=static function(string $type,array $extra=[])use($filter):string{return '?'.http_build_query(array_merge(['page'=>'expense_reports','report'=>$type,'branch'=>$filter['branch'],'from'=>$filter['from'],'to'=>$filter['to']],$extra));};
         $cards=[
             ['هزینه‌های امروز',money_toman($calendar['today']),$link('daily',['from'=>jalali_datetime($today,true),'to'=>jalali_datetime($today,true)]),'هزینه جاری تأییدشده'],
-            ['هزینه‌های ماه جاری',money_toman($calendar['month']),$link('monthly',['from'=>jalali_datetime($monthStart,true),'to'=>jalali_datetime($today,true)]),'بر مبنای ماه شمسی'],
+            ['هزینه‌های ماه جاری',money_toman($calendar['month']),$link('monthly',['from'=>jalali_datetime($monthStart,true),'to'=>jalali_datetime($today,true)]),'بر مبنای ماه'],
             ['هزینه‌های دوره انتخاب‌شده',money_toman($cost),$link('daily'),'هزینه جاری تأییدشده'],
             ['هزینه‌های شعب',money_toman($cost),$link('branches'),fa_digits($summary['branches']).' شعبه دارای سند در بازه'],
             ['پرداخت نقدی اسناد',money_toman($payments['cash']),$link('cash',['status'=>'approved']),'بر مبنای تاریخ قطعی‌شدن پرداخت'],
@@ -49,7 +49,7 @@ function expense_dashboard(int $tenant,string $monthStart,string $today): void {
     }catch(Throwable $ex){echo '<div class="alert error">'.e(public_operation_error($ex)).'</div>';return;}
     ?>
     <section class="card"><div class="heading"><h2>هزینه‌ها و گردش مالی شعب</h2><a href="?page=expense_reports">مرکز گزارش هزینه‌ها</a></div>
-    <form method="get" class="form-grid"><input type="hidden" name="page" value="dashboard"><label>شعبه<select name="expense_branch"><option value="0">تمام شعب مجاز</option><?php foreach($branches as $b):?><option value="<?=e($b['id'])?>" <?=$filter['branch']===(string)$b['id']?'selected':''?>><?=e($b['name'])?></option><?php endforeach;?></select></label><label>از تاریخ شمسی<input name="expense_from" value="<?=e($filter['from'])?>" required></label><label>تا تاریخ شمسی<input name="expense_to" value="<?=e($filter['to'])?>" required></label><button>اعمال بازه هزینه‌ها</button></form>
+    <form method="get" class="form-grid"><input type="hidden" name="page" value="dashboard"><label>شعبه<select name="expense_branch"><option value="0">تمام شعب مجاز</option><?php foreach($branches as $b):?><option value="<?=e($b['id'])?>" <?=$filter['branch']===(string)$b['id']?'selected':''?>><?=e($b['name'])?></option><?php endforeach;?></select></label><label>از تاریخ<input name="expense_from" inputmode="numeric" data-jalali-text value="<?=e(fa_digits((string)$filter['from']))?>" required></label><label>تا تاریخ<input name="expense_to" inputmode="numeric" data-jalali-text value="<?=e(fa_digits((string)$filter['to']))?>" required></label><button>اعمال بازه هزینه‌ها</button></form>
     <div class="stats"><?php foreach($cards as [$title,$value,$url,$description]):?><article class="stat"><a href="<?=e($url)?>"><span><?=e($title)?></span><strong><?=e($value)?></strong></a><small><?=e($description)?></small></article><?php endforeach;?></div></section>
     <?php
 }
