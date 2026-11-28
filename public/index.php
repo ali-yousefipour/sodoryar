@@ -1137,7 +1137,7 @@ $navGroup=null;
 <div class="stats"><article class="stat"><span>شرکت‌های ثبت‌شده</span><b><?=money($globalStats['companies'])?></b><small><?=money($globalStats['active_companies'])?> شرکت فعال</small></article><article class="stat"><span>کاربران فعال شرکت‌ها</span><b><?=money($globalStats['active_users'])?></b></article><article class="stat"><span>کل فاکتورها</span><b><?=money($globalStats['invoices'])?></b><small><?=money($globalStats['today_invoices'])?> فاکتور امروز</small></article><article class="stat"><span>مجموع مبالغ ثبت‌شده</span><b><?=money($globalStats['revenue'])?></b><small>تومان</small></article></div>
 <div class="card"><div class="heading"><div><h2>مدیریت و پایش شرکت‌ها</h2><p class="muted">آمار مالی فقط فاکتورهای معتبر را محاسبه می‌کند.</p></div><a class="button-link" href="?page=companies">تعریف شرکت جدید</a></div><div class="table-wrap"><table><thead><tr><th>نام شرکت</th><th>وضعیت</th><th>کاربران فعال</th><th>تعداد فاکتور معتبر</th><th>درآمد معتبر</th><th>عملیات</th></tr></thead><tbody><?php $companyVoid=database_table_exists('invoice_voids')?' AND NOT EXISTS(SELECT 1 FROM invoice_voids v WHERE v.invoice_id=i.id AND v.company_id=i.company_id)':''; foreach(query('SELECT c.id,c.name,c.is_active,(SELECT COUNT(*) FROM users u WHERE u.company_id=c.id AND u.is_active=1) users_count,(SELECT COUNT(*) FROM invoices i WHERE i.company_id=c.id'.$companyVoid.') invoices_count,(SELECT COALESCE(SUM(i.total_amount),0) FROM invoices i WHERE i.company_id=c.id'.$companyVoid.') revenue FROM companies c ORDER BY c.id DESC LIMIT 100')->fetchAll() as $c): ?><tr><td><?=e($c['name'])?></td><td><span class="status-chip <?=$c['is_active']?'status-good':'status-muted'?>"><?=$c['is_active']?'فعال':'غیرفعال'?></span></td><td><?=money($c['users_count'])?></td><td><?=money($c['invoices_count'])?></td><td><span class="money-value"><?=money_toman($c['revenue'])?></span></td><td><?php if($c['is_active']): ?><form method="post"><?=csrf_field()?><input type="hidden" name="action" value="select_company"><input type="hidden" name="company_id" value="<?=e($c['id'])?>"><button class="small">ورود به شرکت</button></form><?php endif; ?></td></tr><?php endforeach; ?></tbody></table></div></div>
 <?php elseif($page==='companies'): ?>
-<section class="company-console" data-company-console>
+<section class="company-console" data-company-console data-sy-tabs>
 <header class="company-hero" aria-labelledby="companyTitle">
   <div><span class="company-eyebrow">مدیریت کل / سازمان‌ها</span><h1 id="companyTitle">مدیریت شرکت‌ها</h1>
   <p>تعریف و نگهداری شرکت‌ها، حساب مدیران و اشتراک‌های در یک فضای منظم و امن.</p></div>
@@ -1145,7 +1145,7 @@ $navGroup=null;
     <button type="button" class="secondary" data-dialog-open="companyCreate">+ ثبت شرکت جدید</button>
     <?php if(sodoryar_subscription_ready()): ?><button type="button" data-dialog-open="companySubscriptionCreate">+ تعریف اشتراک</button><?php endif; ?>
   </div>
-</header>
+</header><div class="sy-tabs" role="group" aria-label="مدیریت شرکت‌ها"><button type="button" data-sy-tab="registry">فهرست شرکت‌ها</button><?php if(sodoryar_subscription_ready()): ?><button type="button" data-sy-tab="subscriptions">اشتراک‌ها</button><?php endif; ?><button type="button" data-sy-tab="defaults">خدمات پیش‌فرض</button></div>
 
 <?php if(sodoryar_subscription_ready()): ?>
 <?php
@@ -1156,7 +1156,7 @@ $subscriptionStats=query("SELECT COUNT(*) total,
   COALESCE(SUM(CASE WHEN status='suspended' THEN 1 ELSE 0 END),0) suspended,
   COALESCE(SUM(total_amount-paid_amount),0) outstanding FROM company_subscriptions")->fetch();
 ?>
-<section class="company-metrics" aria-label="خلاصه اشتراک شرکت‌ها">
+<section data-sy-panel="subscriptions" class="company-metrics" aria-label="خلاصه اشتراک شرکت‌ها">
   <article class="company-metric"><span>اشتراک‌های ثبت‌شده</span><strong><?=money((int)$subscriptionStats['total'])?></strong><small>شرکت دارای اشتراک</small></article>
   <article class="company-metric company-metric-good"><span>اشتراک فعال</span><strong><?=money((int)$subscriptionStats['active_count'])?></strong><small>در دوره اعتبار</small></article>
   <article class="company-metric company-metric-warn"><span>مهلت تمدید</span><strong><?=money((int)$subscriptionStats['grace_count'])?></strong><small>۳ روز پس از پایان اشتراک</small></article>
@@ -1200,7 +1200,7 @@ $subscriptionStats=query("SELECT COUNT(*) total,
   </form>
 </dialog>
 
-<section class="card company-panel" id="companySubscriptions" aria-labelledby="companySubscriptionsTitle">
+<section class="card company-panel" data-sy-panel="subscriptions" id="companySubscriptions" aria-labelledby="companySubscriptionsTitle">
   <div class="company-panel-heading"><div><span class="company-eyebrow">کنترل دوره و پرداخت</span><h2 id="companySubscriptionsTitle">اشتراک شرکت‌ها</h2><p class="muted">دوره‌ها بر مبنای ماه‌های محاسبه می‌شوند؛ تغییرات، تاریخچه حسابرسی مستقل دارند.</p></div><button type="button" data-dialog-open="companySubscriptionCreate">+ ثبت اشتراک</button></div>
   <div class="table-wrap company-table"><table><thead><tr><th>شرکت</th><th>شروع دوره</th><th>پایان دوره</th><th>وضعیت</th><th>باقی‌مانده (تومان)</th><th>عملیات</th></tr></thead><tbody>
   <?php foreach(query('SELECT c.name,s.company_id,s.start_date,s.end_date,s.monthly_fee,s.months,s.total_amount,s.paid_amount,s.status FROM company_subscriptions s JOIN companies c ON c.id=s.company_id ORDER BY s.end_date')->fetchAll() as $sub):
@@ -1238,14 +1238,14 @@ $subscriptionStats=query("SELECT COUNT(*) total,
 </section>
 <?php endif; ?>
 
-<section class="card company-defaults-card company-panel">
+<section data-sy-panel="defaults" class="card company-defaults-card company-panel">
   <details class="company-services-details"><summary><span><strong>افزودن خدمات پیش‌فرض به شرکت‌های موجود</strong><small>افزودن خدمات جدید بدون تغییر تعرفه یا وضعیت خدمات قبلی</small></span><span class="company-state company-state-active">عملیات ایمن</span></summary>
     <form method="post" class="company-defaults-form company-inline-form"><?=csrf_field()?><input type="hidden" name="action" value="import_default_services">
     <label>شرکت مقصد<select name="company_id" required><option value="">انتخاب شرکت</option><?php foreach(query('SELECT id,name FROM companies'.(archive_ready('companies')?' WHERE archived_at IS NULL':'').' ORDER BY name')->fetchAll() as $companyOption): ?><option value="<?=e($companyOption['id'])?>"><?=e($companyOption['name'])?></option><?php endforeach; ?></select></label>
     <button type="submit">افزودن خدمات پیش‌فرض</button></form>
   </details>
 </section>
-<section class="card company-panel company-registry" id="companyRegistry"><div class="company-panel-heading"><div><span class="company-eyebrow">مدیریت سازمان‌ها</span><h2>شرکت‌های ثبت‌شده</h2><p class="muted">ویرایش مشخصات، مدیریت مدیران و بایگانی ایمن با حفظ سوابق مالی.</p></div></div><div class="company-toolbar"><label>جستجو در شرکت‌ها<input type="search" data-company-search placeholder="نام شرکت یا شناسه انگلیسی"></label><label>فیلتر وضعیت<select data-company-status><option value="all">همه وضعیت‌ها</option><option value="active">فعال</option><option value="inactive">غیرفعال</option><option value="archived">بایگانی‌شده</option></select></label><span class="company-result-count" data-company-result-count role="status" aria-live="polite"></span></div><div class="table-wrap company-table"><table><thead><tr><th>نام</th><th>شناسه</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody><?php
+<section class="card company-panel company-registry" data-sy-panel="registry" id="companyRegistry"><div class="company-panel-heading"><div><span class="company-eyebrow">مدیریت سازمان‌ها</span><h2>شرکت‌های ثبت‌شده</h2><p class="muted">ویرایش مشخصات، مدیریت مدیران و بایگانی ایمن با حفظ سوابق مالی.</p></div></div><div class="company-toolbar"><label>جستجو در شرکت‌ها<input type="search" data-company-search placeholder="نام شرکت یا شناسه انگلیسی"></label><label>فیلتر وضعیت<select data-company-status><option value="all">همه وضعیت‌ها</option><option value="active">فعال</option><option value="inactive">غیرفعال</option><option value="archived">بایگانی‌شده</option></select></label><span class="company-result-count" data-company-result-count role="status" aria-live="polite"></span></div><div class="table-wrap company-table"><table><thead><tr><th>نام</th><th>شناسه</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody><?php
 $companyManagers=[];
 foreach(query('SELECT id,company_id,full_name,username,is_active FROM users WHERE role=? ORDER BY company_id,is_active DESC,id ASC',['company_admin'])->fetchAll() as $adminRow) {
     $companyManagers[(int)$adminRow['company_id']]??=$adminRow;
@@ -1327,7 +1327,7 @@ $userListSQL=user_photo_table_ready()?'SELECT u.id,u.full_name,u.username,u.role
 <label>نام و نام خانوادگی<input id="editUserName" name="full_name" maxlength="180" required></label><label>نام کاربری<input id="editUserUsername" name="username" pattern="[a-zA-Z0-9_.-]{3,100}" required></label><label>کد ملی<input id="editUserNational" name="details[national_code]" maxlength="10" inputmode="numeric" pattern="[0-9]{10}"></label><label>تلفن همراه<input id="editUserMobile" name="details[mobile]" type="tel" maxlength="20"></label><label>آدرس<textarea id="editUserAddress" name="details[address]" maxlength="1000" rows="2"></textarea></label>
 <label>نقش کاربر<select id="editUserRole" name="role"><option value="operator">اپراتور</option><option value="company_admin">مدیر شرکت</option></select></label><label>رمز عبور جدید (اختیاری)<input type="password" name="new_password" minlength="12" autocomplete="new-password" placeholder="در صورت عدم تغییر، خالی بماند"></label><label class="choice"><input id="editUserActive" type="checkbox" name="is_active" value="1" checked>حساب فعال باشد</label><div class="dialog-actions"><button class="secondary" type="button" data-dialog-close>انصراف</button><button>ثبت تغییرات</button></div></form></dialog>
 <?php elseif($page==='customers'): ?>
-<div class="heading sy-page-toolbar"><div><h1>تاکسیرانان</h1><p class="muted">مدیریت پرونده رانندگان شرکت</p></div><?php if(can('customers.create')): ?><div class="management-actions"><button type="button" class="secondary" data-dialog-open="syDriverLink">فراخوانی از بانک مرکزی</button><button type="button" data-dialog-open="syDriverCreate">+ ثبت تاکسیران</button></div><?php endif; ?></div>
+<div class="heading sy-page-toolbar"><div><h1>تاکسیرانان</h1><p class="muted">مدیریت پرونده رانندگان شرکت</p></div><?php if(can('customers.create')): ?><div class="management-actions"><button type="button" class="secondary" data-dialog-open="syDriverLink">فراخوانی از بانک مرکزی</button><button type="button" data-dialog-open="syDriverCreate">+ تاکسیران جدید</button></div><?php endif; ?></div>
 <section class="card sy-list-panel"><div class="heading"><h2>فهرست تاکسیرانان</h2></div><div class="table-wrap"><table><thead><tr><th>کد ملی</th><th>نام</th><th>همراه</th><th>خط</th><th>پرونده مالی</th></tr></thead><tbody><?php foreach(query('SELECT * FROM customers WHERE company_id=? ORDER BY id DESC LIMIT 100',[$tenant])->fetchAll() as $r): ?><tr><td><?=e(fa_digits($r['national_code']))?></td><td><?=e($r['first_name'].' '.$r['last_name'])?></td><td><?=e(fa_digits((string)$r['mobile']))?></td><td><?=e($r['line_area'])?></td><td><?php if(can('invoices.view')): ?><a href="?page=driver_account&amp;id=<?=e($r['id'])?>">مشاهده حساب</a><?php endif; ?></td></tr><?php endforeach; ?></tbody></table></div></section>
 
 <?php if(can('customers.create')): ?>
