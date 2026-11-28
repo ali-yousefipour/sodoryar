@@ -66,8 +66,8 @@ function render_accounting_periods(int $tenant): void {
     echo '<section class="card"><h2>بستن دوره مالی</h2><p class="muted">اسناد تاریخ‌های این بازه پس از تأیید تغییر یا دریافت جدید نمی‌پذیرند. پیش از ثبت، مغایرت‌ها و صندوق‌ها را بررسی کنید.</p>'
       .'<form method="post" class="form-grid">'.csrf_field()
       .'<input type="hidden" name="action" value="lock_period">'
-      .'<label>شروع دوره (شمسی)<input name="date_from" placeholder="۱۴۰۵/۰۸/۰۱" inputmode="numeric" required></label>'
-      .'<label>پایان دوره (شمسی)<input name="date_to" placeholder="۱۴۰۵/۰۸/۳۰" inputmode="numeric" required></label>'
+      .'<label>شروع دوره<input name="date_from" placeholder="۱۴۰۵/۰۸/۰۱" inputmode="numeric" required></label>'
+      .'<label>پایان دوره<input name="date_to" placeholder="۱۴۰۵/۰۸/۳۰" inputmode="numeric" required></label>'
       .'<label>دلیل بستن دوره<textarea name="reason" minlength="5" maxlength="500" required></textarea></label>'
       .'<button type="submit" data-confirm="از بسته شدن این دوره مالی اطمینان دارید؟">بستن قطعی دوره</button></form></section>';
     $periods=query('SELECT start_date,end_date,reason,created_at,locked_by FROM financial_period_locks
