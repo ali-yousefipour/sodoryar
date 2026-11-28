@@ -265,3 +265,33 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
 @media screen and (min-width:901px) and (pointer:coarse){
  .app-shell .main-wrap>.content :is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select,button,.button-link):not(.receipt *):not(.invoice-paper *){min-height:44px!important;height:auto!important}
 }
+
+/* List-first workspaces and compact creation dialogs. */
+@media screen {
+ .app-shell .main-wrap>.content .sy-page-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px;padding:0;flex-wrap:wrap}
+ .sy-page-toolbar h1,.sy-page-toolbar p{margin:0!important}
+ .sy-page-toolbar .management-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+ .app-shell .content .sy-list-panel{min-width:0;margin-top:0}
+ .app-shell .content .sy-list-panel>.heading{padding-bottom:6px;margin-bottom:7px}
+ .app-shell .content .sy-driver-dialog{width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+ .app-shell .content .sy-driver-dialog>.heading{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #e3e0eb;padding-bottom:9px;margin-bottom:12px}
+ .app-shell .content .sy-driver-dialog .form-grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:10px}
+ .app-shell .content .sy-driver-dialog .wide{grid-column:1/-1}
+ .sy-driver-link-form{display:grid;gap:10px}
+ .sy-driver-link-form>button{justify-self:end}
+ .sy-driver-link-form .lookup-result:empty{display:none}
+ .app-shell .content .sy-driver-dialog label{display:grid;gap:4px}
+ .app-shell .content .sy-driver-dialog .dialog-actions{border-top:1px solid #e3e0eb;padding-top:10px;margin-top:5px}
+ .app-shell .content :is(.report-filter,.manager-filters) .form-grid{align-items:end;gap:7px 10px}
+ .app-shell .content :is(.report-filter,.manager-filters) label{display:grid;gap:3px}
+ .app-shell .content .report-filter{padding:10px 12px}
+ .app-shell .content .form-grid label>.lookup-result:empty{display:none}
+ .app-shell .content .form-grid label{min-width:0}
+ .app-shell .content .form-grid>button{align-self:end}
+}
+@media screen and (max-width:600px){
+ .app-shell .content .sy-page-toolbar .management-actions{width:100%}
+ .app-shell .content .sy-page-toolbar .management-actions button{flex:1 1 auto}
+ .app-shell .content .sy-driver-dialog .form-grid{grid-template-columns:minmax(0,1fr)}
+ .sy-driver-link-form>button{justify-self:stretch}
+}
