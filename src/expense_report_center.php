@@ -137,7 +137,7 @@ function expense_center_read_rows(int $tenant,array $filter): array {
 }
 function expense_center_columns(string $type): array {
     return match($type){
-        'daily','monthly'=>['date'=>'دوره شمسی','qty'=>'تعداد اسناد','amount'=>'هزینه جاری (تومان)'],
+        'daily','monthly'=>['date'=>'دوره','qty'=>'تعداد اسناد','amount'=>'هزینه جاری (تومان)'],
         'branches'=>['branch'=>'شعبه','qty'=>'تعداد اسناد','amount'=>'هزینه جاری (تومان)'],
         'categories'=>['category'=>'دسته‌بندی','qty'=>'تعداد اسناد','amount'=>'هزینه جاری (تومان)'],
         'users'=>['user'=>'ثبت‌کننده','qty'=>'تعداد اسناد','amount'=>'هزینه جاری (تومان)'],
@@ -209,7 +209,7 @@ function render_expense_report_center(int $tenant): void {
     <section class="card"><div class="heading"><h1>گزارش‌های تخصصی هزینه‌ها</h1><a href="?page=expenses">ثبت و مدیریت هزینه</a></div>
     <form method="get" class="form-grid" data-expense-report-form><input type="hidden" name="page" value="expense_reports">
     <label>نوع گزارش<select name="report"><?php foreach(expense_report_catalog() as $key=>$name):?><option value="<?=e($key)?>" <?=$filter['report']===$key?'selected':''?>><?=e($name)?></option><?php endforeach;?></select></label>
-    <label>از تاریخ شمسی<input name="from" value="<?=e($filter['from'])?>" placeholder="۱۴۰۵/۰۹/۰۱"></label><label>تا تاریخ شمسی<input name="to" value="<?=e($filter['to'])?>" placeholder="۱۴۰۵/۰۹/۳۰"></label>
+    <label>از تاریخ<input name="from" inputmode="numeric" data-jalali-text value="<?=e(fa_digits((string)$filter['from']))?>" placeholder="۱۴۰۵/۰۹/۰۱"></label><label>تا تاریخ<input name="to" inputmode="numeric" data-jalali-text value="<?=e(fa_digits((string)$filter['to']))?>" placeholder="۱۴۰۵/۰۹/۳۰"></label>
     <label>شعبه<select name="branch"><option value="">تمام شعب مجاز</option><?php foreach($branches as $b):?><option value="<?=e($b['id'])?>" <?=$filter['branch']===(string)$b['id']?'selected':''?>><?=e($b['name'])?></option><?php endforeach;?></select></label>
     <label>ثبت‌کننده<select name="user_id"><option value="">تمام کاربران مجاز</option><?php foreach($users as $u):?><option value="<?=e($u['id'])?>" <?=$filter['user_id']===(string)$u['id']?'selected':''?>><?=e($u['full_name'])?></option><?php endforeach;?></select></label>
     <label>دسته‌بندی<select name="category_id"><option value="">همه دسته‌ها</option><?php foreach($categories as $c):?><option value="<?=e($c['id'])?>" <?=$filter['category_id']===(string)$c['id']?'selected':''?>><?=e($c['name'])?></option><?php endforeach;?></select></label>
