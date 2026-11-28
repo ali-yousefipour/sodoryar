@@ -92,7 +92,9 @@ function invoice_management_data(int $tenant,array $f,bool $exportAll=false): ar
         ' COALESCE(SUM(CASE WHEN NOT ('.$voidExpr.') THEN i.total_amount ELSE 0 END),0) invoiced,'.
         ' COALESCE(SUM(CASE WHEN NOT ('.$voidExpr.') THEN ('.$paidExpr.') ELSE 0 END),0) received,'.
         ' COALESCE(SUM(CASE WHEN NOT ('.$voidExpr.') THEN ('.$cashAmount.') ELSE 0 END),0) cash_total,'.
-        ' COALESCE(SUM(CASE WHEN NOT ('.$voidExpr.') THEN ('.$posAmount.') ELSE 0 END),0) pos_total'.
+        ' COALESCE(SUM(CASE WHEN NOT ('.$voidExpr.') THEN ('.$posAmount.') ELSE 0 END),0) pos_total,'.
+        ' COALESCE(SUM(CASE WHEN NOT ('.$voidExpr.') THEN GREATEST(i.total_amount-('.$paidExpr.'),0) ELSE 0 END),0) due_total,'.
+        ' COALESCE(SUM(CASE WHEN NOT ('.$voidExpr.') THEN GREATEST(('.$paidExpr.')-i.total_amount,0) ELSE 0 END),0) credit_total'.
         $source,$params)->fetch();
     $orders=[
         'date'=>'COALESCE(i.invoice_date,DATE(i.created_at))',
@@ -268,7 +270,8 @@ function render_invoice_management(int $tenant): void {
         ['جمع دریافت‌ها',$sum['received'],true],
         ['نقدی',$sum['cash_total'],true],
         ['کارتخوان',$sum['pos_total'],true],
-        ['مانده مطالبات',max(0,(int)$sum['invoiced']-(int)$sum['received']),true],
+        ['مانده مطالبات',$sum['due_total'],true],
+         ['بستانکاری مشتریان',$sum['credit_total'],true],
     ] as [$label,$value,$isMoney]) echo '<article class="stat"><span>'.e($label).'</span><b>'.money($value).'</b>'.($isMoney?'<small>تومان</small>':'').'</article>';
     echo '</div>';
     $trend=invoice_management_trend($tenant);
@@ -360,7 +363,7 @@ function render_invoice_management(int $tenant): void {
     foreach($rows as $i=>$row){
         $paid=(int)$row['paid_amount'];$total=(int)$row['total_amount'];$void=(bool)$row['is_void'];
         $methods=(int)$row['cash_count']>0 && (int)$row['pos_count']>0?'ترکیبی':((int)$row['pos_count']>0?'کارتخوان':'نقدی');
-        $status=$void?'باطل‌شده':($paid>=$total?'تسویه‌شده':'دارای مانده');
+        $status=$void?'باطل‌شده':($paid>$total?'بستانکار':($paid===$total?'تسویه‌شده':'دارای مانده'));
         echo '<tr><td>'.fa_digits((string)(($f['page']-1)*$f['size']+$i+1)).'</td><td>'.e(display_financial_reference($row['invoice_number'])).'</td><td>'.e(jalali_datetime($row['invoice_date']?:$row['created_at'],true)).'</td>'.
             '<td>'.e($row['first_name'].' '.$row['last_name']).'<small class="manager-secondary">'.e(fa_digits((string)$row['national_code'])).'</small></td>'.
             '<td class="manager-service">'.e((string)$row['services']).'</td><td>'.money_toman($total).'</td><td>'.money_toman($paid).'</td><td>'.money_toman(max(0,$total-$paid)).'</td>'.
