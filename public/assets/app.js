@@ -1,4 +1,14 @@
 document.addEventListener('DOMContentLoaded',()=>{
+  document.querySelectorAll('[data-sy-tabs]').forEach(root=>{
+    const buttons=[...root.querySelectorAll('[data-sy-tab]')];
+    const panels=[...root.querySelectorAll('[data-sy-panel]')];
+    const activate=key=>{
+      buttons.forEach(button=>{const active=button.dataset.syTab===key;button.setAttribute('aria-pressed',String(active));});
+      panels.forEach(panel=>{panel.hidden=panel.dataset.syPanel!==key;});
+    };
+    buttons.forEach(button=>button.addEventListener('click',()=>activate(button.dataset.syTab)));
+    if(buttons.length)activate(buttons[0].dataset.syTab);
+  });
   const sidebarToggle=document.querySelector('[data-sidebar-toggle]');
   const sidebarNav=document.getElementById('primaryNav');
   const mobileSidebar=document.getElementById('siteSidebar');
