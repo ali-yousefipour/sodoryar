@@ -1,13 +1,20 @@
 document.addEventListener('DOMContentLoaded',()=>{
   const sidebarToggle=document.querySelector('[data-sidebar-toggle]');
   const sidebarNav=document.getElementById('primaryNav');
-  if(sidebarToggle&&sidebarNav){
+  const mobileSidebar=document.getElementById('siteSidebar');
+  const watchMedia=(query,callback)=>{
+    if(typeof query.addEventListener==='function')query.addEventListener('change',callback);
+    else if(typeof query.addListener==='function')query.addListener(callback);
+    else window.addEventListener('resize',callback);
+  };
+  if(sidebarToggle&&sidebarNav&&mobileSidebar){
     const mobileViewport=window.matchMedia('(max-width: 900px)');
     const toggleLabel=sidebarToggle.querySelector('[data-sidebar-toggle-label]');
     const toggleIcon=sidebarToggle.querySelector('use');
     const setMenuOpen=expanded=>{
       sidebarToggle.setAttribute('aria-expanded',String(expanded));
       sidebarNav.classList.toggle('nav-open',expanded);
+      mobileSidebar.classList.toggle('mobile-nav-open',expanded);
       if(toggleLabel)toggleLabel.textContent=expanded?'بستن فهرست بخش‌ها':'نمایش فهرست بخش‌ها';
       if(toggleIcon)toggleIcon.setAttribute('href','assets/sidebar-icons.svg#'+(expanded?'close':'menu'));
     };
@@ -29,8 +36,9 @@ document.addEventListener('DOMContentLoaded',()=>{
         setMenuOpen(false);sidebarToggle.focus();
       }
     });
-    mobileViewport.addEventListener('change',()=>setMenuOpen(false));
+    watchMedia(mobileViewport,()=>setMenuOpen(false));
     setMenuOpen(false);
+    mobileSidebar.classList.add('mobile-nav-ready');
   }
   // Desktop mini-sidebar is independent of the existing mobile disclosure.
   const shell=document.querySelector('.app-shell');
@@ -61,7 +69,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     setSidebarCollapsed(false);
     document.querySelector('[data-nav-search]')?.focus();
   });
-  desktopSidebar.addEventListener('change',()=>setSidebarCollapsed(sidebarCollapsed,{persist:false}));
+  watchMedia(desktopSidebar,()=>setSidebarCollapsed(sidebarCollapsed,{persist:false}));
   setSidebarCollapsed(sidebarCollapsed,{persist:false});
   window.sodoryarPrefs?.get().then(preferences=>{
     if(typeof preferences.sidebar_collapsed==='boolean')
