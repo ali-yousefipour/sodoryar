@@ -5,7 +5,7 @@ declare(strict_types=1);
 function finance_preset_catalog(): array {
     return [
         'sales_daily'=>'فروش روزانه',
-        'sales_monthly'=>'فروش ماهانه شمسی',
+        'sales_monthly'=>'فروش ماهانه',
         'receipts_daily'=>'دریافت‌های روزانه',
         'receipts_cash'=>'دریافت‌های نقدی',
         'receipts_pos'=>'دریافت‌های کارتخوان',
