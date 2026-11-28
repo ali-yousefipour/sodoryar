@@ -5,11 +5,13 @@ document.addEventListener('DOMContentLoaded',()=>{
   const fa='۰۱۲۳۴۵۶۷۸۹';
   const digits=value=>String(value).replace(/[0-9]/g,c=>fa[c.charCodeAt(0)-48])
     .replace(/[٠-٩]/g,c=>fa[c.charCodeAt(0)-1632]);
+  const ascii=value=>String(value).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632));
+  const label=value=>digits(value).replace(/\s*\(شمسی\)/g,'').replace(/\s+شمسی(?=\s|$|[،؛:.)])/g,'').replace(/^شمسی\s+/,'');
   const excluded='script,style,code,pre,[contenteditable],[data-keep-ascii],[data-no-persian-digits]';
   const updateText=node=>{
-    if(!node||node.nodeType!==Node.TEXT_NODE || !/[0-9٠-٩]/.test(node.nodeValue||''))return;
+    if(!node||node.nodeType!==Node.TEXT_NODE || !/[0-9٠-٩]|شمسی/.test(node.nodeValue||''))return;
     if(node.parentElement?.closest(excluded))return;
-    node.nodeValue=digits(node.nodeValue);
+    const next=label(node.nodeValue);if(next!==node.nodeValue)node.nodeValue=next;
   };
   const scan=node=>{
     if(!node)return;
@@ -19,10 +21,10 @@ document.addEventListener('DOMContentLoaded',()=>{
     let text;
     while((text=walker.nextNode()))updateText(text);
     if(node.matches('input[placeholder],textarea[placeholder]') && node.placeholder){
-      node.placeholder=digits(node.placeholder);
+      node.placeholder=label(node.placeholder);
     }
     node.querySelectorAll?.('input[placeholder],textarea[placeholder]').forEach(el=>{
-      if(el.placeholder)el.placeholder=digits(el.placeholder);
+      if(el.placeholder)el.placeholder=label(el.placeholder);
     });
   };
   scan(document.body);
@@ -34,7 +36,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   const observer=new MutationObserver(records=>{
     for(const record of records){
       if(record.type==='characterData')updateText(record.target);
-      else record.addedNodes.forEach(scan);
+      else record.addedNodes.forEach(node=>{scan(node);if(node.nodeType===Node.ELEMENT_NODE){if(node.matches('input'))localizeInput(node);node.querySelectorAll('input').forEach(localizeInput);}});
     }
   });
   observer.observe(document.body,{subtree:true,childList:true,characterData:true});
@@ -46,7 +48,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(!(element instanceof HTMLInputElement))return false;
     if(!['text','tel','search'].includes(element.type))return false;
     if(element.matches('[data-keep-ascii],[data-no-persian-digits],[readonly]'))return false;
-    if(element.hasAttribute('pattern') && /0-9|\\\\d|a-z|A-Z/.test(element.pattern))return false;
+
+    if(element.hasAttribute('pattern') && /[a-zA-Z]/.test(element.pattern.replace(/\\d/g,'')))return false;
     if(element.name && /(?:username|password|slug|csrf|token|nonce|api_key|email|url)/i.test(element.name))return false;
     if(element.dataset.moneyInput!==undefined)return false; // existing money formatter is authoritative
     const mode=element.inputMode;
@@ -56,6 +59,11 @@ document.addEventListener('DOMContentLoaded',()=>{
   };
   const localizeInput=element=>{
     if(!isSafeInput(element)||element.dataset.persianComposing==='1')return;
+    if(element.hasAttribute('pattern')&&!element.dataset.persianPattern){
+      const original=element.pattern;
+      element.dataset.persianPattern=original;
+      element.pattern=original.replace(/0-9/g,'0-9۰-۹٠-٩').replace(/\\d/g,'[0-9۰-۹٠-٩]');
+    }
     const before=element.value,after=digits(before);
     if(after===before)return;
     const start=element.selectionStart,end=element.selectionEnd;
@@ -69,7 +77,10 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.addEventListener('compositionend',event=>{
     if(isSafeInput(event.target)){delete event.target.dataset.persianComposing;localizeInput(event.target);}
   },true);
-  document.addEventListener('input',event=>localizeInput(event.target),true);
+  document.addEventListener('input',event=>{const field=event.target;localizeInput(field);queueMicrotask(()=>localizeInput(field));},true);
+  document.addEventListener('focusin',event=>localizeInput(event.target));
+  document.addEventListener('change',event=>{const field=event.target;queueMicrotask(()=>{localizeInput(field);document.querySelectorAll('input').forEach(localizeInput);});});
+  window.addEventListener('pageshow',()=>document.querySelectorAll('input').forEach(localizeInput));
   // Convert Persian keyboard digits back to transport digits only when the form
   // payload is constructed; this does not change what is visible to the user.
   document.addEventListener('formdata',event=>{
