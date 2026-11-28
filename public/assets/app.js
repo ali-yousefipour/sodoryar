@@ -1,3 +1,44 @@
+/* Independent sidebar search: never depend on preferences or other page widgets. */
+document.addEventListener('DOMContentLoaded',()=>{
+  const nav=document.getElementById('primaryNav');
+  const search=document.querySelector('[data-nav-search]');
+  if(!nav||!search)return;
+  const links=[...nav.querySelectorAll('.nav-link')];
+  const sections=[...nav.querySelectorAll('.nav-section-label')];
+  const empty=nav.querySelector('[data-nav-empty]');
+  const status=document.querySelector('[data-nav-search-status]');
+  const normalize=value=>String(value).normalize('NFKC').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\u064B-\u065F\u0670\u200C\u200D\u0640]/g,'').replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).replace(/\s+/g,' ').trim().toLowerCase();
+  const compact=value=>normalize(value).replace(/\s/g,'');
+  const index=links.map(link=>({link,text:compact([link.textContent,link.dataset.navCategory,link.getAttribute('title')].filter(Boolean).join(' '))}));
+  const refresh=()=>{
+    const words=normalize(search.value).split(' ').filter(Boolean);
+    let count=0;
+    index.forEach(({link,text})=>{const match=words.every(word=>text.includes(compact(word)));link.hidden=!match;if(match)count++;});
+    sections.forEach(section=>{
+      let next=section.nextElementSibling,found=false;
+      while(next&&!next.classList.contains('nav-section-label')){
+        if(next.classList.contains('nav-link')&&!next.hidden)found=true;
+        next=next.nextElementSibling;
+      }
+      section.hidden=!found;
+    });
+    if(empty)empty.hidden=count!==0;
+    if(status)status.textContent=words.length?String(count).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)])+' بخش پیدا شد':'';
+    nav.scrollTop=0;
+  };
+  search.addEventListener('input',refresh);
+  search.addEventListener('search',refresh);
+  search.addEventListener('compositionend',refresh);
+  search.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&search.value){search.value='';refresh();event.stopPropagation();event.preventDefault();return;}
+    if(event.key==='ArrowDown'||event.key==='Enter'){
+      const first=links.find(link=>!link.hidden);
+      if(first){event.preventDefault();if(event.key==='Enter')first.click();else first.focus();}
+    }
+  });
+  window.addEventListener('pageshow',refresh);
+  refresh();
+});
 document.addEventListener('DOMContentLoaded',()=>{
   document.querySelectorAll('[data-sy-tabs]').forEach(root=>{
     const buttons=[...root.querySelectorAll('[data-sy-tab]')];
@@ -97,35 +138,6 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(typeof preferences.sidebar_collapsed==='boolean')
       setSidebarCollapsed(preferences.sidebar_collapsed,{persist:false});
   });
-  const navSearch=document.querySelector('[data-nav-search]');
-  if(navSearch&&sidebarNav){
-    const links=[...sidebarNav.querySelectorAll('.nav-link')];
-    const sections=[...sidebarNav.querySelectorAll('.nav-section-label')];
-    const result=sidebarNav.querySelector('[data-nav-empty]');
-    const status=document.querySelector('[data-nav-search-status]');
-    const clean=value=>String(value).normalize('NFKC').replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/[\u064B-\u065F\u0670\u200C]/g,'').replace(/\s+/g,' ').trim().toLocaleLowerCase('fa');
-    const refresh=()=>{
-      const words=clean(navSearch.value).split(' ').filter(Boolean);
-      let visible=0;
-      links.forEach(link=>{const text=clean(link.textContent+' '+(link.dataset.navCategory||''));const match=words.every(word=>text.includes(word));link.hidden=!match;if(match)visible++;});
-      sections.forEach(section=>{
-        let next=section.nextElementSibling,found=false;
-        while(next&&!next.classList.contains('nav-section-label')){if(next.classList.contains('nav-link')&&!next.hidden)found=true;next=next.nextElementSibling;}
-        section.hidden=!found;
-      });
-      result.hidden=visible!==0;
-      status.textContent=words.length?`${new Intl.NumberFormat('fa-IR').format(visible)} بخش پیدا شد`:'';
-    };
-    navSearch.addEventListener('input',refresh);
-    navSearch.addEventListener('keydown',event=>{
-      if(event.key==='Escape'&&navSearch.value){navSearch.value='';refresh();event.stopPropagation();event.preventDefault();}
-      if(event.key==='ArrowDown'||event.key==='Enter'){
-        const first=links.find(link=>!link.hidden);
-        if(first){if(event.key==='Enter')first.click();else first.focus();event.preventDefault();}
-      }
-    });
-    refresh();
-  }
   const persianDigits=value=>String(value).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
   const persianCalendar=new Intl.DateTimeFormat('en-US-u-ca-persian',{year:'numeric',month:'numeric',day:'numeric',timeZone:'UTC'});
   const persianParts=date=>{
