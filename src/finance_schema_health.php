@@ -17,6 +17,7 @@ function sodoryar_finance_schema_checks(): array {
         'اسناد هزینه (۰۲۶)'=>['expenses.request_hash','expenses.classification','expense_categories.classification','expense_items.quantity','expense_payments.account_id','expense_events.event_type'],
         'تسویه و ابطال هزینه (۰۲۷)'=>['expense_settlements','expense_reversals'],
         'دریافت واقعی برگشت وجه (۰۲۸)'=>['expense_returns.request_hash','expense_returns.reference','expense_returns.return_date'],
+        'استرداد واقعی فاکتور (۰۳۲)'=>['invoice_void_refunds','invoice_void_refunds.payment_id','invoice_void_refunds.cash_adjustment_id'],
         'گردش تأیید و پیوست خصوصی (۰۲۹)'=>['expense_policies','expense_branch_approvers','expense_mutation_requests','expense_attachments.content_hash','expenses.version','expenses.subtotal','expenses.extra_amount','expenses.discount_amount'],
     ];
     $tables=query('SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE()')->fetchAll(PDO::FETCH_COLUMN);
