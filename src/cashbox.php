@@ -25,6 +25,7 @@ function cashbox_start_shift(int $tenant,int $operator,int $register,int $openin
     if(!cashbox_ready()) throw new RuntimeException('برای شروع صندوق، ابتدا مهاجرت ۰۱۸ را اعمال کنید.');
     db()->beginTransaction();
     try {
+        accounting_assert_write_open($tenant,date('Y-m-d'));
         if(!query('SELECT id FROM users WHERE id=? AND company_id=? AND is_active=1 FOR UPDATE',[$operator,$tenant])->fetch()) {
             throw new RuntimeException('اپراتور فعال به این شرکت تعلق ندارد.');
         }
@@ -88,6 +89,7 @@ function cashbox_add_adjustment(int $tenant,int $shift,int $actor,string $direct
     }
     db()->beginTransaction();
     try{
+        accounting_assert_write_open($tenant,date('Y-m-d'));
         $row=query('SELECT id,operator_id,status FROM cash_shifts WHERE company_id=? AND id=? FOR UPDATE',[$tenant,$shift])->fetch();
         if(!$row || !in_array($row['status'],['open','rejected'],true)) throw new RuntimeException('این شیفت امکان ثبت وجه جدید ندارد.');
         if((int)$row['operator_id']!==$actor && !can('cashbox.manage')) throw new RuntimeException('این شیفت متعلق به کاربر دیگری است.');
@@ -150,6 +152,8 @@ function cashbox_add_register(int $tenant,string $name): void {
 /** Historical receipts assigned to a submitted or approved shift cannot be rewritten. */
 function cashbox_assert_payments_mutable(int $tenant,int $invoiceId): void {
     if(!cashbox_ready()) return;
+    if(!db()->inTransaction())throw new LogicException('Cashbox mutation requires transaction.');
+    query('SELECT s.id FROM cash_shifts s JOIN invoice_payments p ON p.company_id=s.company_id AND p.cash_shift_id=s.id WHERE p.company_id=? AND p.invoice_id=? AND p.voided_at IS NULL ORDER BY s.id FOR UPDATE',[$tenant,$invoiceId])->fetchAll();
     $closed=query("SELECT p.id FROM invoice_payments p
         JOIN cash_shifts s ON s.id=p.cash_shift_id AND s.company_id=p.company_id
         WHERE p.company_id=? AND p.invoice_id=? AND p.voided_at IS NULL
