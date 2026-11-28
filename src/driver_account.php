@@ -55,7 +55,7 @@ function driver_account_data(int $tenant,int $customerId,int $page=1): array {
 
 function render_driver_account(int $tenant,int $customerId): void {
     $data=driver_account_data($tenant,$customerId,(int)($_GET['p']??1));
-    $customer=$data['customer'];$invoiced=(int)$data['summary']['invoiced'];$paid=(int)$data['receipts']['paid'];
+    $customer=$data['customer'];$invoiced=invoice_checked_total($data['summary']['invoiced']);$paid=invoice_checked_total($data['receipts']['paid']);
     echo '<div class="heading"><div><h1>پرونده مالی تاکسیران</h1><p class="muted">'
       .e($customer['first_name'].' '.$customer['last_name']).' | کد ملی '
       .e(fa_digits($customer['national_code'])).' | همراه '.e(fa_digits((string)$customer['mobile']))
@@ -103,7 +103,7 @@ function export_driver_account(int $tenant,int $customerId): never {
     if((int)$data['summary']['invoices']>10000) {
         throw new RuntimeException('تعداد فاکتورهای پرونده بیش از سقف گزارش است؛ ابتدا گزارش دوره‌ای تهیه کنید.');
     }
-    $scope=document_scope()==='own'?' AND i.user_id='.(int)user()['id']:'';
+    $scope=(document_scope()==='own'?' AND i.user_id='.(int)user()['id']:'').report_branch_sql($tenant,'i.branch_id');
     $valid=database_table_exists('invoice_voids')?
         ' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.invoice_id=i.id AND v.company_id=i.company_id)':'';
     $ledger=invoice_payment_ledger_ready();
