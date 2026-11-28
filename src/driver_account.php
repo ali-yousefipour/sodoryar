@@ -17,9 +17,9 @@ function driver_account_data(int $tenant,int $customerId,int $page=1): array {
         [$tenant,$customerId])->fetch();
     $invoiceCount=(int)$summary['invoices'];
     if($ledger){
-        $receipts=query('SELECT COUNT(p.id) transactions, COALESCE(SUM(p.amount),0) paid,
-            COALESCE(SUM(CASE WHEN p.payment_method=\'cash\' THEN p.amount ELSE 0 END),0) cash_paid,
-            COALESCE(SUM(CASE WHEN p.payment_method=\'pos\' THEN p.amount ELSE 0 END),0) pos_paid
+        $receipts=query('SELECT COUNT(p.id) transactions, COALESCE(SUM('.invoice_net_payment_sql('p').'),0) paid,
+            COALESCE(SUM(CASE WHEN p.payment_method=\'cash\' THEN '.invoice_net_payment_sql('p').' ELSE 0 END),0) cash_paid,
+            COALESCE(SUM(CASE WHEN p.payment_method=\'pos\' THEN '.invoice_net_payment_sql('p').' ELSE 0 END),0) pos_paid
             FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id
             WHERE i.company_id=? AND i.customer_id=? AND p.voided_at IS NULL'.$scope.$valid,
             [$tenant,$customerId])->fetch();
@@ -30,7 +30,7 @@ function driver_account_data(int $tenant,int $customerId,int $page=1): array {
     $offset=($page-1)*30;
     $paidExpr=$ledger?'COALESCE(paid.paid,0)':'i.total_amount';
     $paymentJoin=$ledger?
-        ' LEFT JOIN (SELECT company_id,invoice_id,SUM(amount) paid
+        ' LEFT JOIN (SELECT company_id,invoice_id,SUM('.invoice_net_payment_sql().') paid
                      FROM invoice_payments WHERE company_id='.(int)$tenant.'
                      AND voided_at IS NULL GROUP BY company_id,invoice_id) paid
                      ON paid.company_id=i.company_id AND paid.invoice_id=i.id':'';
@@ -111,7 +111,7 @@ function export_driver_account(int $tenant,int $customerId): never {
     $ledger=invoice_payment_ledger_ready();
     $paid=$ledger?'COALESCE(pay.paid,0)':'i.total_amount';
     $join=$ledger?
-        ' LEFT JOIN (SELECT company_id,invoice_id,SUM(amount) paid FROM invoice_payments
+        ' LEFT JOIN (SELECT company_id,invoice_id,SUM('.invoice_net_payment_sql().') paid FROM invoice_payments
                     WHERE company_id='.(int)$tenant.' AND voided_at IS NULL GROUP BY company_id,invoice_id) pay
                     ON pay.company_id=i.company_id AND pay.invoice_id=i.id':'';
     $records=query('SELECT i.invoice_number,i.invoice_date,i.created_at,i.total_amount,'.$paid.' collected
@@ -120,12 +120,12 @@ function export_driver_account(int $tenant,int $customerId): never {
         ORDER BY i.id DESC LIMIT 10000',[$tenant,$customerId])->fetchAll();
     $rows=[];
     foreach($records as $index=>$record){
-        $amount=(int)$record['total_amount'];$collected=(int)$record['collected'];
+        $amount=invoice_checked_total($record['total_amount']);$collected=invoice_checked_total($record['collected']);
         $rows[]=[(int)$index+1,display_financial_reference($record['invoice_number']),
             jalali_datetime($record['invoice_date']?:$record['created_at'],true),
             fa_digits($data['customer']['national_code']),$data['customer']['first_name'].' '.$data['customer']['last_name'],
-            $amount,$collected,max(0,$amount-$collected)];
+            $amount,$collected,max(0,$amount-$collected),max(0,$collected-$amount)];
     }
     export_excel_xlsx('sodoryar-driver-account',['ردیف','شماره فاکتور','تاریخ شمسی',
-        'کد ملی','تاکسیران','مبلغ فاکتور','دریافتی','مانده'],$rows,[0,5,6,7]);
+        'کد ملی','تاکسیران','مبلغ فاکتور','خالص دریافتی','مانده','بستانکاری'],$rows,[0,5,6,7,8]);
 }
