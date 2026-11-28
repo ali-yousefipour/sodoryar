@@ -16,6 +16,21 @@
   <symbol id="menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round"/></symbol>
   <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19" stroke-linecap="round"/></symbol>
   <symbol id="search" viewBox="0 0 24 24"><circle cx="10.7" cy="10.7" r="6.7"/><path d="m16 16 4.8 4.8" stroke-linecap="round"/></symbol>
-  <symbol id="panel-collapse" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 4v16M17 9l-3 3 3 3"/></symbol>
-  <symbol id="panel-expand" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 4v16m4-11 3 3-3 3"/></symbol>
+  <symbol id="panel-collapse" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7M20 4v16" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="panel-expand" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7M4 4v16" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="bills" viewBox="0 0 24 24"><path d="M5 3h14v18l-3-2-4 2-4-2-3 2zM8 7h8M8 11h8M8 15h3"/></symbol>
+  <symbol id="invoice_manager" viewBox="0 0 24 24"><rect x="4" y="3" width="12" height="18" rx="2"/><path d="M7 7h6M7 11h6M7 15h3"/><circle cx="17" cy="15" r="3.5"/><path d="m19.5 17.5 2.5 3"/></symbol>
+  <symbol id="expenses" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 9h18M7 15h4m5-2v4m-2-2h4"/></symbol>
+  <symbol id="expense_reports" viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8 7h8M8 11h5M8 17v-3m4 3v-5m4 5v-2"/></symbol>
+  <symbol id="cashbox" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="12" rx="2"/><path d="M6 8V4h12v4M3 13h18M10 16h4"/></symbol>
+  <symbol id="periods" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4m8-4v4M4 10h16"/><rect x="9" y="15" width="6" height="4" rx="1"/><path d="M10 15v-1a2 2 0 0 1 4 0v1"/></symbol>
+  <symbol id="finance_health" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+  <symbol id="finance_center" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 10h18M10 10v11M6 6h2m5 0h5m-5 8h5m-5 3h3"/></symbol>
+  <symbol id="branches" viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="6" rx="1"/><rect x="2" y="15" width="8" height="6" rx="1"/><rect x="14" y="15" width="8" height="6" rx="1"/><path d="M12 9v3H6v3m6-3h6v3"/></symbol>
+  <symbol id="bank_accounts" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5H3zm2 3h14M7 11v7m5-7v7m5-7v7M3 21h18"/></symbol>
+  <symbol id="branch_users" viewBox="0 0 24 24"><circle cx="8" cy="6" r="3"/><path d="M2 17v-2a6 6 0 0 1 12 0m2-6h6m-3-3 3 3-3 3M15 17h7m-3-3-3 3 3 3"/></symbol>
+  <symbol id="roles" viewBox="0 0 24 24"><path d="m12 3 8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6z"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="pos" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M9 5h6v5H9zM9 13h1m4 0h1m-6 3h1m4 0h1m-6 3h6"/></symbol>
+  <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="group_chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
 </svg>
