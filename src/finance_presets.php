@@ -217,14 +217,16 @@ function finance_preset_data(int $tenant,array $f,bool $export=false): array {
         }
         $dateBound=$type==='period_balances'?' AND paid_at<?':'';
         $joinParams=$type==='period_balances'?[$f['to_exclusive'].' 00:00:00']:[];
-        $paymentJoin=' LEFT JOIN (SELECT company_id,invoice_id,SUM(amount) paid
+        $net=invoice_net_payment_sql('invoice_payments',$type==='period_balances'?$f['to_exclusive']:null);
+        $paymentJoin=' LEFT JOIN (SELECT company_id,invoice_id,SUM('.$net.') paid
           FROM invoice_payments WHERE voided_at IS NULL AND company_id=?'.$dateBound.'
           GROUP BY company_id,invoice_id) pmt ON pmt.company_id=i.company_id AND pmt.invoice_id=i.id';
         // Join placeholder precedes invoice WHERE placeholders.
         $rows=$execute('SELECT c.national_code,CONCAT(c.first_name,\' \',c.last_name) customer,
            COUNT(*) invoice_count,COALESCE(SUM(i.total_amount),0) sales,
            COALESCE(SUM(COALESCE(pmt.paid,0)),0) received,
-           COALESCE(SUM(GREATEST(0,i.total_amount-COALESCE(pmt.paid,0))),0) due
+           COALESCE(SUM(GREATEST(0,i.total_amount-COALESCE(pmt.paid,0))),0) due,
+           COALESCE(SUM(GREATEST(0,COALESCE(pmt.paid,0)-i.total_amount)),0) credit
            FROM invoices i JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id
            '.$paymentJoin.' WHERE i.company_id=?'
            .substr($sql,strpos($sql,' WHERE i.company_id=?')+strlen(' WHERE i.company_id=?')).'
@@ -233,15 +235,15 @@ function finance_preset_data(int $tenant,array $f,bool $export=false): array {
            .' ORDER BY '.($type==='driver_revenue'?'sales':'due').' DESC',
            array_merge([$tenant],$joinParams,$params));
         $headers=['national_code'=>'کد ملی','customer'=>'تاکسیران','invoice_count'=>'تعداد فاکتور',
-          'sales'=>'فروش','received'=>'دریافتی','due'=>'مانده'];
-        $money=['sales','received','due'];break;
+          'sales'=>'فروش','received'=>'خالص دریافتی','due'=>'مانده','credit'=>'بستانکاری'];
+        $money=['sales','received','due','credit'];break;
     case 'invoice_balances':
         [$sql,$params]=finance_invoice_scope($tenant,$f);
         $rows=$execute('SELECT i.invoice_number,c.national_code,
            CONCAT(c.first_name,\' \',c.last_name) customer,i.total_amount,
            COALESCE(pmt.paid,0) received,i.total_amount-COALESCE(pmt.paid,0) due
            FROM invoices i JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id
-           LEFT JOIN (SELECT company_id,invoice_id,SUM(amount) paid FROM invoice_payments WHERE
+           LEFT JOIN (SELECT company_id,invoice_id,SUM('.invoice_net_payment_sql().') paid FROM invoice_payments WHERE
              voided_at IS NULL AND company_id=? GROUP BY company_id,invoice_id) pmt
              ON pmt.company_id=i.company_id AND pmt.invoice_id=i.id
            WHERE i.company_id=?'
