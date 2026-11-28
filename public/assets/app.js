@@ -568,7 +568,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       timer=setTimeout(async()=>{
         controller=new AbortController();
         try{
-          const response=await fetch('?page=driver_lookup&national_code='+encodeURIComponent(input.value),{credentials:'same-origin',signal:controller.signal,headers:{Accept:'application/json'}});
+          const response=await fetch('?page=driver_lookup&national_code='+encodeURIComponent(normalized(input.value)),{credentials:'same-origin',signal:controller.signal,headers:{Accept:'application/json'}});
           const data=await response.json();
           if(response.ok){
             result.textContent=`✓ ${data.driver.first_name} ${data.driver.last_name} — ${data.driver.line_area||'خط نامشخص'}`;
@@ -647,7 +647,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       selected=driver;confirmedNational='';lastPrompted='';
       allFields.forEach(field=>{field.value='';field.required=false;});
       mobileField.setCustomValidity('');lineSearch.value='';updateLineOptions();
-      invoiceDriverInput.value=driver.national_code;
+      invoiceDriverInput.value=toPersian(driver.national_code);
       setStatus('✓ '+driver.first_name+' '+driver.last_name+(driver.line_area?' — '+driver.line_area:''),'found');
       hideList();
       if(dialog.open)dialog.close();
@@ -679,7 +679,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       selected=null;hideList();
       if(dialog.open)return;
       newNational.textContent=toPersian(invoiceDriverInput.value);
-      lastPrompted=invoiceDriverInput.value;
+      lastPrompted=toAscii(invoiceDriverInput.value);
       setStatus('راننده‌ای با این کد ملی یافت نشد. مشخصات او را ثبت کنید.','missing');
       dialog.showModal();
       required[0]?.focus();
@@ -696,13 +696,13 @@ document.addEventListener('DOMContentLoaded',()=>{
       mobileField.setCustomValidity(/^09[0-9]{9}$/.test(mobileField.value)?'':'شماره همراه معتبر ۱۱ رقمی با ۰۹ وارد کنید.');
       const firstInvalid=required.find(field=>!field.value.trim()||!field.checkValidity());
       if(firstInvalid){firstInvalid.reportValidity();firstInvalid.focus();return;}
-      confirmedNational=invoiceDriverInput.value;
+      confirmedNational=toAscii(invoiceDriverInput.value);
       setStatus('✓ مشخصات راننده جدید آماده ثبت همراه فاکتور است.','found');
       dialog.close();
       form.querySelector('[data-service-search]')?.focus();
     });
     dialog.addEventListener('cancel',()=>{
-      if(confirmedNational!==invoiceDriverInput.value){
+      if(confirmedNational!==toAscii(invoiceDriverInput.value)){
         required.forEach(field=>field.required=false);
       }
     });
@@ -715,7 +715,7 @@ document.addEventListener('DOMContentLoaded',()=>{
           credentials:'same-origin',signal:controller.signal,headers:{Accept:'application/json'}
         });
         const data=await response.json();
-        if(serial!==requestNumber||invoiceDriverInput.value!==code)return;
+        if(serial!==requestNumber||toAscii(invoiceDriverInput.value)!==code)return;
         if(!response.ok){
           hideList();
           setStatus(data.error||'جستجو ناموفق بود؛ دوباره تلاش کنید.','error');
@@ -740,7 +740,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     };
     invoiceDriverInput.addEventListener('input',()=>{
       const code=toAscii(invoiceDriverInput.value).replace(/[^0-9]/g,'').slice(0,10);
-      invoiceDriverInput.value=code;
+      invoiceDriverInput.value=toPersian(code);
       clearTimeout(debounce);controller?.abort();requestNumber++;
       hideList();selected=null;confirmedNational='';
       allFields.forEach(field=>{field.required=false;field.value='';});
@@ -761,7 +761,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       if(!list.hidden&&!event.target.closest('.invoice-driver-wrap'))hideList();
     });
     form.addEventListener('submit',event=>{
-      const code=invoiceDriverInput.value;
+      const code=toAscii(invoiceDriverInput.value);
       if(code.length!==10)return;
       if(selected?.national_code===code||confirmedNational===code)return;
       event.preventDefault();
