@@ -37,7 +37,7 @@ try {
 } catch (LogicException $expected) {}
 if (!$databaseTouched) throw new RuntimeException('Authorized renderer did not proceed.');
 
-if (!str_contains($source,"<?php if(can('invoices.view')): ?><div class=\"card\"><div class=\"heading\"><h2>آخرین فاکتورها")) {
+if (!str_contains($source,"<?php if(can('invoices.view')): ?><section data-sy-panel=\"recent\"><div class=\"card\"><div class=\"heading\"><h2>آخرین فاکتورها")) {
     throw new RuntimeException('Dashboard invoice history lacks its view permission gate.');
 }
 if (!str_contains($source,'function render_invoice_edit_dialog(')
