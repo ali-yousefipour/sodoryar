@@ -49,6 +49,15 @@ function invoice_refund_for_void(int $tenant,int $invoiceId,array $input): void 
     }
     audit('invoice.refund.confirmed',json_encode(['invoice_id'=>$invoiceId,'receipt_count'=>count($rows)],JSON_THROW_ON_ERROR),$tenant);
 }
+function invoice_checked_total(mixed $value): int {
+    $total=filter_var($value,FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
+    if($total===false)throw new RuntimeException('جمع مالی خارج از محدوده مجاز است.');
+    return $total;
+}
+function invoice_checked_sum(int $a,int $b): int {
+    if($a<0||$b<0||$b>PHP_INT_MAX-$a)throw new RuntimeException('جمع مالی خارج از محدوده مجاز است.');
+    return $a+$b;
+}
 function invoice_payment_amount(mixed $value): int {
     if (!is_string($value) && !is_int($value)) throw new RuntimeException('مبلغ پرداخت نامعتبر است.');
     $input=trim(ascii_digits((string)$value));
