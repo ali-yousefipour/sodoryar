@@ -65,7 +65,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     const showMoney=()=>{
       const fee=parseMoney(form.querySelector('[name="monthly_fee"]')?.value);
       const paid=parseMoney(form.querySelector('[name="paid_amount"]')?.value);
-      const duration=Number(months?.value);
+      const duration=Number(String(months?.value??'').replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)));
       const okay=fee!==null&&paid!==null&&Number.isInteger(duration)&&duration>=1&&duration<=120;
       const amount=okay?fee*BigInt(duration):null;
       if(totalNode)totalNode.textContent=amount!==null?moneyFormat(amount):'—';
@@ -85,7 +85,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         if(output)output.textContent=format(end.value);
         return true;
       }
-      const val=periodEnd(start?.value,Number(months?.value));
+      const val=periodEnd(start?.value,Number(String(months?.value??'').replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632))));
       if(end)end.value=val||'';
       if(output)output.textContent=val?format(val):'تاریخ شروع و تعداد ماه را بررسی کنید';
       return !!val;
