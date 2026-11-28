@@ -101,6 +101,7 @@ function invoice_management_data(int $tenant,array $f,bool $exportAll=false): ar
     ];
     $order=$orders[$f['sort']].($f['direction']==='asc'?' ASC':' DESC').', i.id DESC';
     $offset=$exportAll?0:(($f['page']-1)*$f['size']);
+    if($exportAll&&(int)$summary['invoice_count']>10000)throw new RuntimeException('تعداد فاکتورهای خروجی بیش از ۱۰٬۰۰۰ است؛ فیلترها را محدود کنید.');
     $limit=$exportAll?10000:$f['size'];
     $rows=query('SELECT i.id,i.invoice_number,i.invoice_date,i.created_at,i.total_amount,i.payment_type,'.
         ' c.first_name,c.last_name,c.national_code,c.mobile,COALESCE(u.full_name,\'—\') operator_name,'.
