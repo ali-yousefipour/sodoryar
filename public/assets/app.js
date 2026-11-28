@@ -9,36 +9,48 @@ document.addEventListener('DOMContentLoaded',()=>{
   };
   if(sidebarToggle&&sidebarNav&&mobileSidebar){
     const mobileViewport=window.matchMedia('(max-width: 900px)');
-    const toggleLabel=sidebarToggle.querySelector('[data-sidebar-toggle-label]');
-    const toggleIcon=sidebarToggle.querySelector('use');
-    const setMenuOpen=expanded=>{
+    const closeControl=mobileSidebar.querySelector('[data-mobile-menu-close]');
+    const main=document.querySelector('.main-wrap');
+    const setMenuOpen=(expanded,restoreFocus=false)=>{
+      expanded=Boolean(expanded&&mobileViewport.matches);
+      if(!expanded&&mobileSidebar.contains(document.activeElement))sidebarToggle.focus();
       sidebarToggle.setAttribute('aria-expanded',String(expanded));
       sidebarNav.classList.toggle('nav-open',expanded);
       mobileSidebar.classList.toggle('mobile-nav-open',expanded);
-      if(toggleLabel)toggleLabel.textContent=expanded?'بستن فهرست بخش‌ها':'نمایش فهرست بخش‌ها';
-      if(toggleIcon)toggleIcon.setAttribute('href','assets/sidebar-icons.svg#'+(expanded?'close':'menu'));
+      document.body.classList.toggle('mobile-drawer-open',expanded);
+      if(mobileViewport.matches){
+        mobileSidebar.inert=!expanded;
+        mobileSidebar.setAttribute('aria-hidden',String(!expanded));
+      }else{
+        mobileSidebar.inert=false;
+        mobileSidebar.removeAttribute('aria-hidden');
+      }
+      if(main)main.inert=expanded;
+      if(expanded){mobileSidebar.setAttribute('role','dialog');mobileSidebar.setAttribute('aria-modal','true');closeControl?.focus();}
+      else{mobileSidebar.removeAttribute('role');mobileSidebar.removeAttribute('aria-modal');if(restoreFocus&&mobileViewport.matches)sidebarToggle.focus();}
     };
-    sidebarToggle.addEventListener('click',()=>{
-      const expanded=sidebarToggle.getAttribute('aria-expanded')!=='true';
-      setMenuOpen(expanded);
-      if(expanded)sidebarNav.querySelector('a')?.focus();
+    sidebarToggle.addEventListener('click',event=>{
+      if(!mobileViewport.matches)return;
+      event.preventDefault();setMenuOpen(true);
     });
-    sidebarNav.addEventListener('keydown',event=>{
-      if(event.key==='Escape'&&mobileViewport.matches){setMenuOpen(false);sidebarToggle.focus();}
-    });
-    sidebarNav.addEventListener('click',event=>{if(mobileViewport.matches&&event.target.closest('a'))setMenuOpen(false);});
-    document.addEventListener('pointerdown',event=>{
-      if(!mobileViewport.matches||!sidebarNav.classList.contains('nav-open'))return;
-      if(!event.target.closest('#siteSidebar'))setMenuOpen(false);
-    });
+    document.querySelectorAll('[data-mobile-menu-close]').forEach(control=>control.addEventListener('click',event=>{
+      if(!mobileViewport.matches)return;
+      event.preventDefault();setMenuOpen(false,true);
+    }));
     document.addEventListener('keydown',event=>{
-      if(event.key==='Escape'&&mobileViewport.matches&&sidebarNav.classList.contains('nav-open')){
-        setMenuOpen(false);sidebarToggle.focus();
+      if(!mobileViewport.matches||!mobileSidebar.classList.contains('mobile-nav-open'))return;
+      if(event.key==='Escape'){event.preventDefault();setMenuOpen(false,true);return;}
+      if(event.key==='Tab'){
+        const items=[...mobileSidebar.querySelectorAll('a[href],button,input,select,textarea,[tabindex="0"]')].filter(el=>!el.disabled&&el.tabIndex>=0&&el.getClientRects().length);
+        if(!items.length)return;
+        const first=items[0],last=items[items.length-1];
+        if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
+        else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
       }
     });
     watchMedia(mobileViewport,()=>setMenuOpen(false));
+    if(location.hash==='#siteSidebar')history.replaceState(history.state,'',location.pathname+location.search);
     setMenuOpen(false);
-    mobileSidebar.classList.add('mobile-nav-ready');
   }
   // Desktop mini-sidebar is independent of the existing mobile disclosure.
   const shell=document.querySelector('.app-shell');
