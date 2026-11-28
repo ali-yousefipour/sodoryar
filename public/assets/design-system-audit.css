@@ -361,3 +361,22 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
  .app-shell .main-wrap>.content #invoiceWizard :is(.invoice-wizard-body,.invoice-wizard-header,.invoice-form-footer){padding:10px 12px}
  .app-shell .main-wrap>.content #invoiceWizard .invoice-footer-actions button{min-width:0!important}
 }
+
+/* Driver confirmation is a primary decision signal, not secondary help text. */
+@media screen {
+ .app-shell .main-wrap>.content #invoiceWizard #invoiceDriverStatus[data-status="found"]{
+   display:block;box-sizing:border-box;min-width:0;width:100%;
+   padding:10px 12px;margin:3px 0 0;
+   border:1px solid #a8d8c2;border-inline-start:4px solid #21855c;
+   border-radius:9px;background:#eaf7ef;color:#155b3b;
+   font-size:14px!important;font-weight:800;line-height:1.85!important;
+   overflow-wrap:anywhere;white-space:normal;
+ }
+ .app-shell .main-wrap>.content #invoiceWizard #invoiceDriverStatus[data-status="found"]::before{
+   content:"تاکسیران تأیید شد";display:block;font-size:10px;font-weight:700;line-height:1.5;margin-bottom:3px;color:#176444
+ }
+ .app-shell .main-wrap>.content #invoiceWizard #invoiceDriverStatus:is([data-status="missing"],[data-status="error"]){
+   display:block;padding:7px 9px;border:1px solid #efc3bd;border-radius:7px;background:#fff3f1;color:#922e28;font-weight:700;overflow-wrap:anywhere
+ }
+ .app-shell .main-wrap>.content #invoiceWizard #invoiceDriverStatus[data-status="loading"]{color:#554384;font-weight:650}
+}
