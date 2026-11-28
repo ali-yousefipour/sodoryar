@@ -278,3 +278,28 @@ integration_assert((int)query('SELECT total_amount FROM invoices WHERE company_i
 integration_assert((int)query('SELECT COUNT(*) FROM invoice_revisions WHERE company_id=? AND invoice_id=?',[$companyA,$revisionInvoice])->fetchColumn()===1,'Revision retry created duplicate');
 expense_expect_blocked(fn()=>invoice_revision_save($companyA,$revisionInvoice,array_replace($revisionInput,['request_key'=>bin2hex(random_bytes(32))])),'Stale invoice revision accepted');
 echo "PASS: invoice revision audit, idempotency, immutable original receipts and credit.\n";
+
+require_once $root.'/src/bank_reconciliation.php';
+foreach([1,2] as $pass)apply_sql_fixture($root.'/database/migrations/034_bank_reconciliation.sql');
+integration_assert(bank_reconciliation_ready(),'Bank reconciliation schema missing');
+$bankInvoice=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',[$companyA,'CI-BANK-MATCH',$customerA,$userA,800,'pos',date('Y-m-d'),$branch]);
+$bankTerminal=insert_fixture('INSERT INTO pos_settings(company_id,brand,is_active) VALUES(?,?,1)',[$companyA,'CI bank reconciliation terminal']);
+query('INSERT INTO pos_account_registry(company_id,terminal_id,account_id,terminal_number) VALUES(?,?,?,?)',[$companyA,$bankTerminal,$account,'987654321']);
+db()->beginTransaction();
+try {
+    $bankPayment=insert_fixture("INSERT INTO invoice_payments(company_id,invoice_id,payment_method,amount,terminal_id,tracking_number,paid_at,created_by,branch_id) VALUES(?,?,'pos',800,?,'CI-TRACK',NOW(),?,?)",[$companyA,$bankInvoice,$bankTerminal,$userA,$branch]);
+    bank_snapshot_pos_receipt($companyA,$bankInvoice,$bankPayment,$userA,['method'=>'pos','terminal'=>$bankTerminal]);
+    db()->commit();
+}catch(Throwable $ex){if(db()->inTransaction())db()->rollBack();throw $ex;}
+integration_assert((int)query('SELECT account_id FROM invoice_payment_bank_snapshot WHERE company_id=? AND payment_id=?',[$companyA,$bankPayment])->fetchColumn()===$account,'Receipt destination snapshot missing');
+$bankInput=['account_id'=>(string)$account,'entry_date'=>jalali_datetime(date('Y-m-d'),true),'direction'=>'credit','amount'=>'800','reference'=>'CI statement 987','description'=>'CI independently observed settlement','confirmed'=>'1'];
+bank_statement_add($bankInput);bank_statement_add($bankInput);
+$bankStatement=(int)query('SELECT id FROM bank_statement_entries WHERE company_id=? AND account_id=? AND reference=?',[$companyA,$account,'CI statement 987'])->fetchColumn();
+integration_assert((int)query('SELECT COUNT(*) FROM bank_statement_entries WHERE company_id=? AND reference=?',[$companyA,'CI statement 987'])->fetchColumn()===1,'Statement retry duplicated');
+$bankMatch=['statement_id'=>(string)$bankStatement,'event'=>'invoice_pos:'.$bankPayment,'amount'=>'300','request_key'=>bin2hex(random_bytes(32))];
+bank_match_statement($bankMatch);bank_match_statement($bankMatch);
+expense_expect_blocked(fn()=>bank_match_statement(array_replace($bankMatch,['amount'=>'501','request_key'=>bin2hex(random_bytes(32))])),'Bank statement over-allocation accepted');
+bank_match_statement(array_replace($bankMatch,['amount'=>'500','request_key'=>bin2hex(random_bytes(32))]));
+integration_assert((int)query('SELECT SUM(amount) FROM bank_reconciliation_links WHERE company_id=? AND statement_id=?',[$companyA,$bankStatement])->fetchColumn()===800,'Partial bank reconciliation not exact');
+integration_assert(bank_receipt_is_matched($companyA,$bankPayment),'Matched POS receipt not locked');
+echo "PASS: bank destination snapshots, rerunnable migration, statement idempotency, partial allocation and over-allocation rejection.\n";
