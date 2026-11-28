@@ -282,6 +282,7 @@ def main() -> None:
         expect(manager_a.get_by_text('این فیش کارتخوان قبلاً در شرکت ثبت شده است؛ شماره پیگیری تکراری است.')).to_be_visible()
         manager_a.goto(f'{ORIGIN}/?page=dashboard')
         for key in ('today_count','month_count','today_total','month_total','receipts_today','cash_today','pos_today','due_total','unsettled_count','open_cashboxes','pending_cashboxes','unreviewed_issues'):
+            manager_a.locator('[data-sy-tab="overview"]' if key in ('today_count','month_count','today_total','month_total') else '[data-sy-tab="finance"]').click()
             card = manager_a.locator(f'[data-dashboard-detail="{key}"]')
             expect(card).to_have_js_property('tagName','ARTICLE')
             assert card.evaluate("el => getComputedStyle(el).backgroundImage.includes('gradient')"), 'Dashboard card lost its original gradient'
@@ -488,8 +489,18 @@ def main() -> None:
         expect(manager_a.locator("#primaryNav")).to_have_class(
             re.compile("nav-open")
         )
-        mobile_menu.click()
+        search = manager_a.locator('[data-nav-search]')
+        search.fill('فاکتور')
+        expect(manager_a.locator('#primaryNav a.nav-link:visible').first).to_be_visible()
+        assert manager_a.locator('#primaryNav a.nav-link:visible').count() < links.count()
+        search.fill('عبارت ناموجود آزمون')
+        expect(manager_a.locator('[data-nav-empty]')).to_be_visible()
+        assert manager_a.locator('#primaryNav a.nav-link:visible').count() == 0
+        search.fill('')
+        assert manager_a.locator('#primaryNav a.nav-link:visible').count() == links.count()
+        manager_a.locator('[data-mobile-menu-close]').first.click()
         expect(mobile_menu).to_have_attribute("aria-expanded", "false")
+        expect(manager_a.locator('#siteSidebar')).not_to_be_visible()
         # Authenticated navigation audit across all company-management modules.
         # Every route must render without PHP errors or viewport-wide overflow.
         for route in (
