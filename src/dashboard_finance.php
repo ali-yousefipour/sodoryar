@@ -34,10 +34,10 @@ function dashboard_financial_snapshot(int $tenant): array {
         ON pay.company_id=i.company_id AND pay.invoice_id=i.id
         WHERE i.company_id=?'.$scope.$activeInvoice,[$tenant,$tenant])->fetch();
     // Both methods are final receipts on successful posting; no bank approval state.
-    $empty['cash_today']=expense_report_add(0,$receipt['cash_total']);
-    $empty['pos_today']=expense_report_add(0,$receipt['pos_total']);
-    $empty['receipts_today']=expense_report_add($empty['cash_today'],$empty['pos_today']);
-    $empty['due_total']=expense_report_add(0,$due['total_due']);
+    $empty['cash_today']=invoice_checked_total($receipt['cash_total']);
+    $empty['pos_today']=invoice_checked_total($receipt['pos_total']);
+    $empty['receipts_today']=invoice_checked_sum($empty['cash_today'],$empty['pos_today']);
+    $empty['due_total']=invoice_checked_total($due['total_due']);
     $empty['unsettled_count']=(int)$due['unsettled'];
     if(function_exists('cashbox_ready')&&cashbox_ready()){
         $operatorScope=document_scope()==='own'||!can('cashbox.manage')?
