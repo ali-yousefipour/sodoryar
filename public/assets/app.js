@@ -10,22 +10,45 @@ document.addEventListener('DOMContentLoaded',()=>{
   const normalize=value=>String(value).normalize('NFKC').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\u064B-\u065F\u0670\u200C\u200D\u0640]/g,'').replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).replace(/\s+/g,' ').trim().toLowerCase();
   const compact=value=>normalize(value).replace(/\s/g,'');
   const index=links.map(link=>({link,text:compact([link.textContent,link.dataset.navCategory,link.getAttribute('title')].filter(Boolean).join(' '))}));
+  const shell=nav.closest('.app-shell');
+  const groupButtons=sections.filter(section=>section.matches('[data-nav-group]'));
+  const groupState=new Map();
+  const groupLinks=group=>links.filter(link=>link.dataset.navCategory===group);
+  const storageKey='sodoryar-nav-groups-v2';
+  let saved={};
+  try{saved=JSON.parse(sessionStorage.getItem(storageKey)||'{}')||{};}catch{}
+  groupButtons.forEach(button=>{
+    const group=button.dataset.navGroup;
+    const active=groupLinks(group).some(link=>link.classList.contains('active'));
+    groupState.set(group,active||saved[group]===true);
+    button.addEventListener('click',()=>{
+      groupState.set(group,!groupState.get(group));
+      try{sessionStorage.setItem(storageKey,JSON.stringify(Object.fromEntries(groupState)));}catch{}
+      refresh();
+    });
+  });
   const refresh=()=>{
     const words=normalize(search.value).split(' ').filter(Boolean);
+    const searching=words.length>0;
+    const mini=shell?.classList.contains('sidebar-is-collapsed');
     let count=0;
-    index.forEach(({link,text})=>{const match=words.every(word=>text.includes(compact(word)));link.hidden=!match;if(match)count++;});
+    index.forEach(({link,text})=>{
+      const match=words.every(word=>text.includes(compact(word)));
+      const open=searching||mini||!groupState.has(link.dataset.navCategory)||groupState.get(link.dataset.navCategory);
+      link.hidden=!(match&&open);
+      if(match)count++;
+    });
     sections.forEach(section=>{
-      let next=section.nextElementSibling,found=false;
-      while(next&&!next.classList.contains('nav-section-label')){
-        if(next.classList.contains('nav-link')&&!next.hidden)found=true;
-        next=next.nextElementSibling;
-      }
-      section.hidden=!found;
+      const group=section.dataset.navGroup;
+      const matches=groupLinks(group).some(link=>words.every(word=>compact([link.textContent,link.dataset.navCategory,link.title].join(' ')).includes(compact(word))));
+      section.hidden=searching&&!matches;
+      if(group) section.setAttribute('aria-expanded',String(searching?matches:!!groupState.get(group)));
     });
     if(empty)empty.hidden=count!==0;
-    if(status)status.textContent=words.length?String(count).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)])+' بخش پیدا شد':'';
-    nav.scrollTop=0;
+    if(status)status.textContent=searching?String(count).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)])+' بخش پیدا شد':'';
+    if(searching)nav.scrollTop=0;
   };
+  if(shell)new MutationObserver(refresh).observe(shell,{attributes:true,attributeFilter:['class']});
   search.addEventListener('input',refresh);
   search.addEventListener('search',refresh);
   search.addEventListener('compositionend',refresh);
