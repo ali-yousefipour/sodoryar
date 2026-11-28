@@ -5,6 +5,13 @@ declare(strict_types=1);
 function invoice_payment_ledger_ready(): bool {
     return database_table_exists('invoice_payments');
 }
+/** Existing invoice access is checked independently of the receiving branch. */
+function invoice_assert_branch_access(int $tenant,int $invoiceId): void {
+    if(!function_exists('branches_ready')||!branches_ready())return;
+    $branch=query('SELECT branch_id FROM invoices WHERE company_id=? AND id=?',[$tenant,$invoiceId])->fetchColumn();
+    $allowed=array_map('intval',array_column(report_branch_choices($tenant),'id'));
+    if(!$branch||!in_array((int)$branch,$allowed,true))throw new RuntimeException('سند خارج از شعب مجاز شماست.');
+}
 function invoice_payment_amount(mixed $value): int {
     if (!is_string($value) && !is_int($value)) throw new RuntimeException('مبلغ پرداخت نامعتبر است.');
     $input=trim(ascii_digits((string)$value));
@@ -105,7 +112,7 @@ function assert_unique_invoice_pos_receipt(int $tenant,array $row,?string $paidA
     $day=$day->setTime(0,0);
     $excluded=$excludeInvoice===null?'':' AND p.invoice_id<>'.(int)$excludeInvoice;
     $duplicate=query('SELECT p.id FROM invoice_payments p WHERE p.company_id=? AND p.payment_method=\'pos\'
-        AND p.tracking_number=? AND p.voided_at IS NULL AND p.terminal_id=? AND p.paid_at>=? AND p.paid_at<?'.(database_table_exists('invoice_voids')?' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=p.company_id AND v.invoice_id=p.invoice_id)':'').$excluded.' LIMIT 1 FOR UPDATE',
+        AND p.tracking_number=? AND p.voided_at IS NULL AND p.terminal_id=? AND p.paid_at>=? AND p.paid_at<?'.$excluded.' LIMIT 1 FOR UPDATE',
         [$tenant,$row['tracking'],$terminal,$day->format('Y-m-d').' 00:00:00',$day->modify('+1 day')->format('Y-m-d').' 00:00:00'])->fetch();
     if ($duplicate) throw new RuntimeException('این فیش کارتخوان قبلاً در شرکت ثبت شده است؛ شماره پیگیری تکراری است.');
 }
@@ -116,7 +123,7 @@ function get_invoice_payment_rows(int $tenant,int $invoiceId): array {
 }
 function invoice_payment_totals(int $tenant,int $invoiceId,int $total): array {
     $payments=get_invoice_payment_rows($tenant,$invoiceId);
-    $paid=array_sum(array_map(static fn($p)=>(int)$p['amount'],$payments));
+    $paid=0; foreach($payments as $p){$amount=invoice_payment_amount($p['amount']);if($amount>PHP_INT_MAX-$paid)throw new RuntimeException('جمع دریافت‌ها خارج از محدوده مجاز است.');$paid+=$amount;}
     return ['payments'=>$payments,'paid'=>$paid,'remaining'=>max(0,$total-$paid)];
 }
 
@@ -169,6 +176,13 @@ function correct_invoice_payment_rows(int $tenant,int $invoiceId,array $old,arra
         $paidAt=(string)$before['paid_at'];
         accounting_assert_write_open($tenant,substr($paidAt,0,10));
         $terminal=$after['terminal']??null;
+        if(function_exists('branches_ready')&&branches_ready()){
+            $receipt=query('SELECT branch_id,cash_shift_id,created_by FROM invoice_payments WHERE company_id=? AND invoice_id=? AND id=? FOR UPDATE',[$tenant,$invoiceId,$before['id']])->fetch();
+            if(!$receipt)throw new RuntimeException('دریافت اولیه یافت نشد.');
+            branch_require($tenant,(int)user()['id'],$receipt['branch_id']);
+            if($before['payment_method']!==$after['method'])throw new RuntimeException('تغییر نوع دریافت نیازمند سند اصلاح گردش وجه است؛ اصلاح مستقیم مجاز نیست.');
+            if($after['method']==='pos' && (!$terminal||!query('SELECT a.terminal_id FROM pos_branch_assignments a WHERE a.company_id=? AND a.terminal_id=? AND a.branch_id=? AND a.effective_from<=? AND (a.effective_until IS NULL OR a.effective_until>?) FOR UPDATE',[$tenant,$terminal,$receipt['branch_id'],$paidAt,$paidAt])->fetch()))throw new RuntimeException('کارتخوان در تاریخ دریافت متعلق به شعبه نبوده است.');
+        }
         if($terminal!==null && !query('SELECT id FROM pos_settings WHERE id=? AND company_id=? AND (is_active=1 OR id=?)',[$terminal,$tenant,$before['terminal_id']])->fetch())throw new RuntimeException('دستگاه کارتخوان نامعتبر است.');
         if($after['method']==='pos' && $terminal!==null){
             $key=json_encode([$terminal,$after['tracking'],substr($paidAt,0,10)],JSON_THROW_ON_ERROR);
