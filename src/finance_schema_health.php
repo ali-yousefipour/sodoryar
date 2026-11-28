@@ -17,6 +17,7 @@ function sodoryar_finance_schema_checks(): array {
         'اسناد هزینه (۰۲۶)'=>['expenses.request_hash','expenses.classification','expense_categories.classification','expense_items.quantity','expense_payments.account_id','expense_events.event_type'],
         'تسویه و ابطال هزینه (۰۲۷)'=>['expense_settlements','expense_reversals'],
         'دریافت واقعی برگشت وجه (۰۲۸)'=>['expense_returns.request_hash','expense_returns.reference','expense_returns.return_date'],
+        'تطبیق مستقل بانکی (۰۳۴)'=>['invoice_payment_bank_snapshot','bank_statement_entries','bank_reconciliation_links'],
         'اصلاحیه مالی فاکتور (۰۳۳)'=>['invoice_revisions','invoice_revisions.before_items','invoice_revisions.after_items'],
         'استرداد واقعی فاکتور (۰۳۲)'=>['invoice_void_refunds','invoice_void_refunds.payment_id','invoice_void_refunds.cash_adjustment_id'],
         'گردش تأیید و پیوست خصوصی (۰۲۹)'=>['expense_policies','expense_branch_approvers','expense_mutation_requests','expense_attachments.content_hash','expenses.version','expenses.subtotal','expenses.extra_amount','expenses.discount_amount'],
