@@ -641,7 +641,7 @@ try {
             // The invoice date is independent of its immutable creation timestamp.
             $invoiceDate=ascii_digits(trim((string)($_POST['invoice_date']??'')));
             $parsedInvoiceDate=DateTimeImmutable::createFromFormat('!Y-m-d',$invoiceDate);
-            if (!preg_match('/^\\d{4}-\\d{2}-\\d{2}$/',$invoiceDate) || !$parsedInvoiceDate || $parsedInvoiceDate->format('Y-m-d')!==$invoiceDate) {
+            if (!preg_match('/^\\d{4}-\\d{2}-\\d{2}$/',$invoiceDate) || !$parsedInvoiceDate || $parsedInvoiceDate->format('Y-m-d')!==$invoiceDate || $invoiceDate>date('Y-m-d')) {
                 throw new RuntimeException('تاریخ فاکتور نامعتبر است. تاریخ را از تقویم شمسی انتخاب کنید.');
             }
             if (!query("SHOW COLUMNS FROM invoices LIKE 'invoice_date'")->fetch()) {
@@ -671,6 +671,7 @@ try {
                 $total = sum_invoice_line_amounts(array_merge($items,$extras));
                 $allowPartial=isset($_POST['allow_partial']) && (string)$_POST['allow_partial']==='1';
                 $paymentRows=invoice_payment_rows((array)($_POST['payments']??[]),$total,$allowPartial);
+                if ($paymentRows) accounting_assert_write_open($tenant,date('Y-m-d'));
                 if (!invoice_payment_ledger_ready() && in_array('pos',array_column($paymentRows,'method'),true)) throw new RuntimeException('برای ثبت و کنترل فیش کارتخوان، ابتدا میگرشن ۰۱۶ را اجرا کنید.');
                 if ($allowPartial && !invoice_payment_ledger_ready()) throw new RuntimeException('صدور فاکتور با مانده پس از اجرای میگرشن ۰۱۶ فعال می‌شود.');
                 if (!invoice_payment_ledger_ready() && count($paymentRows)>1) throw new RuntimeException('ثبت چندتراکنشی پس از اجرای میگرشن ۰۱۶ فعال می‌شود.');
@@ -702,10 +703,12 @@ try {
                 'reference'=>$_POST['reference']??'']];
             db()->beginTransaction();
             try {
+                query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
                 accounting_assert_write_open($tenant,date('Y-m-d'));
                 $invoice=query('SELECT id,total_amount,user_id FROM invoices WHERE company_id=? AND id=? FOR UPDATE',[$tenant,$id])->fetch();
                 if (!$invoice) throw new RuntimeException('فاکتور متعلق به این شرکت نیست.');
                 require_document_owner((int)$invoice['user_id']);
+                invoice_assert_branch_access($tenant,(int)$id);
                 if (database_table_exists('invoice_voids') && query('SELECT invoice_id FROM invoice_voids WHERE company_id=? AND invoice_id=?',[$tenant,$id])->fetch()) {
                     throw new RuntimeException('دریافت برای فاکتور باطل‌شده مجاز نیست.');
                 }
@@ -730,9 +733,11 @@ try {
                 || mb_strlen($reason)<5 || mb_strlen($reason)>500) throw new RuntimeException('روش پرداخت و دلیل اصلاح (۵ تا ۵۰۰ کاراکتر) الزامی است.');
             db()->beginTransaction();
             try {
+                query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
                 $invoice=query('SELECT id,payment_type,pos_ref,total_amount,user_id,COALESCE(invoice_date,DATE(created_at)) financial_date FROM invoices WHERE id=? AND company_id=? FOR UPDATE',[$id,$tenant])->fetch();
                 if (!$invoice) throw new RuntimeException('فاکتور متعلق به این شرکت نیست.');
                 require_document_owner((int)$invoice['user_id']);
+                invoice_assert_branch_access($tenant,(int)$id);
                 if (database_table_exists('invoice_voids') && query('SELECT invoice_id FROM invoice_voids WHERE invoice_id=? AND company_id=?',[$id,$tenant])->fetch()) {
                     throw new RuntimeException('فاکتور باطل‌شده قابل ویرایش نیست.');
                 }
@@ -790,9 +795,11 @@ try {
             }
             db()->beginTransaction();
             try {
+                query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
                 $invoice=query('SELECT id,total_amount,user_id,COALESCE(invoice_date,DATE(created_at)) financial_date FROM invoices WHERE id=? AND company_id=? FOR UPDATE',[$id,$tenant])->fetch();
                 if (!$invoice) throw new RuntimeException('فاکتور متعلق به این شرکت نیست.');
                 require_document_owner((int)$invoice['user_id']);
+                invoice_assert_branch_access($tenant,(int)$id);
                 if (database_table_exists('invoice_voids') && query('SELECT invoice_id FROM invoice_voids WHERE invoice_id=? AND company_id=?',[$id,$tenant])->fetch()) {
                     throw new RuntimeException('فاکتور باطل‌شده قابل ویرایش نیست.');
                 }
@@ -829,10 +836,17 @@ try {
             require_document_owner((int)$targetInvoice['user_id']);
             db()->beginTransaction();
             try {
+                query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
                 // Lock the tenant's invoice while recording its void and audit trail.
                 $locked=query('SELECT id,COALESCE(invoice_date,DATE(created_at)) financial_date FROM invoices WHERE id=? AND company_id=? FOR UPDATE',[$id,$tenant])->fetch();
                 if (!$locked) throw new RuntimeException('فاکتور متعلق به این شرکت نیست.');
                 accounting_assert_write_open($tenant,$locked['financial_date']);
+                invoice_assert_branch_access($tenant,(int)$id);
+                if(invoice_payment_ledger_ready()){
+                    $receipts=get_invoice_payment_rows($tenant,(int)$id);
+                    foreach($receipts as $receipt) accounting_assert_write_open($tenant,substr($receipt['paid_at'],0,10));
+                    if($receipts) throw new RuntimeException('فاکتور دارای دریافت قطعی است؛ ابطال بدون تعیین تکلیف و استرداد واقعی وجه مجاز نیست.');
+                }
                 if(query('SELECT invoice_id FROM invoice_voids WHERE company_id=? AND invoice_id=?',[$tenant,$id])->fetch())
                     throw new RuntimeException('این فاکتور قبلاً باطل شده است.');
                 if(function_exists('cashbox_assert_payments_mutable'))cashbox_assert_payments_mutable($tenant,(int)$id);
@@ -1359,7 +1373,7 @@ foreach($invoiceTerminals as $terminal): if(branches_ready()&&!in_array((int)$te
 <?php elseif($page==='receipt'): ?>
 <?php
 $invoice=query('SELECT i.*,c.first_name,c.last_name,c.national_code FROM invoices i JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id WHERE i.id=? AND i.company_id=?',[(int)($_GET['id']??0),$tenant])->fetch();
-if ($invoice) require_document_owner((int)$invoice['user_id']);
+if ($invoice) { require_document_owner((int)$invoice['user_id']); invoice_assert_branch_access((int)$tenant,(int)$invoice['id']); }
 $selectedTemplate=query('SELECT id,title,paper_type,header_text,footer_text,logo_path,layout_json FROM print_templates WHERE company_id=? ORDER BY is_default DESC,id DESC LIMIT 1',[$tenant])->fetch();
 $templateStyle=$selectedTemplate?json_decode((string)$selectedTemplate['layout_json'],true):[];
 $companyPrintDetails=query("SELECT setting_key,setting_value FROM app_settings WHERE company_id=? AND setting_key IN ('company_phone','company_address')",[$tenant])->fetchAll(PDO::FETCH_KEY_PAIR);
