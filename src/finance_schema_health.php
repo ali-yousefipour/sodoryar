@@ -51,7 +51,7 @@ function render_finance_schema_health(int $tenant): void {
     }
     echo '</tbody></table></div><p class="muted">برای اجرای هر Migration ابتدا پشتیبان معتبر و قابل بازیابی تهیه کنید؛ راهنمای نصب و بازیابی در مخزن پروژه قرار دارد.</p></section>';
     if(invoice_payment_ledger_ready()){
-        $scope=document_scope()==='own'?' AND i.user_id='.(int)user()['id']:'';
+        $scope=(document_scope()==='own'?' AND i.user_id='.(int)user()['id']:'').report_branch_sql($tenant,'i.branch_id');
         $void=database_table_exists('invoice_voids')?
             ' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.invoice_id=i.id AND v.company_id=i.company_id)':'';
         $sales=query('SELECT COUNT(*) count_invoices,COALESCE(SUM(i.total_amount),0) amount
