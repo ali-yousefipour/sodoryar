@@ -489,6 +489,19 @@ def main() -> None:
         expect(manager_a.locator("#primaryNav")).to_have_class(
             re.compile("nav-open")
         )
+        groups = manager_a.locator('#primaryNav [data-nav-group]')
+        assert groups.count() >= 2
+        closed_group = manager_a.locator('#primaryNav [data-nav-group][aria-expanded="false"]').first
+        expect(closed_group).to_be_visible()
+        group_name = closed_group.get_attribute('data-nav-group')
+        group_links = manager_a.locator('#primaryNav .nav-link[data-nav-category="'+group_name+'"]')
+        assert group_links.count() > 0
+        assert group_links.first.is_hidden()
+        closed_group.click()
+        expect(group_links.first).to_be_visible()
+        closed_group.click()
+        expect(group_links.first).not_to_be_visible()
+        baseline = manager_a.locator('#primaryNav a.nav-link:visible').count()
         search = manager_a.locator('[data-nav-search]')
         search.fill('فاکتور')
         expect(manager_a.locator('#primaryNav a.nav-link:visible').first).to_be_visible()
@@ -497,7 +510,7 @@ def main() -> None:
         expect(manager_a.locator('[data-nav-empty]')).to_be_visible()
         assert manager_a.locator('#primaryNav a.nav-link:visible').count() == 0
         search.fill('')
-        assert manager_a.locator('#primaryNav a.nav-link:visible').count() == links.count()
+        assert manager_a.locator('#primaryNav a.nav-link:visible').count() == baseline
         manager_a.locator('[data-mobile-menu-close]').first.click()
         expect(mobile_menu).to_have_attribute("aria-expanded", "false")
         expect(manager_a.locator('#siteSidebar')).not_to_be_visible()
