@@ -236,3 +236,30 @@ query('DELETE FROM company_subscription_events WHERE company_id=?',[$companyA]);
 query('DELETE FROM company_subscriptions WHERE company_id=?',[$companyA]);
 integration_assert(sodoryar_company_entitlement($companyA)['state']==='unassigned',
     'Subscription fixture cleanup did not restore the E2E company to opt-in legacy access');
+
+/* Invoice refund migration: actual cash payout preserves the historic receipt and shift. */
+foreach([1,2] as $pass)apply_sql_fixture($root.'/database/migrations/032_invoice_void_refunds.sql');
+integration_assert(invoice_void_refunds_ready(),'Invoice refund schema missing');
+db()->beginTransaction();
+try {
+    query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$companyA])->fetch();
+    $refundBranch=$branch;
+    $refundRegister=insert_fixture('INSERT INTO cash_registers(company_id,branch_id,name) VALUES(?,?,?)',[$companyA,$refundBranch,'CI invoice refund register']);
+    $originalShift=insert_fixture("INSERT INTO cash_shifts(company_id,register_id,operator_id,opening_cash,started_at,status) VALUES(?,?,?,?,NOW(),'open')",[$companyA,$refundRegister,$userA,1000]);
+    $refundInvoice=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',[$companyA,'CI-REFUND-VOID',$customerA,$userA,500,'cash',date('Y-m-d'),$refundBranch]);
+    $receiptId=insert_fixture("INSERT INTO invoice_payments(company_id,invoice_id,payment_method,amount,paid_at,created_by,branch_id,cash_shift_id) VALUES(?,?,'cash',500,NOW(),?,?,?)",[$companyA,$refundInvoice,$userA,$refundBranch,$originalShift]);
+    integration_assert(cashbox_expected_cash($companyA,$originalShift)===1500,'Original receipt missing');
+    expense_expect_blocked(fn()=>invoice_refund_for_void($companyA,$refundInvoice,[]),'Unconfirmed invoice refund accepted');
+    query("UPDATE cash_shifts SET status='approved',closed_at=NOW(),expected_cash=1500,declared_cash=1500,difference_cash=0 WHERE id=? AND company_id=?",[$originalShift,$companyA]);
+    query("UPDATE cash_shifts SET status='approved',closed_at=NOW() WHERE company_id=? AND operator_id=? AND status='open'",[$companyA,$userA]);
+    $payoutShift=insert_fixture("INSERT INTO cash_shifts(company_id,register_id,operator_id,opening_cash,started_at,status) VALUES(?,?,?,?,NOW(),'open')",[$companyA,$refundRegister,$userA,900]);
+    invoice_refund_for_void($companyA,$refundInvoice,['refund_confirmed'=>'1','refund_reference'=>[$receiptId=>'CI real refund']]);
+    query('INSERT INTO invoice_voids(invoice_id,company_id,voided_by,reason) VALUES(?,?,?,?)',[$refundInvoice,$companyA,$userA,'CI full confirmed refund']);
+    integration_assert(cashbox_expected_cash($companyA,$originalShift)===1500,'Void rewrote historical cash receipt');
+    integration_assert(cashbox_expected_cash($companyA,$payoutShift)===400,'Confirmed refund did not debit payout shift');
+    integration_assert((int)query('SELECT COUNT(*) FROM invoice_void_refunds WHERE company_id=? AND invoice_id=?',[$companyA,$refundInvoice])->fetchColumn()===1,'Refund record absent');
+    $refundFilter=report_filters_default();$refundFilter['invoice_number']='CI-REFUND-VOID';
+    integration_assert((int)invoice_report($companyA,$refundFilter)['summary']['total']===0,'Voided invoice still in sales');
+    integration_assert((int)invoice_payment_report($companyA,$refundFilter)['summary']['cash_paid']===0,'Voided invoice still in valid receipts');
+} finally {db()->rollBack();}
+echo "PASS: invoice refund, immutable original cash shift, actual payout and excluded voided sales.\n";
