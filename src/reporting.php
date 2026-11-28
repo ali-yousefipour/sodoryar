@@ -247,7 +247,7 @@ function financial_control_exceptions(int $tenant,array $filter,int $limit=100):
         $legacy=query("SELECT i.invoice_number,p.id,p.amount FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id JOIN invoice_voids v ON v.invoice_id=i.id AND v.company_id=i.company_id WHERE p.company_id=? AND p.voided_at IS NULL AND v.voided_at>=? AND v.voided_at<?".$paymentScope.$refundCheck." ORDER BY p.id DESC LIMIT ".(int)$limit,[$tenant,$dateFrom.' 00:00:00',$toExclusive.' 00:00:00'])->fetchAll();
         foreach($legacy as $row)$issues[]=['kind'=>'ابطال بدون سند استرداد','invoice'=>$row['invoice_number'],'detail'=>'رسید '.fa_digits((string)$row['id']).' — '.money_toman($row['amount'])];
     }
-    if(branches_ready()){
+    if(function_exists('branches_ready')&&branches_ready()){
         $bad=query("SELECT i.invoice_number,p.id,p.amount FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id LEFT JOIN cash_shifts s ON s.id=p.cash_shift_id AND s.company_id=p.company_id LEFT JOIN cash_registers r ON r.id=s.register_id AND r.company_id=s.company_id WHERE p.company_id=? AND p.voided_at IS NULL AND p.paid_at>=? AND p.paid_at<? AND ((p.payment_method='cash' AND (s.id IS NULL OR r.branch_id<>p.branch_id)) OR (p.payment_method='pos' AND p.terminal_id IS NULL))".$paymentScope.$active." ORDER BY p.id DESC LIMIT ".(int)$limit,[$tenant,$dateFrom.' 00:00:00',$toExclusive.' 00:00:00'])->fetchAll();
         foreach($bad as $row)$issues[]=['kind'=>'منبع دریافت ناقص یا مغایر','invoice'=>$row['invoice_number'],'detail'=>'رسید '.fa_digits((string)$row['id']).' — '.money_toman($row['amount'])];
     }
