@@ -187,3 +187,47 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
  .app-shell .content .stat b,.app-shell .content .sy-user-metrics>.stat>b{font-size:18px}
  .app-shell .content .dashboard-hero{padding:12px}
 }
+
+/* Shared component density tokens, applied after module styles.
+   No scaling transforms; real control dimensions and RTL layout. */
+@media screen {
+ .app-shell{--ui-text:12px;--ui-label:11px;--ui-control:36px;--ui-radius:8px;--ui-gap:9px;--ui-pad:7px 10px}
+ .app-shell .content :is(form,dialog,.card,.manager-filters,.sd-table-toolbar) :is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select,textarea):not(.receipt *):not(.invoice-paper *){
+  box-sizing:border-box;font-size:var(--ui-text)!important;line-height:1.6!important;min-height:var(--ui-control)!important;padding:var(--ui-pad)!important;border-radius:var(--ui-radius)!important;max-width:100%;min-width:0;
+ }
+ .app-shell .content :is(form,dialog,.card) textarea:not(.receipt *):not(.invoice-paper *){min-height:64px!important;resize:vertical}
+ .app-shell .content :is(form,dialog,.card) select{padding-inline-end:26px!important;text-overflow:ellipsis}
+ .app-shell .content :is(form,dialog,.card) :is(input[type=checkbox],input[type=radio]){width:16px;height:16px;min-height:0;padding:0;flex:none;accent-color:#56439b}
+ .app-shell .content :is(form,dialog,.card) label{font-size:var(--ui-label);line-height:1.65;min-width:0}
+ .app-shell .content :is(form,dialog,.card) :is(input,select,textarea):focus-visible{outline:2px solid #826bb9;outline-offset:1px}
+ .app-shell .content :is(form,dialog,.card) :is(input,select,textarea,button):disabled{opacity:.65;cursor:not-allowed}
+ .app-shell .content :is(form,dialog,.card,.manager-filters,.sd-table-toolbar) :is(button,.button-link):not(.jalali-day):not(.receipt *):not(.invoice-paper *){
+  font-size:var(--ui-text)!important;line-height:1.5!important;min-height:var(--ui-control)!important;padding:6px 10px!important;border-radius:var(--ui-radius)!important
+ }
+ .app-shell .content .money-input-shell input[data-money-input]{font-size:var(--ui-text)!important;min-height:var(--ui-control)!important;padding:var(--ui-pad)!important}
+ .app-shell .content :is(.form-grid,.company-form-grid,.invoice-details-grid,.manager-filters,.sd-table-toolbar){gap:var(--ui-gap);min-width:0}
+ .app-shell .content :is(.company-panel-heading,.company-dialog-heading,.invoice-panel-heading,.invoice-driver-dialog-heading,.invoice-history-heading,.settings-panel-heading,.manager-heading) h2{font-size:15px!important;line-height:1.55!important}
+ .app-shell .content :is(.company-panel-heading,.company-dialog-heading,.invoice-panel-heading,.settings-panel-heading) p{font-size:11px!important;line-height:1.65!important}
+ .app-shell .content :is(.company-panel-heading,.settings-panel-heading){padding-bottom:9px;margin-bottom:10px}
+ .app-shell .content :is(.company-form-panel,.settings-panel,.invoice-panel){padding:12px!important}
+ .app-shell .content :is(.company-dialog-footer,.dialog-actions,.invoice-footer-actions){gap:7px}
+ .app-shell .content .sd-table-toolbar{padding:8px;flex-wrap:wrap}
+ .app-shell .content .sd-sort-button{min-height:34px!important;padding:6px 9px!important}
+ .app-shell .content .sd-table-pager button{min-height:32px!important;padding:4px 9px!important}
+ .app-shell .content .jalali-dialog button{min-height:32px!important;padding:4px 6px!important}
+ .app-shell .content #invoiceWizard :is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select,textarea,button){font-size:12px!important;min-height:var(--ui-control)!important}
+ .app-shell .content #invoiceWizard .invoice-footer-actions button{padding:6px 12px!important}
+ .app-shell .content #invoiceWizard :is(.invoice-help,.lookup-result){font-size:11px!important}
+ .app-shell .content .invoice-editor-compact textarea{min-height:64px!important}
+}
+@media screen and (max-width:900px){
+ .app-shell{--ui-control:44px;--ui-text:13px;--ui-label:12px;--ui-gap:8px}
+ .app-shell .content :is(.form-grid,.company-form-grid,.invoice-details-grid){grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+ .app-shell .content .sd-table-toolbar>*{min-width:0;max-width:100%}
+ .app-shell .content .jalali-dialog button{min-height:40px!important}
+ .app-shell .content .sd-table-pager button{min-height:44px!important}
+}
+@media screen and (max-width:480px){
+ .app-shell .content :is(.form-grid,.company-form-grid,.invoice-details-grid){grid-template-columns:minmax(0,1fr)}
+ .app-shell .content :is(.company-dialog-heading,.invoice-panel-heading,.settings-panel-heading){flex-wrap:wrap}
+}
