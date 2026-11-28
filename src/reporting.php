@@ -196,7 +196,7 @@ function financial_control_exceptions(int $tenant,array $filter,int $limit=100):
     $issues=[];
     $active=database_table_exists('invoice_voids')?' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=i.company_id AND v.invoice_id=i.id)':'';
     $overpaid=query(
-        'SELECT i.id,i.invoice_number,i.total_amount,COALESCE(SUM(p.amount),0) paid
+        'SELECT i.id,i.invoice_number,i.total_amount,COALESCE(SUM('.invoice_net_payment_sql('p').'),0) paid
          FROM invoices i JOIN invoice_payments p ON p.invoice_id=i.id AND p.company_id=i.company_id AND p.voided_at IS NULL
          WHERE i.company_id=? AND i.invoice_date>=? AND i.invoice_date<?'.$scope.$active.'
          GROUP BY i.id,i.invoice_number,i.total_amount HAVING paid>i.total_amount
@@ -244,7 +244,7 @@ function financial_control_exceptions(int $tenant,array $filter,int $limit=100):
     }
     // Audit legacy cancellations that removed receipts without confirmed refund.
     if(database_table_exists('invoice_voids')){
-        $refundCheck=invoice_void_refunds_ready()?' AND NOT EXISTS(SELECT 1 FROM invoice_void_refunds rf WHERE rf.company_id=p.company_id AND rf.payment_id=p.id)':'';
+        $refundCheck=invoice_void_refunds_ready()?' AND '.invoice_net_payment_sql('p').'>0':'';
         $legacy=query("SELECT i.invoice_number,p.id,p.amount FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id JOIN invoice_voids v ON v.invoice_id=i.id AND v.company_id=i.company_id WHERE p.company_id=? AND p.voided_at IS NULL AND v.voided_at>=? AND v.voided_at<?".$paymentScope.$refundCheck." ORDER BY p.id DESC LIMIT ".(int)$limit,[$tenant,$dateFrom.' 00:00:00',$toExclusive.' 00:00:00'])->fetchAll();
         foreach($legacy as $row)$issues[]=['kind'=>'ابطال بدون سند استرداد','invoice'=>$row['invoice_number'],'detail'=>'رسید '.fa_digits((string)$row['id']).' — '.money_toman($row['amount'])];
     }
