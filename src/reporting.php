@@ -241,7 +241,18 @@ function financial_control_exceptions(int $tenant,array $filter,int $limit=100):
                 .'، تاریخ '.jalali_datetime($row['payment_day']).'، تعداد '.fa_digits((string)$row['receipt_count'])
                 .'، فاکتورها: '.display_financial_reference($row['invoice_numbers'])];
     }
-    // Optional terminal metadata is not a financial exception; do not count it.
+    // Audit legacy cancellations that removed receipts without confirmed refund.
+    if(database_table_exists('invoice_voids')){
+        $refundCheck=invoice_void_refunds_ready()?' AND NOT EXISTS(SELECT 1 FROM invoice_void_refunds rf WHERE rf.company_id=p.company_id AND rf.payment_id=p.id)':'';
+        $legacy=query("SELECT i.invoice_number,p.id,p.amount FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id JOIN invoice_voids v ON v.invoice_id=i.id AND v.company_id=i.company_id WHERE p.company_id=? AND p.voided_at IS NULL AND v.voided_at>=? AND v.voided_at<?".$paymentScope.$refundCheck." ORDER BY p.id DESC LIMIT ".(int)$limit,[$tenant,$dateFrom.' 00:00:00',$toExclusive.' 00:00:00'])->fetchAll();
+        foreach($legacy as $row)$issues[]=['kind'=>'ابطال بدون سند استرداد','invoice'=>$row['invoice_number'],'detail'=>'رسید '.fa_digits((string)$row['id']).' — '.money_toman($row['amount'])];
+    }
+    if(branches_ready()){
+        $bad=query("SELECT i.invoice_number,p.id,p.amount FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id LEFT JOIN cash_shifts s ON s.id=p.cash_shift_id AND s.company_id=p.company_id LEFT JOIN cash_registers r ON r.id=s.register_id AND r.company_id=s.company_id WHERE p.company_id=? AND p.voided_at IS NULL AND p.paid_at>=? AND p.paid_at<? AND ((p.payment_method='cash' AND (s.id IS NULL OR r.branch_id<>p.branch_id)) OR (p.payment_method='pos' AND p.terminal_id IS NULL))".$paymentScope.$active." ORDER BY p.id DESC LIMIT ".(int)$limit,[$tenant,$dateFrom.' 00:00:00',$toExclusive.' 00:00:00'])->fetchAll();
+        foreach($bad as $row)$issues[]=['kind'=>'منبع دریافت ناقص یا مغایر','invoice'=>$row['invoice_number'],'detail'=>'رسید '.fa_digits((string)$row['id']).' — '.money_toman($row['amount'])];
+    }
+    $items=query('SELECT i.invoice_number,i.total_amount,COALESCE(SUM(it.price),0) item_total FROM invoices i LEFT JOIN invoice_items it ON it.company_id=i.company_id AND it.invoice_id=i.id WHERE i.company_id=? AND i.invoice_date>=? AND i.invoice_date<?'.$scope.$active.' GROUP BY i.id,i.invoice_number,i.total_amount HAVING item_total<>i.total_amount ORDER BY i.id DESC LIMIT '.(int)$limit,[$tenant,$dateFrom,$toExclusive])->fetchAll();
+    foreach($items as $row)$issues[]=['kind'=>'عدم تطابق اقلام و جمع فاکتور','invoice'=>$row['invoice_number'],'detail'=>'اقلام '.money_toman($row['item_total']).' / فاکتور '.money_toman($row['total_amount'])];
     return $issues;
 }
 
