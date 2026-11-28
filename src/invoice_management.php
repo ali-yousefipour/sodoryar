@@ -154,7 +154,7 @@ function export_invoice_management(int $tenant): never {
             'mobile'=>fa_digits((string)$item['mobile']),'services'=>(string)$item['services'],
             'amount'=>$amount,'paid'=>$paid,'remaining'=>max(0,$amount-$paid),
             'method'=>$method,'operator'=>$item['operator_name'],
-            'status'=>$void?'باطل‌شده':($paid>=$amount?'تسویه‌شده':'دارای مانده')
+            'status'=>$void?'باطل‌شده':($paid>$amount?'بستانکار':($paid===$amount?'تسویه‌شده':'دارای مانده'))
         ];
         $rows[]=array_map(static fn($key)=>$record[$key],$selected);
     }
@@ -218,8 +218,14 @@ function render_invoice_manager_detail(int $tenant,int $id): void {
     $totals=invoice_payment_totals($tenant,$id,(int)$invoice['total_amount']);
     echo '<section class="card"><h2>پرداخت‌ها</h2><div class="table-wrap"><table><thead><tr><th>روش</th><th>مبلغ</th><th>شماره پیگیری</th><th>زمان</th></tr></thead><tbody>';
     foreach($totals['payments'] as $pay)echo '<tr><td>'.($pay['payment_method']==='cash'?'نقدی':'کارتخوان').'</td><td>'.money_toman($pay['amount']).'</td><td>'.e(display_financial_reference($pay['tracking_number']??'')).'</td><td>'.e(jalali_datetime($pay['paid_at'])).'</td></tr>';
-    echo '</tbody></table></div><p>دریافتی: '.money_toman($totals['paid']).' | مانده: '.money_toman($totals['remaining']).'</p></section>';
+    echo '</tbody></table></div><p>دریافتی: '.money_toman($totals['paid']).' | مانده: '.money_toman($void?0:$totals['remaining']).' | بستانکاری: '.money_toman($void?0:$totals['credit']).'</p></section>';
     if(!$manager)return;
+    render_invoice_revision($tenant,$invoice,(bool)$void);
+    if(invoice_void_refunds_ready()){
+        $refunds=query('SELECT amount,method,reference,refunded_at FROM invoice_void_refunds WHERE company_id=? AND invoice_id=? ORDER BY id',[$tenant,$id])->fetchAll();
+        if($refunds){echo '<section class="card"><h2>استردادهای واقعی</h2><div class="table-wrap"><table><thead><tr><th>مبلغ</th><th>روش</th><th>مرجع</th><th>زمان</th></tr></thead><tbody>';foreach($refunds as $refund)echo '<tr><td>'.money_toman($refund['amount']).'</td><td>'.($refund['method']==='cash'?'نقدی':'کارتخوان').'</td><td>'.e(display_financial_reference($refund['reference'])).'</td><td>'.e(jalali_datetime($refund['refunded_at'])).'</td></tr>';echo '</tbody></table></div></section>';}
+    }
+    if(!$void&&can('invoices.void'))echo '<section class="card"><h2>ابطال فاکتور</h2><form method="post" class="stack">'.csrf_field().'<input type="hidden" name="action" value="void"><input type="hidden" name="invoice_id" value="'.$id.'">'.render_invoice_void_refund_fields($totals['payments']).'<label>دلیل ابطال<textarea name="reason" required minlength="5" maxlength="500"></textarea></label><button class="danger" type="submit">ابطال نهایی</button></form></section>';
     echo '<section class="card"><h2>سابقه ابطال</h2>';
     if($void)echo '<p>دلیل: '.e($void['reason']).'</p><p>ابطال‌کننده: '.e($void['actor']??'—').' | زمان: '.e(jalali_datetime($void['voided_at'])).'</p>';else echo '<p>سند ابطال نشده است.</p>';
     echo '</section><section class="card"><h2>تاریخچه ویرایش</h2>';
