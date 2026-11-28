@@ -50,7 +50,7 @@ function cashbox_start_shift(int $tenant,int $operator,int $register,int $openin
     }catch(Throwable $ex){db()->rollBack();throw $ex;}
 }
 function cashbox_shift_totals(int $tenant,int $shift): array {
-    $valid=database_table_exists('invoice_voids')?' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=p.company_id AND v.invoice_id=p.invoice_id)':'';
+    $valid=database_table_exists('invoice_voids')?' AND (NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=p.company_id AND v.invoice_id=p.invoice_id)'.(invoice_void_refunds_ready()?' OR EXISTS (SELECT 1 FROM invoice_void_refunds rf WHERE rf.company_id=p.company_id AND rf.payment_id=p.id)':'').')':'';
     $money=query("SELECT COUNT(p.id) receipts,
        COALESCE(SUM(CASE WHEN p.payment_method='cash' THEN p.amount ELSE 0 END),0) cash,
        COALESCE(SUM(CASE WHEN p.payment_method='pos' THEN p.amount ELSE 0 END),0) pos
@@ -66,7 +66,7 @@ function cashbox_shift_totals(int $tenant,int $shift): array {
 }
 /** Net in DECIMAL before conversion: gross turnover may exceed the PHP integer range. */
 function cashbox_expected_cash(int $tenant,int $shift): int {
-    $valid=database_table_exists('invoice_voids')?' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=p.company_id AND v.invoice_id=p.invoice_id)':'';
+    $valid=database_table_exists('invoice_voids')?' AND (NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=p.company_id AND v.invoice_id=p.invoice_id)'.(invoice_void_refunds_ready()?' OR EXISTS (SELECT 1 FROM invoice_void_refunds rf WHERE rf.company_id=p.company_id AND rf.payment_id=p.id)':'').')':'';
     $value=query("SELECT s.opening_cash
         + COALESCE((SELECT SUM(p.amount) FROM invoice_payments p WHERE p.company_id=s.company_id
             AND p.cash_shift_id=s.id AND p.voided_at IS NULL AND p.payment_method='cash'".$valid."),0)
@@ -152,8 +152,7 @@ function cashbox_add_register(int $tenant,string $name): void {
 /** Historical receipts assigned to a submitted or approved shift cannot be rewritten. */
 function cashbox_assert_payments_mutable(int $tenant,int $invoiceId): void {
     if(!cashbox_ready()) return;
-    if(!db()->inTransaction())throw new LogicException('Cashbox mutation requires transaction.');
-    query('SELECT s.id FROM cash_shifts s JOIN invoice_payments p ON p.company_id=s.company_id AND p.cash_shift_id=s.id WHERE p.company_id=? AND p.invoice_id=? AND p.voided_at IS NULL ORDER BY s.id FOR UPDATE',[$tenant,$invoiceId])->fetchAll();
+    if(db()->inTransaction()) query('SELECT s.id FROM cash_shifts s JOIN invoice_payments p ON p.company_id=s.company_id AND p.cash_shift_id=s.id WHERE p.company_id=? AND p.invoice_id=? AND p.voided_at IS NULL ORDER BY s.id FOR UPDATE',[$tenant,$invoiceId])->fetchAll();
     $closed=query("SELECT p.id FROM invoice_payments p
         JOIN cash_shifts s ON s.id=p.cash_shift_id AND s.company_id=p.company_id
         WHERE p.company_id=? AND p.invoice_id=? AND p.voided_at IS NULL
