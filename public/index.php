@@ -845,11 +845,11 @@ try {
                 if(invoice_payment_ledger_ready()){
                     $receipts=get_invoice_payment_rows($tenant,(int)$id);
                     foreach($receipts as $receipt) accounting_assert_write_open($tenant,substr($receipt['paid_at'],0,10));
-                    if($receipts) throw new RuntimeException('فاکتور دارای دریافت قطعی است؛ ابطال بدون تعیین تکلیف و استرداد واقعی وجه مجاز نیست.');
+                    if($receipts) invoice_refund_for_void($tenant,(int)$id,$_POST);
                 }
                 if(query('SELECT invoice_id FROM invoice_voids WHERE company_id=? AND invoice_id=?',[$tenant,$id])->fetch())
                     throw new RuntimeException('این فاکتور قبلاً باطل شده است.');
-                if(function_exists('cashbox_assert_payments_mutable'))cashbox_assert_payments_mutable($tenant,(int)$id);
+                // Refunds are separate movements; a closed original shift is not rewritten.
                 query('INSERT INTO invoice_voids(invoice_id,company_id,voided_by,reason) VALUES(?,?,?,?)',[$id,$tenant,user()['id'],$reason]);
                 audit('invoice.void',json_encode(['invoice_id'=>$id,'reason'=>$reason],JSON_UNESCAPED_UNICODE));
                 db()->commit();
@@ -1476,12 +1476,19 @@ function render_invoice_edit_dialog(int $tenant,array $invoice,array $payments=[
     echo '</div></dialog>';
 }
 
+function render_invoice_void_refund_fields(array $payments): string {
+    if(!$payments)return '';
+    if(!invoice_void_refunds_ready())return '<p class="alert error">استرداد نیازمند نصب مهاجرت ۰۳۲ است.</p>';
+    $html='<p>برای دریافت نقدی، مبلغ از صندوق فعال شعبه کسر می‌شود. استرداد کارتخوان باید خارج از سامانه واقعاً انجام شده باشد.</p>';
+    foreach($payments as $p)$html.='<label>مرجع استرداد رسید '.e(fa_digits((string)$p['id'])).' — '.money_toman($p['amount']).'<input name="refund_reference['.(int)$p['id'].']" maxlength="120" required></label>';
+    return $html.'<label class="choice"><input type="checkbox" name="refund_confirmed" value="1" required> استرداد واقعی تمام مبالغ را تأیید می‌کنم.</label>';
+}
 function render_invoices(int $tenant, int $limit): void {
     require_permission('invoices.view');
     $voidColumn=database_table_exists('invoice_voids')?'v.reason AS void_reason, v.voided_at':'NULL AS void_reason, NULL AS voided_at';
     $voidJoin=database_table_exists('invoice_voids')?' LEFT JOIN invoice_voids v ON v.invoice_id=i.id AND v.company_id=i.company_id':'';
     $own=document_scope()==='own';
-    $rows=query('SELECT i.id,i.invoice_number,i.total_amount,i.payment_type,i.pos_ref,i.invoice_date,i.created_at,c.first_name,c.last_name,'.$voidColumn.' FROM invoices i JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id'.$voidJoin.' WHERE i.company_id=?'.($own?' AND i.user_id=?':'').($voidJoin!==''?' AND v.invoice_id IS NULL':'').' ORDER BY i.id DESC LIMIT '.(int)$limit,$own?[$tenant,user()['id']]:[$tenant])->fetchAll();
+    $rows=query('SELECT i.id,i.invoice_number,i.total_amount,i.payment_type,i.pos_ref,i.invoice_date,i.created_at,c.first_name,c.last_name,'.$voidColumn.' FROM invoices i JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id'.$voidJoin.' WHERE i.company_id=?'.($own?' AND i.user_id=?':'').report_branch_sql($tenant,'i.branch_id').($voidJoin!==''?' AND v.invoice_id IS NULL':'').' ORDER BY i.id DESC LIMIT '.(int)$limit,$own?[$tenant,user()['id']]:[$tenant])->fetchAll();
     $paymentsByInvoice=[];
     $ledger=invoice_payment_ledger_ready();
     if ($ledger && $rows) {
@@ -1512,7 +1519,7 @@ function render_invoices(int $tenant, int $limit): void {
             $voidId='invoiceVoid'.(int)$r['id'];
             if (can('invoices.void') && database_table_exists('invoice_voids')) {
                 echo ' <button type="button" class="small danger" data-dialog-open="'.$voidId.'">ابطال</button>';
-                echo '<dialog class="app-dialog" id="'.$voidId.'"><form class="stack" method="post">'.csrf_field().'<input type="hidden" name="action" value="void"><input type="hidden" name="invoice_id" value="'.(int)$r['id'].'"><h2>ابطال فاکتور</h2><p>این عملیات برگشت‌ناپذیر است، اما سابقه فاکتور برای پیگیری باقی می‌ماند.</p><label>دلیل ابطال<textarea name="reason" required minlength="5" maxlength="500"></textarea></label><div class="dialog-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button class="danger">تأیید ابطال</button></div></form></dialog>';
+                echo '<dialog class="app-dialog" id="'.$voidId.'"><form class="stack" method="post">'.csrf_field().'<input type="hidden" name="action" value="void"><input type="hidden" name="invoice_id" value="'.(int)$r['id'].'"><h2>ابطال فاکتور</h2><p>این عملیات برگشت‌ناپذیر است. در صورت دریافت وجه، ابتدا استرداد واقعی تمام مبالغ را انجام دهید.</p>'.render_invoice_void_refund_fields($actualPayments).'<label>دلیل ابطال<textarea name="reason" required minlength="5" maxlength="500"></textarea></label><div class="dialog-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button class="danger">تأیید ابطال</button></div></form></dialog>';
             }
         }
         echo '</td></tr>';
