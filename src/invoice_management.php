@@ -66,6 +66,7 @@ function invoice_management_data(int $tenant,array $f,bool $exportAll=false): ar
         $paymentJoin.$voidJoin.
         ' WHERE i.company_id=?';
     $params=[$tenant];
+    $source.=report_branch_sql($tenant,'i.branch_id');
     if (document_scope()==='own') { $source.=' AND i.user_id=?'; $params[]=(int)user()['id']; }
     if ($f['q']!=='') {
         $source.=' AND (i.invoice_number LIKE ? OR c.national_code LIKE ? OR c.mobile LIKE ? OR c.first_name LIKE ? OR c.last_name LIKE ? OR CONCAT(c.first_name,\' \',c.last_name) LIKE ?)';
@@ -169,7 +170,7 @@ function invoice_management_trend(int $tenant): array {
         $days[$date]=['date'=>$date,'invoices'=>0,'sales'=>0,'receipts'=>0];
     }
     $owner=document_scope()==='own';
-    $scope=$owner?' AND i.user_id=?':'';
+    $scope=($owner?' AND i.user_id=?':'').report_branch_sql($tenant,'i.branch_id');
     $void=database_table_exists('invoice_voids')?' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=i.company_id AND v.invoice_id=i.id)':'';
     $sales=query('SELECT COALESCE(i.invoice_date,DATE(i.created_at)) d,COUNT(*) count_invoices,SUM(i.total_amount) total'.
         ' FROM invoices i WHERE i.company_id=? AND COALESCE(i.invoice_date,DATE(i.created_at))>=?'.$scope.$void.
