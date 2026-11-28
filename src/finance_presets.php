@@ -16,6 +16,7 @@ function finance_preset_catalog(): array {
         'debtors'=>'مطالبات و بدهکاران',
         'invoice_balances'=>'مانده فاکتورها',
         'voided_invoices'=>'فاکتورهای ابطال‌شده',
+        'invoice_refunds'=>'استرداد واقعی فاکتورها',
         'corrected_receipts'=>'تراکنش‌های اصلاحی',
         'finance_exceptions'=>'مغایرت‌های مالی',
         'service_revenue'=>'درآمد خدمات',
@@ -152,11 +153,11 @@ function finance_preset_data(int $tenant,array $f,bool $export=false): array {
                 $key=sprintf('%04d/%02d',$jy,$jm);
                 if(!isset($aggregated[$key]))$aggregated[$key]=['period'=>$key,'invoice_count'=>0,'amount'=>0];
                 $aggregated[$key]['invoice_count']+=(int)$day['invoice_count'];
-                $aggregated[$key]['amount']+=(int)$day['amount'];
+                $aggregated[$key]['amount']=invoice_checked_sum($aggregated[$key]['amount'],invoice_checked_total($day['amount']));
             }
             $rows=array_slice(array_values($aggregated),$offset,$limit+1);
         }else{$rows=array_map(static fn($r)=>[
-            'period'=>$r['report_date'],'invoice_count'=>(int)$r['invoice_count'],'amount'=>(int)$r['amount']],$daily);}
+            'period'=>$r['report_date'],'invoice_count'=>(int)$r['invoice_count'],'amount'=>invoice_checked_total($r['amount'])],$daily);}
         $headers=['period'=>'دوره','invoice_count'=>'تعداد فاکتور','amount'=>'فروش'];$money=['amount'];
         break;
     case 'receipts_daily':
@@ -249,6 +250,21 @@ function finance_preset_data(int $tenant,array $f,bool $export=false): array {
            array_merge([$tenant],$params));
         $headers=['invoice_number'=>'شماره فاکتور','national_code'=>'کد ملی','customer'=>'تاکسیران',
            'total_amount'=>'مبلغ فاکتور','received'=>'دریافتی','due'=>'مانده'];$money=['total_amount','received','due'];break;
+    case 'invoice_refunds':
+        $headers=['invoice_number'=>'شماره فاکتور','payment_id'=>'رسید اولیه','refunded_at'=>'زمان استرداد','method'=>'روش','reference'=>'مرجع','amount'=>'مبلغ استرداد'];$money=['amount'];
+        if(!invoice_void_refunds_ready()){$message='برای این گزارش ابتدا مهاجرت ۰۳۲ را نصب کنید.';break;}
+        $sql=' FROM invoice_void_refunds rf JOIN invoice_payments p ON p.id=rf.payment_id AND p.company_id=rf.company_id JOIN invoices i ON i.id=rf.invoice_id AND i.company_id=rf.company_id WHERE rf.company_id=? AND rf.refunded_at>=? AND rf.refunded_at<?';
+        $args=[$tenant,$f['from'].' 00:00:00',$f['to_exclusive'].' 00:00:00'];
+        $sql.=report_branch_sql($tenant,'p.branch_id');
+        if(document_scope()==='own'){$sql.=' AND rf.actor_id=?';$args[]=(int)user()['id'];}
+        if($f['user']!==null){$sql.=' AND rf.actor_id=?';$args[]=$f['user'];}
+        if($f['method']!==''){$sql.=' AND rf.method=?';$args[]=$f['method'];}
+        if($f['terminal']!==null){$sql.=' AND rf.terminal_id=?';$args[]=$f['terminal'];}
+        if($f['min']!==null){$sql.=' AND rf.amount>=?';$args[]=$f['min'];}
+        if($f['max']!==null){$sql.=' AND rf.amount<=?';$args[]=$f['max'];}
+        if($f['service']!==''){$sql.=' AND EXISTS(SELECT 1 FROM invoice_items it WHERE it.company_id=i.company_id AND it.invoice_id=i.id AND it.service_title LIKE ?)';$args[]='%'.$f['service'].'%';}
+        $rows=$execute('SELECT i.invoice_number,rf.payment_id,rf.refunded_at,rf.method,rf.reference,rf.amount'.$sql.' ORDER BY rf.refunded_at DESC,rf.id DESC',$args);
+        break;
     case 'voided_invoices':
         if(!database_table_exists('invoice_voids')){$message='مهاجرت اسناد ابطال‌شده نصب نشده است.';break;}
         $sql=' FROM invoice_voids v JOIN invoices i ON i.id=v.invoice_id AND i.company_id=v.company_id
@@ -327,11 +343,11 @@ function finance_preset_data(int $tenant,array $f,bool $export=false): array {
           COALESCE(SUM(CASE WHEN p.payment_method=\'pos\' THEN p.amount ELSE 0 END),0) pos'.$receiptSql,$receiptArgs)->fetch();
         $rows=[
             ['metric'=>'فاکتور معتبر','value'=>(int)$sales['invoice_count']],
-            ['metric'=>'مبلغ فروش','value'=>(int)$sales['sales']],
+            ['metric'=>'مبلغ فروش','value'=>invoice_checked_total($sales['sales'])],
             ['metric'=>'تعداد دریافتی','value'=>(int)$received['receipt_count']],
-            ['metric'=>'دریافتی نقدی','value'=>(int)$received['cash']],
-            ['metric'=>'دریافتی کارتخوان','value'=>(int)$received['pos']],
-            ['metric'=>'مانده فروش منهای دریافت در بازه','value'=>(int)$sales['sales']-(int)$received['cash']-(int)$received['pos']]
+            ['metric'=>'دریافتی نقدی','value'=>invoice_checked_total($received['cash'])],
+            ['metric'=>'دریافتی کارتخوان','value'=>invoice_checked_total($received['pos'])],
+            ['metric'=>'مانده فروش منهای دریافت در بازه','value'=>invoice_checked_total($sales['sales'])-invoice_checked_sum(invoice_checked_total($received['cash']),invoice_checked_total($received['pos']))]
         ];
         $headers=['metric'=>'شاخص','value'=>'مقدار'];$money=['value'];
         $message='فروش بر اساس تاریخ سند و دریافت بر اساس زمان وصول است؛ تفاضل این دو، لزوماً مانده بدهی فاکتورهای همین دوره نیست.';
