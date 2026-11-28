@@ -494,12 +494,17 @@ def main() -> None:
         closed_group = manager_a.locator('#primaryNav [data-nav-group][aria-expanded="false"]').first
         expect(closed_group).to_be_visible()
         group_name = closed_group.get_attribute('data-nav-group')
+        assert group_name
+        # Bind to a stable group identity; aria-expanded changes after clicking.
+        closed_group = manager_a.locator('#primaryNav [data-nav-group="'+group_name+'"]')
         group_links = manager_a.locator('#primaryNav .nav-link[data-nav-category="'+group_name+'"]')
         assert group_links.count() > 0
         assert group_links.first.is_hidden()
         closed_group.click()
+        expect(closed_group).to_have_attribute('aria-expanded', 'true')
         expect(group_links.first).to_be_visible()
         closed_group.click()
+        expect(closed_group).to_have_attribute('aria-expanded', 'false')
         expect(group_links.first).not_to_be_visible()
         baseline = manager_a.locator('#primaryNav a.nav-link:visible').count()
         search = manager_a.locator('[data-nav-search]')
