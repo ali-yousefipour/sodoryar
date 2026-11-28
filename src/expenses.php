@@ -58,8 +58,9 @@ function expense_create(array $input): int {
         if(!is_array($p))throw new RuntimeException('پرداخت نامعتبر است.');
         $method=(string)($p['method']??'');$amount=invoice_payment_amount($p['amount']??'');
         if(!in_array($method,['cash','bank','personal'],true)||$amount>$total-$sum)throw new RuntimeException('جمع یا روش پرداخت نامعتبر است.');
-        $source=filter_var($p['source']??null,FILTER_VALIDATE_INT);$tracking=trim((string)($p['tracking']??''));
-        if(mb_strlen($tracking)>120||($method!=='personal'&&!$source))throw new RuntimeException('منبع پرداخت معتبر نیست.');
+        $source=filter_var($p['source']??null,FILTER_VALIDATE_INT);$tracking=trim(ascii_digits((string)($p['tracking']??'')));
+        if(mb_strlen($tracking)>120||($method!=='personal'&&!$source)||($method==='bank'&&$tracking===''))throw new RuntimeException('منبع پرداخت معتبر نیست.');
+        if($method==='bank')foreach($alloc as $previous)if($previous[0]==='bank'&&(int)$previous[2]===(int)$source&&$previous[3]===$tracking)throw new RuntimeException('مرجع پرداخت بانکی در همین سند تکراری است.');
         $alloc[]=[$method,$amount,$method==='personal'?null:$source,$tracking];$sum+=$amount;
     }
     if($mode!=='draft'&&$sum!==$total)throw new RuntimeException('جمع پرداخت‌ها باید برابر مبلغ هزینه باشد.');
@@ -96,6 +97,7 @@ function expense_create(array $input): int {
         foreach($alloc as [$method,$amount,$source,$tracking]){
             if($method==='cash'&&!query("SELECT s.id FROM cash_shifts s JOIN cash_registers r ON r.id=s.register_id AND r.company_id=s.company_id WHERE s.id=? AND s.company_id=? AND s.operator_id=? AND s.status='open' AND r.branch_id=? AND r.is_active=1 FOR UPDATE",[$source,$tenant,$actor,$branch])->fetch())throw new RuntimeException('صندوق فعال متعلق به شما و شعبه نیست.');
             if($method==='bank'&&!query('SELECT id FROM company_bank_accounts WHERE id=? AND company_id=? AND is_active=1 AND (branch_id IS NULL OR branch_id=?)',[$source,$tenant,$branch])->fetch())throw new RuntimeException('حساب مجاز نیست.');
+            if($method==='bank'&&query("SELECT p.id FROM expense_payments p JOIN expenses e ON e.id=p.expense_id AND e.company_id=p.company_id WHERE p.company_id=? AND p.method='bank' AND p.account_id=? AND p.tracking=? AND p.expense_id<>? AND (p.posted_at IS NOT NULL OR e.approval_status='pending') LIMIT 1 FOR UPDATE",[$tenant,$source,$tracking,$id])->fetch())throw new RuntimeException('مرجع بانکی در سند دیگری ثبت شده است.');
             query('INSERT INTO expense_payments(company_id,expense_id,method,amount,account_id,cash_shift_id,tracking) VALUES(?,?,?,?,?,?,?)',[$tenant,$id,$method,$amount,$method==='bank'?$source:null,$method==='cash'?$source:null,$tracking?:null]);
         }
         if($approval==='approved')expense_post_payments($tenant,['id'=>$id,'branch_id'=>$branch,'created_by'=>$actor,'expense_date'=>$date],$actor);

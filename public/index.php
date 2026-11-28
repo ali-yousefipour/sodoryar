@@ -36,6 +36,8 @@ require __DIR__ . '/_private/src/modules.php';
 require __DIR__ . '/_private/src/photos.php';
 require __DIR__ . '/_private/src/reporting.php';
 require __DIR__ . '/_private/src/invoice_payments.php';
+require __DIR__ . '/_private/src/invoice_revisions.php';
+require __DIR__ . '/_private/src/bank_reconciliation.php';
 require __DIR__ . '/_private/src/invoice_numbers.php';
 require __DIR__ . '/_private/src/invoice_management.php';
 require __DIR__ . '/_private/src/global_search.php';
@@ -140,7 +142,7 @@ if ($page==='dashboard_detail') {
     if ($_SERVER['REQUEST_METHOD']!=='GET') { http_response_code(405); exit; }
     try {
         $key=$_GET['key']??'';
-        if(!is_string($key)||!in_array($key,['today_count','month_count','today_total','month_total','receipts_today','cash_today','pos_today','due_total','unsettled_count','open_cashboxes','pending_cashboxes','unreviewed_issues','customers','services','invoices','revenue'],true)){http_response_code(400);exit;}
+        if(!is_string($key)||!in_array($key,['today_count','month_count','today_total','month_total','receipts_today','cash_today','pos_today','due_total','credit_total','unsettled_count','open_cashboxes','pending_cashboxes','unreviewed_issues','customers','services','invoices','revenue'],true)){http_response_code(400);exit;}
         if($key==='customers'&&!can('customers.view')){http_response_code(403);echo json_encode(['error'=>'دسترسی به اطلاعات رانندگان مجاز نیست.'],JSON_UNESCAPED_UNICODE);exit;}
         $today=date('Y-m-d');
         [$jy,$jm]=gregorian_to_jalali((int)date('Y'),(int)date('n'),(int)date('j'));
@@ -243,6 +245,11 @@ try {
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && $page !== 'login') {
         verify_csrf();
         $action = (string) ($_POST['action'] ?? '');
+        if ($page==='finance_center' && in_array($action,['bank_statement_add','bank_match','bank_map_receipt'],true)) {
+            match($action){'bank_statement_add'=>bank_statement_add($_POST),'bank_match'=>bank_match_statement($_POST),'bank_map_receipt'=>bank_map_legacy_receipt($_POST)};
+            $_SESSION['flash']='عملیات تطبیق بانکی ثبت شد.';
+            header('Location: ?page=finance_center&bank_reconciliation=1&account_id='.(int)($_POST['account_id']??0));exit;
+        }
         if ($action === 'select_company' && is_super()) {
             $id = filter_var($_POST['company_id'] ?? null, FILTER_VALIDATE_INT);
             if (!$id || !query('SELECT id FROM companies WHERE id=? AND is_active=1',[$id])->fetch()) throw new RuntimeException('شرکت معتبر نیست.');
@@ -641,7 +648,7 @@ try {
             // The invoice date is independent of its immutable creation timestamp.
             $invoiceDate=ascii_digits(trim((string)($_POST['invoice_date']??'')));
             $parsedInvoiceDate=DateTimeImmutable::createFromFormat('!Y-m-d',$invoiceDate);
-            if (!preg_match('/^\\d{4}-\\d{2}-\\d{2}$/',$invoiceDate) || !$parsedInvoiceDate || $parsedInvoiceDate->format('Y-m-d')!==$invoiceDate) {
+            if (!preg_match('/^\\d{4}-\\d{2}-\\d{2}$/',$invoiceDate) || !$parsedInvoiceDate || $parsedInvoiceDate->format('Y-m-d')!==$invoiceDate || $invoiceDate>date('Y-m-d')) {
                 throw new RuntimeException('تاریخ فاکتور نامعتبر است. تاریخ را از تقویم شمسی انتخاب کنید.');
             }
             if (!query("SHOW COLUMNS FROM invoices LIKE 'invoice_date'")->fetch()) {
@@ -652,6 +659,7 @@ try {
             if ($extras && !invoice_extensions_ready()) throw new RuntimeException('برای ثبت آیتم اضافی، ابتدا میگرشن دیتابیس ۰۰۶ را اجرا کنید.');
             db()->beginTransaction();
             try {
+                query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
                 if ($requestLedger) {
                     query('INSERT INTO invoice_create_requests(company_id,user_id,request_key,request_hash) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE request_key=request_key',[$tenant,$actor,$submittedNonce,$requestHash]);
                     $claimed=query('SELECT invoice_id,request_hash FROM invoice_create_requests WHERE company_id=? AND user_id=? AND request_key=? FOR UPDATE',[$tenant,$actor,$submittedNonce])->fetch();
@@ -671,6 +679,7 @@ try {
                 $total = sum_invoice_line_amounts(array_merge($items,$extras));
                 $allowPartial=isset($_POST['allow_partial']) && (string)$_POST['allow_partial']==='1';
                 $paymentRows=invoice_payment_rows((array)($_POST['payments']??[]),$total,$allowPartial);
+                if ($paymentRows) accounting_assert_write_open($tenant,date('Y-m-d'));
                 if (!invoice_payment_ledger_ready() && in_array('pos',array_column($paymentRows,'method'),true)) throw new RuntimeException('برای ثبت و کنترل فیش کارتخوان، ابتدا میگرشن ۰۱۶ را اجرا کنید.');
                 if ($allowPartial && !invoice_payment_ledger_ready()) throw new RuntimeException('صدور فاکتور با مانده پس از اجرای میگرشن ۰۱۶ فعال می‌شود.');
                 if (!invoice_payment_ledger_ready() && count($paymentRows)>1) throw new RuntimeException('ثبت چندتراکنشی پس از اجرای میگرشن ۰۱۶ فعال می‌شود.');
@@ -702,10 +711,12 @@ try {
                 'reference'=>$_POST['reference']??'']];
             db()->beginTransaction();
             try {
+                query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
                 accounting_assert_write_open($tenant,date('Y-m-d'));
                 $invoice=query('SELECT id,total_amount,user_id FROM invoices WHERE company_id=? AND id=? FOR UPDATE',[$tenant,$id])->fetch();
                 if (!$invoice) throw new RuntimeException('فاکتور متعلق به این شرکت نیست.');
                 require_document_owner((int)$invoice['user_id']);
+                invoice_assert_branch_access($tenant,(int)$id);
                 if (database_table_exists('invoice_voids') && query('SELECT invoice_id FROM invoice_voids WHERE company_id=? AND invoice_id=?',[$tenant,$id])->fetch()) {
                     throw new RuntimeException('دریافت برای فاکتور باطل‌شده مجاز نیست.');
                 }
@@ -730,9 +741,11 @@ try {
                 || mb_strlen($reason)<5 || mb_strlen($reason)>500) throw new RuntimeException('روش پرداخت و دلیل اصلاح (۵ تا ۵۰۰ کاراکتر) الزامی است.');
             db()->beginTransaction();
             try {
+                query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
                 $invoice=query('SELECT id,payment_type,pos_ref,total_amount,user_id,COALESCE(invoice_date,DATE(created_at)) financial_date FROM invoices WHERE id=? AND company_id=? FOR UPDATE',[$id,$tenant])->fetch();
                 if (!$invoice) throw new RuntimeException('فاکتور متعلق به این شرکت نیست.');
                 require_document_owner((int)$invoice['user_id']);
+                invoice_assert_branch_access($tenant,(int)$id);
                 if (database_table_exists('invoice_voids') && query('SELECT invoice_id FROM invoice_voids WHERE invoice_id=? AND company_id=?',[$id,$tenant])->fetch()) {
                     throw new RuntimeException('فاکتور باطل‌شده قابل ویرایش نیست.');
                 }
@@ -753,6 +766,20 @@ try {
             } catch(Throwable $ex) { db()->rollBack(); throw $ex; }
             redirect('invoices','شیوه پرداخت فاکتور با ثبت سابقه اصلاح شد.');
         }
+        if (in_array($page,['invoices','invoice_manager'],true) && $action==='refund_credit') {
+            $id=filter_var($_POST['invoice_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+            if(!$id)throw new RuntimeException('شناسه فاکتور نامعتبر است.');
+            invoice_refund_credit(tenant_id(),$id,$_POST);
+            $_SESSION['flash']='استرداد بستانکاری ثبت شد.';
+            header('Location: ?page=invoice_manager&detail='.$id);exit;
+        }
+        if (in_array($page,['invoices','invoice_manager'],true) && $action==='revise_invoice') {
+            $invoiceId=filter_var($_POST['invoice_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+            if(!$invoiceId)throw new RuntimeException('شناسه فاکتور نامعتبر است.');
+            invoice_revision_save(tenant_id(),$invoiceId,$_POST);
+            $_SESSION['flash']='اصلاحیه مالی با حفظ دریافت‌های قبلی ثبت شد.';
+            header('Location: ?page=invoice_manager&detail='.$invoiceId);exit;
+        }
         if (in_array($page,['invoices','invoice_manager'],true) && $action==='edit_invoice_date') {
             require_permission('invoices.payment_edit'); $tenant=tenant_id();
             $id=filter_var($_POST['invoice_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
@@ -762,6 +789,7 @@ try {
             if(!$id||!$parsed||$parsed->format('Y-m-d')!==$date||$date>date('Y-m-d')||mb_strlen($reason)<5||mb_strlen($reason)>500)throw new RuntimeException('تاریخ یا دلیل اصلاح معتبر نیست.');
             db()->beginTransaction();
             try{
+                query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
                 $invoice=query('SELECT * FROM invoices WHERE company_id=? AND id=? FOR UPDATE',[$tenant,$id])->fetch();
                 if(!$invoice)throw new RuntimeException('فاکتور پیدا نشد.');
                 require_document_owner((int)$invoice['user_id']);
@@ -771,6 +799,14 @@ try {
                 accounting_assert_write_open($tenant,$before);
                 accounting_assert_write_open($tenant,$date);
                 if($before!==$date){
+                    // Date changes must not silently change tariff meaning. Keep historical price snapshots.
+                    if(service_rates_ready()){
+                        $items=query('SELECT service_id,price FROM invoice_items WHERE company_id=? AND invoice_id=? AND service_id IS NOT NULL',[$tenant,$id])->fetchAll();
+                        foreach($items as $item){
+                            $rate=query('SELECT rate FROM service_rate_versions WHERE company_id=? AND service_id=? AND effective_from<=? ORDER BY effective_from DESC,id DESC LIMIT 1',[$tenant,$item['service_id'],$date])->fetchColumn();
+                            if($rate!==false&&(string)$rate!==(string)$item['price'])throw new RuntimeException('تعرفه تاریخ جدید با مبلغ ثبت‌شده متفاوت است؛ اصلاح مبلغ و تاریخ باید با سند اصلاحیه انجام شود.');
+                        }
+                    }
                     query('UPDATE invoices SET invoice_date=? WHERE company_id=? AND id=?',[$date,$tenant,$id]);
                     audit('invoice.date.update',json_encode(['invoice_id'=>$id,'reason'=>$reason,'before_date'=>$before,'after_date'=>$date],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$tenant);
                 }
@@ -790,9 +826,11 @@ try {
             }
             db()->beginTransaction();
             try {
+                query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
                 $invoice=query('SELECT id,total_amount,user_id,COALESCE(invoice_date,DATE(created_at)) financial_date FROM invoices WHERE id=? AND company_id=? FOR UPDATE',[$id,$tenant])->fetch();
                 if (!$invoice) throw new RuntimeException('فاکتور متعلق به این شرکت نیست.');
                 require_document_owner((int)$invoice['user_id']);
+                invoice_assert_branch_access($tenant,(int)$id);
                 if (database_table_exists('invoice_voids') && query('SELECT invoice_id FROM invoice_voids WHERE invoice_id=? AND company_id=?',[$id,$tenant])->fetch()) {
                     throw new RuntimeException('فاکتور باطل‌شده قابل ویرایش نیست.');
                 }
@@ -818,7 +856,7 @@ try {
             } catch(Throwable $ex) { db()->rollBack(); throw $ex; }
             redirect($page,'پرداخت‌ها با حفظ سوابق قبلی اصلاح شدند.');
         }
-        if ($page==='invoices' && $action==='void') {
+        if (in_array($page,['invoices','invoice_manager'],true) && $action==='void') {
             require_permission('invoices.void'); $tenant=tenant_id();
             if (!database_table_exists('invoice_voids')) throw new RuntimeException('برای ابطال فاکتور ابتدا میگرشن دیتابیس ۰۰۶ را اجرا کنید.');
             $id=filter_var($_POST['invoice_id']??null,FILTER_VALIDATE_INT);
@@ -829,13 +867,20 @@ try {
             require_document_owner((int)$targetInvoice['user_id']);
             db()->beginTransaction();
             try {
+                query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
                 // Lock the tenant's invoice while recording its void and audit trail.
                 $locked=query('SELECT id,COALESCE(invoice_date,DATE(created_at)) financial_date FROM invoices WHERE id=? AND company_id=? FOR UPDATE',[$id,$tenant])->fetch();
                 if (!$locked) throw new RuntimeException('فاکتور متعلق به این شرکت نیست.');
                 accounting_assert_write_open($tenant,$locked['financial_date']);
+                invoice_assert_branch_access($tenant,(int)$id);
+                if(invoice_payment_ledger_ready()){
+                    $receipts=get_invoice_payment_rows($tenant,(int)$id);
+                    foreach($receipts as $receipt) accounting_assert_write_open($tenant,substr($receipt['paid_at'],0,10));
+                    if($receipts) invoice_refund_for_void($tenant,(int)$id,$_POST);
+                }
                 if(query('SELECT invoice_id FROM invoice_voids WHERE company_id=? AND invoice_id=?',[$tenant,$id])->fetch())
                     throw new RuntimeException('این فاکتور قبلاً باطل شده است.');
-                if(function_exists('cashbox_assert_payments_mutable'))cashbox_assert_payments_mutable($tenant,(int)$id);
+                // Refunds are separate movements; a closed original shift is not rewritten.
                 query('INSERT INTO invoice_voids(invoice_id,company_id,voided_by,reason) VALUES(?,?,?,?)',[$id,$tenant,user()['id'],$reason]);
                 audit('invoice.void',json_encode(['invoice_id'=>$id,'reason'=>$reason],JSON_UNESCAPED_UNICODE));
                 db()->commit();
@@ -843,7 +888,7 @@ try {
                 db()->rollBack();
                 throw $ex;
             }
-            redirect('invoices','فاکتور با حفظ سوابق مالی باطل شد.');
+            redirect($page,'فاکتور با حفظ سوابق مالی باطل شد.');
         }
         if ($page==='reports' && $action==='financial_issue_review') {
             financial_issue_review_submit(tenant_id(),(int)user()['id'],
@@ -1216,7 +1261,7 @@ foreach(query('SELECT * FROM companies ORDER BY id DESC')->fetchAll() as $c): $a
 <?php endif; endif; ?>
 <section class="dashboard-hero"><div><span class="hero-eyebrow">مرکز کنترل خدمات</span><h1>داشبورد <?=e($companyName ?: 'صدوریار')?></h1><p>نمای یکپارچه فعالیت‌های شرکت، وضعیت خدمات و امور مالی</p></div><div class="hero-actions"><?php if(can('invoices.create')): ?><a class="hero-button" href="?page=invoices">+ صدور فاکتور جدید</a><?php endif; ?><a class="hero-secondary" href="?page=profile">حساب کاربری</a></div></section>
 <?php if(!can('reports.view')): ?><div class="card"><h2>خوش آمدید</h2><p class="muted">برای مشاهده گزارش‌های مالی، مدیر شرکت باید دسترسی مربوط را برای حساب شما فعال کند.</p></div><?php else: ?>
-<?php $validInvoice=database_table_exists('invoice_voids')?' AND NOT EXISTS(SELECT 1 FROM invoice_voids v WHERE v.invoice_id=invoices.id AND v.company_id=invoices.company_id)':''; $dashboardOwn=document_scope()==='own'; $dashboardScopeSql=$dashboardOwn?' AND user_id=?':''; $dashboardScopeParams=$dashboardOwn?[user()['id']]:[]; $stats=query('SELECT (SELECT COUNT(*) FROM customers WHERE company_id=?) customers,(SELECT COUNT(*) FROM services WHERE company_id=? AND is_active=1) services,(SELECT COUNT(*) FROM invoices WHERE company_id=?'.$dashboardScopeSql.$validInvoice.') invoices,(SELECT COALESCE(SUM(total_amount),0) FROM invoices WHERE company_id=?'.$dashboardScopeSql.$validInvoice.') revenue',array_merge([$tenant,$tenant,$tenant],$dashboardScopeParams,[$tenant],$dashboardScopeParams))->fetch(); ?>
+<?php $validInvoice=database_table_exists('invoice_voids')?' AND NOT EXISTS(SELECT 1 FROM invoice_voids v WHERE v.invoice_id=invoices.id AND v.company_id=invoices.company_id)':''; $dashboardOwn=document_scope()==='own'; $dashboardScopeSql=($dashboardOwn?' AND user_id=?':'').report_branch_sql((int)$tenant,'invoices.branch_id',$_GET['branch_id']??''); $dashboardScopeParams=$dashboardOwn?[user()['id']]:[]; $stats=query('SELECT (SELECT COUNT(*) FROM customers WHERE company_id=?) customers,(SELECT COUNT(*) FROM services WHERE company_id=? AND is_active=1) services,(SELECT COUNT(*) FROM invoices WHERE company_id=?'.$dashboardScopeSql.$validInvoice.') invoices,(SELECT COALESCE(SUM(total_amount),0) FROM invoices WHERE company_id=?'.$dashboardScopeSql.$validInvoice.') revenue',array_merge([$tenant,$tenant,$tenant],$dashboardScopeParams,[$tenant],$dashboardScopeParams))->fetch(); ?>
 <?php [$todayJy,$todayJm]=gregorian_to_jalali((int)date('Y'),(int)date('n'),(int)date('j')); $jalaliMonthStart=jalali_to_gregorian_date(sprintf('%04d-%02d-01',$todayJy,$todayJm)); $dashboardToday=date('Y-m-d'); $period=query('SELECT COALESCE(SUM(CASE WHEN COALESCE(invoice_date, DATE(created_at))=? THEN 1 ELSE 0 END),0) today_count,COALESCE(SUM(CASE WHEN COALESCE(invoice_date, DATE(created_at)) BETWEEN ? AND ? THEN 1 ELSE 0 END),0) month_count,COALESCE(SUM(CASE WHEN COALESCE(invoice_date, DATE(created_at))=? THEN total_amount ELSE 0 END),0) today_total,COALESCE(SUM(CASE WHEN COALESCE(invoice_date, DATE(created_at)) BETWEEN ? AND ? THEN total_amount ELSE 0 END),0) month_total FROM invoices WHERE company_id=?'.$dashboardScopeSql.$validInvoice,array_merge([$dashboardToday,$jalaliMonthStart,$dashboardToday,$dashboardToday,$jalaliMonthStart,$dashboardToday,$tenant],$dashboardScopeParams))->fetch(); ?>
 <div class="stats"><?php
 render_dashboard_stat('today_count','خدمات ثبت‌شده امروز',$period['today_count']);
@@ -1232,6 +1277,7 @@ render_dashboard_stat('receipts_today','کل دریافتی قطعی امروز'
 render_dashboard_stat('cash_today','دریافت نقدی امروز',$financeNow['cash_today'],'تومان');
 render_dashboard_stat('pos_today','دریافت کارتخوان امروز',$financeNow['pos_today'],'تومان؛ ثبت قطعی در سامانه');
 render_dashboard_stat('due_total','مانده کل مطالبات',$financeNow['due_total'],'تومان؛ اسناد معتبر');
+render_dashboard_stat('credit_total','بستانکاری مشتریان',$financeNow['credit_total'],'تومان؛ دریافت مازاد');
 render_dashboard_stat('unsettled_count','فاکتورهای تسویه‌نشده',$financeNow['unsettled_count']);
 render_dashboard_stat('open_cashboxes','صندوق‌های باز',$financeNow['open_cashboxes']);
 render_dashboard_stat('pending_cashboxes','صندوق‌های در انتظار تأیید',$financeNow['pending_cashboxes']);
@@ -1310,7 +1356,8 @@ foreach($invoiceTerminals as $terminal): if(branches_ready()&&!in_array((int)$te
 <section data-wizard-stage="4" class="invoice-panel" hidden><h2>بررسی نهایی فاکتور</h2><div data-wizard-review></div></section></div><p data-wizard-error role="alert" class="invoice-wizard-error"></p><div class="invoice-form-footer"><div class="invoice-footer-summary"><span>مبلغ فاکتور (تومان)</span><strong data-wizard-total>۰</strong></div><div class="invoice-footer-actions"><button type="button" class="secondary" data-wizard-cancel>انصراف</button><button type="button" class="secondary" data-wizard-prev hidden>مرحله قبل</button><button type="button" data-wizard-next>مرحله بعد</button><button type="submit" class="invoice-submit" hidden>ذخیره فاکتور</button><?php if(can('invoices.view') && can('invoices.print')): ?><button type="submit" data-print="1" hidden>ذخیره و چاپ</button><?php endif; ?><button type="submit" data-save-next="1" hidden>ذخیره و ثبت سند جدید</button></div></div></form></div></dialog>
 <?php endif; ?><?php if(can('invoices.view')): ?><div class="card invoice-history"><div class="invoice-history-heading"><div><h2>آخرین فاکتورها</h2><p>سوابق صدور، دریافت و مانده حساب</p></div><a href="?page=invoice_manager">مشاهده همه</a></div><?php render_invoices($tenant,50); ?></div><?php endif; ?>
 <?php elseif($page==='finance_center'): ?>
-<?php render_finance_presets((int)$tenant); ?>
+<?php if(can('finance.reconcile')): ?><p><a class="button-link" href="?page=finance_center&amp;bank_reconciliation=1">تطبیق گردش بانکی</a> <a class="button-link secondary" href="?page=finance_center">گزارش‌های تخصصی</a></p><?php endif; ?>
+<?php if(isset($_GET['bank_reconciliation'])&&can('finance.reconcile')){try{render_bank_reconciliation((int)$tenant);}catch(Throwable $ex){echo '<p class="error">'.e(public_operation_error($ex)).'</p>';}}else render_finance_presets((int)$tenant); ?>
 <?php elseif($page==='reports'): ?>
 <h1>گزارش‌گیری پیشرفته</h1><p class="muted">فیلتر براساس تاریخ، کاربر، نوع پرداخت، شماره فاکتور و کد ملی راننده</p>
 <?php render_report_filters('reports',$reportFilter); $reportData=invoice_report($tenant,$reportFilter); ?>
@@ -1360,6 +1407,7 @@ foreach($invoiceTerminals as $terminal): if(branches_ready()&&!in_array((int)$te
 <?php
 $invoice=query('SELECT i.*,c.first_name,c.last_name,c.national_code FROM invoices i JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id WHERE i.id=? AND i.company_id=?',[(int)($_GET['id']??0),$tenant])->fetch();
 if ($invoice) require_document_owner((int)$invoice['user_id']);
+if ($invoice) invoice_assert_branch_access((int)$tenant,(int)$invoice['id']);
 $selectedTemplate=query('SELECT id,title,paper_type,header_text,footer_text,logo_path,layout_json FROM print_templates WHERE company_id=? ORDER BY is_default DESC,id DESC LIMIT 1',[$tenant])->fetch();
 $templateStyle=$selectedTemplate?json_decode((string)$selectedTemplate['layout_json'],true):[];
 $companyPrintDetails=query("SELECT setting_key,setting_value FROM app_settings WHERE company_id=? AND setting_key IN ('company_phone','company_address')",[$tenant])->fetchAll(PDO::FETCH_KEY_PAIR);
@@ -1388,7 +1436,7 @@ $voidRecord=database_table_exists('invoice_voids')?query('SELECT reason,voided_a
 <h3>جزئیات پرداخت</h3><table><thead><tr><th>روش پرداخت</th><th>مبلغ</th><th>رسید</th></tr></thead><tbody>
 <?php foreach($paymentSummary['payments'] as $pay): ?><tr><td><?=$pay['payment_method']==='cash'?'نقدی':'کارتخوان'?><?php if($pay['tracking_number']): ?> — <?=e(display_financial_reference($pay['tracking_number']))?><?php endif; ?></td><td><?=money_toman($pay['amount'])?></td><td><a href="?page=payment_receipt&amp;id=<?=e($pay['id'])?>">چاپ رسید</a></td></tr><?php endforeach; ?>
 <?php if (!$paymentSummary['payments'] && !invoice_payment_ledger_ready()): ?><tr><td><?=$invoice['payment_type']==='cash'?'نقدی':'کارتخوان'?></td><td><?=money_toman($invoice['total_amount'])?></td></tr><?php elseif (!$paymentSummary['payments']): ?><tr><td colspan="3">هنوز مبلغی دریافت نشده است.</td></tr><?php endif; ?>
-</tbody></table><p>جمع دریافتی: <?=money_toman(invoice_payment_ledger_ready()?$paymentSummary['paid']:(int)$invoice['total_amount'])?></p><p>مانده: <?=money_toman(invoice_payment_ledger_ready()?$paymentSummary['remaining']:0)?></p>
+</tbody></table><p>جمع دریافتی: <?=money_toman(invoice_payment_ledger_ready()?$paymentSummary['paid']:(int)$invoice['total_amount'])?></p><?php if(($paymentSummary['refunded']??0)>0): ?><p>استرداد: <?=money_toman($paymentSummary['refunded'])?></p><?php endif; ?><p>مانده: <?=money_toman(invoice_payment_ledger_ready()&&!$voidRecord?$paymentSummary['remaining']:0)?></p><?php if(($paymentSummary['credit']??0)>0&&!$voidRecord): ?><p>بستانکاری مشتری: <?=money_toman($paymentSummary['credit'])?></p><?php endif; ?>
 <p class="receipt-payment-note">دریافت‌های معتبر ثبت‌شده در سامانه قطعی هستند و نیازی به تأیید جداگانه ندارند.</p>
 <?php elseif($section==='footer' && $selectedTemplate && $selectedTemplate['footer_text']!==''): ?><p class="receipt-footer"><?=e($selectedTemplate['footer_text'])?></p>
 <?php endif; endforeach; ?></div>
@@ -1459,21 +1507,30 @@ function render_invoice_edit_dialog(int $tenant,array $invoice,array $payments=[
             .'<label>دلیل اصلاح<textarea name="reason" minlength="5" maxlength="500" required></textarea></label>'
             .'<div class="dialog-actions"><button type="submit">ذخیره پرداخت</button></div></form></section>';
     }
+    if(can('finance.reconcile')&&invoice_revisions_ready())echo '<section class="invoice-edit-section"><a class="button-link secondary" href="?page=invoice_manager&amp;detail='.$id.'#invoiceRevision">اصلاح مبلغ و اقلام با سند اصلاحیه</a></section>';
     echo '</div></dialog>';
 }
 
+function render_invoice_void_refund_fields(array $payments): string {
+    $payments=array_values(array_filter($payments,static fn($p)=>($p['refundable']??$p['amount'])>0));
+    if(!$payments)return '';
+    if(!invoice_void_refunds_ready())return '<p class="alert error">استرداد نیازمند نصب مهاجرت ۰۳۲ است.</p>';
+    $html='<p>برای دریافت نقدی، مبلغ از صندوق فعال شعبه کسر می‌شود. استرداد کارتخوان باید خارج از سامانه واقعاً انجام شده باشد.</p>';
+    foreach($payments as $p)$html.='<label>مرجع استرداد رسید '.e(fa_digits((string)$p['id'])).' — '.money_toman($p['refundable']??$p['amount']).'<input name="refund_reference['.(int)$p['id'].']" maxlength="120" required></label>';
+    return $html.'<label class="choice"><input type="checkbox" name="refund_confirmed" value="1" required> استرداد واقعی تمام مبالغ را تأیید می‌کنم.</label>';
+}
 function render_invoices(int $tenant, int $limit): void {
     require_permission('invoices.view');
     $voidColumn=database_table_exists('invoice_voids')?'v.reason AS void_reason, v.voided_at':'NULL AS void_reason, NULL AS voided_at';
     $voidJoin=database_table_exists('invoice_voids')?' LEFT JOIN invoice_voids v ON v.invoice_id=i.id AND v.company_id=i.company_id':'';
     $own=document_scope()==='own';
-    $rows=query('SELECT i.id,i.invoice_number,i.total_amount,i.payment_type,i.pos_ref,i.invoice_date,i.created_at,c.first_name,c.last_name,'.$voidColumn.' FROM invoices i JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id'.$voidJoin.' WHERE i.company_id=?'.($own?' AND i.user_id=?':'').($voidJoin!==''?' AND v.invoice_id IS NULL':'').' ORDER BY i.id DESC LIMIT '.(int)$limit,$own?[$tenant,user()['id']]:[$tenant])->fetchAll();
+    $rows=query('SELECT i.id,i.invoice_number,i.total_amount,i.payment_type,i.pos_ref,i.invoice_date,i.created_at,c.first_name,c.last_name,'.$voidColumn.' FROM invoices i JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id'.$voidJoin.' WHERE i.company_id=?'.($own?' AND i.user_id=?':'').report_branch_sql($tenant,'i.branch_id').($voidJoin!==''?' AND v.invoice_id IS NULL':'').' ORDER BY i.id DESC LIMIT '.(int)$limit,$own?[$tenant,user()['id']]:[$tenant])->fetchAll();
     $paymentsByInvoice=[];
     $ledger=invoice_payment_ledger_ready();
     if ($ledger && $rows) {
         $invoiceIds=array_map(static fn($invoice)=>(int)$invoice['id'],$rows);
         $placeholders=implode(',',array_fill(0,count($invoiceIds),'?'));
-        $paymentRows=query('SELECT id,invoice_id,payment_method,amount,terminal_id,tracking_number,reference_number,paid_at
+        $paymentRows=query('SELECT id,invoice_id,payment_method,amount,terminal_id,tracking_number,reference_number,paid_at,'.invoice_net_payment_sql().' refundable
             FROM invoice_payments WHERE company_id=? AND voided_at IS NULL AND invoice_id IN ('.$placeholders.')
             ORDER BY invoice_id,id',array_merge([$tenant],$invoiceIds))->fetchAll();
         foreach ($paymentRows as $paymentRow) {
@@ -1485,7 +1542,7 @@ function render_invoices(int $tenant, int $limit): void {
         $voided=$r['voided_at']!==null;
         $actualPayments=$paymentsByInvoice[(int)$r['id']]??[];
         $methods=array_unique(array_column($actualPayments,'payment_method'));
-        $paidAmount=array_sum(array_map(static fn($payment)=>(int)$payment['amount'],$actualPayments));
+        $paidAmount=0;foreach($actualPayments as $payment)$paidAmount=invoice_checked_sum($paidAmount,invoice_checked_total($payment['refundable']));
         $balance=$ledger?max(0,(int)$r['total_amount']-$paidAmount):0;
         $payLabel=count($methods)>1?'ترکیبی':(($methods[0]??$r['payment_type'])==='cash'?'نقدی':'کارتخوان');
         $payLabel.=count($actualPayments)>1?' ('.fa_digits((string)count($actualPayments)).' تراکنش)':'';
@@ -1498,7 +1555,7 @@ function render_invoices(int $tenant, int $limit): void {
             $voidId='invoiceVoid'.(int)$r['id'];
             if (can('invoices.void') && database_table_exists('invoice_voids')) {
                 echo ' <button type="button" class="small danger" data-dialog-open="'.$voidId.'">ابطال</button>';
-                echo '<dialog class="app-dialog" id="'.$voidId.'"><form class="stack" method="post">'.csrf_field().'<input type="hidden" name="action" value="void"><input type="hidden" name="invoice_id" value="'.(int)$r['id'].'"><h2>ابطال فاکتور</h2><p>این عملیات برگشت‌ناپذیر است، اما سابقه فاکتور برای پیگیری باقی می‌ماند.</p><label>دلیل ابطال<textarea name="reason" required minlength="5" maxlength="500"></textarea></label><div class="dialog-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button class="danger">تأیید ابطال</button></div></form></dialog>';
+                echo '<dialog class="app-dialog" id="'.$voidId.'"><form class="stack" method="post">'.csrf_field().'<input type="hidden" name="action" value="void"><input type="hidden" name="invoice_id" value="'.(int)$r['id'].'"><h2>ابطال فاکتور</h2><p>این عملیات برگشت‌ناپذیر است. در صورت دریافت وجه، ابتدا استرداد واقعی تمام مبالغ را انجام دهید.</p>'.render_invoice_void_refund_fields($actualPayments).'<label>دلیل ابطال<textarea name="reason" required minlength="5" maxlength="500"></textarea></label><div class="dialog-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button class="danger">تأیید ابطال</button></div></form></dialog>';
             }
         }
         echo '</td></tr>';

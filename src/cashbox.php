@@ -25,6 +25,7 @@ function cashbox_start_shift(int $tenant,int $operator,int $register,int $openin
     if(!cashbox_ready()) throw new RuntimeException('برای شروع صندوق، ابتدا مهاجرت ۰۱۸ را اعمال کنید.');
     db()->beginTransaction();
     try {
+        accounting_assert_write_open($tenant,date('Y-m-d'));
         if(!query('SELECT id FROM users WHERE id=? AND company_id=? AND is_active=1 FOR UPDATE',[$operator,$tenant])->fetch()) {
             throw new RuntimeException('اپراتور فعال به این شرکت تعلق ندارد.');
         }
@@ -49,7 +50,7 @@ function cashbox_start_shift(int $tenant,int $operator,int $register,int $openin
     }catch(Throwable $ex){db()->rollBack();throw $ex;}
 }
 function cashbox_shift_totals(int $tenant,int $shift): array {
-    $valid=database_table_exists('invoice_voids')?' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=p.company_id AND v.invoice_id=p.invoice_id)':'';
+    $valid=database_table_exists('invoice_voids')?' AND (NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=p.company_id AND v.invoice_id=p.invoice_id)'.(invoice_void_refunds_ready()?' OR EXISTS (SELECT 1 FROM invoice_void_refunds rf WHERE rf.company_id=p.company_id AND rf.payment_id=p.id)':'').')':'';
     $money=query("SELECT COUNT(p.id) receipts,
        COALESCE(SUM(CASE WHEN p.payment_method='cash' THEN p.amount ELSE 0 END),0) cash,
        COALESCE(SUM(CASE WHEN p.payment_method='pos' THEN p.amount ELSE 0 END),0) pos
@@ -65,7 +66,7 @@ function cashbox_shift_totals(int $tenant,int $shift): array {
 }
 /** Net in DECIMAL before conversion: gross turnover may exceed the PHP integer range. */
 function cashbox_expected_cash(int $tenant,int $shift): int {
-    $valid=database_table_exists('invoice_voids')?' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=p.company_id AND v.invoice_id=p.invoice_id)':'';
+    $valid=database_table_exists('invoice_voids')?' AND (NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=p.company_id AND v.invoice_id=p.invoice_id)'.(invoice_void_refunds_ready()?' OR EXISTS (SELECT 1 FROM invoice_void_refunds rf WHERE rf.company_id=p.company_id AND rf.payment_id=p.id)':'').')':'';
     $value=query("SELECT s.opening_cash
         + COALESCE((SELECT SUM(p.amount) FROM invoice_payments p WHERE p.company_id=s.company_id
             AND p.cash_shift_id=s.id AND p.voided_at IS NULL AND p.payment_method='cash'".$valid."),0)
@@ -88,6 +89,7 @@ function cashbox_add_adjustment(int $tenant,int $shift,int $actor,string $direct
     }
     db()->beginTransaction();
     try{
+        accounting_assert_write_open($tenant,date('Y-m-d'));
         $row=query('SELECT id,operator_id,status FROM cash_shifts WHERE company_id=? AND id=? FOR UPDATE',[$tenant,$shift])->fetch();
         if(!$row || !in_array($row['status'],['open','rejected'],true)) throw new RuntimeException('این شیفت امکان ثبت وجه جدید ندارد.');
         if((int)$row['operator_id']!==$actor && !can('cashbox.manage')) throw new RuntimeException('این شیفت متعلق به کاربر دیگری است.');
@@ -104,6 +106,7 @@ function cashbox_close_shift(int $tenant,int $shift,int $actor,int $declared,str
     if($declared<0||mb_strlen($note)>500) throw new RuntimeException('مبلغ یا توضیحات تسویه نامعتبر است.');
     db()->beginTransaction();
     try{
+        query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
         $row=query('SELECT id,operator_id,opening_cash,status FROM cash_shifts WHERE id=? AND company_id=? FOR UPDATE',[$shift,$tenant])->fetch();
         if(!$row || !in_array($row['status'],['open','rejected'],true)) throw new RuntimeException('این شیفت قابل بستن نیست.');
         if((int)$row['operator_id']!==$actor && !can('cashbox.manage')) throw new RuntimeException('بستن صندوق این کاربر مجاز نیست.');
@@ -125,6 +128,7 @@ function cashbox_review_shift(int $tenant,int $shift,int $actor,string $decision
     if(!can('cashbox.approve')) throw new RuntimeException('مجوز تأیید صندوق ندارید.');
     db()->beginTransaction();
     try{
+        query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
         $row=query('SELECT id,status,operator_id FROM cash_shifts WHERE company_id=? AND id=? FOR UPDATE',[$tenant,$shift])->fetch();
         if(!$row||$row['status']!=='pending') throw new RuntimeException('این صندوق در انتظار تأیید نیست.');
         if((int)$row['operator_id']===$actor) throw new RuntimeException('اپراتور نمی‌تواند تسویه صندوق خود را تأیید کند.');
@@ -150,6 +154,7 @@ function cashbox_add_register(int $tenant,string $name): void {
 /** Historical receipts assigned to a submitted or approved shift cannot be rewritten. */
 function cashbox_assert_payments_mutable(int $tenant,int $invoiceId): void {
     if(!cashbox_ready()) return;
+    if(db()->inTransaction()) query('SELECT s.id FROM cash_shifts s JOIN invoice_payments p ON p.company_id=s.company_id AND p.cash_shift_id=s.id WHERE p.company_id=? AND p.invoice_id=? AND p.voided_at IS NULL ORDER BY s.id FOR UPDATE',[$tenant,$invoiceId])->fetchAll();
     $closed=query("SELECT p.id FROM invoice_payments p
         JOIN cash_shifts s ON s.id=p.cash_shift_id AND s.company_id=p.company_id
         WHERE p.company_id=? AND p.invoice_id=? AND p.voided_at IS NULL

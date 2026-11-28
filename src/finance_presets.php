@@ -16,6 +16,7 @@ function finance_preset_catalog(): array {
         'debtors'=>'مطالبات و بدهکاران',
         'invoice_balances'=>'مانده فاکتورها',
         'voided_invoices'=>'فاکتورهای ابطال‌شده',
+        'invoice_refunds'=>'استرداد واقعی فاکتورها',
         'corrected_receipts'=>'تراکنش‌های اصلاحی',
         'finance_exceptions'=>'مغایرت‌های مالی',
         'service_revenue'=>'درآمد خدمات',
@@ -74,6 +75,7 @@ function finance_preset_input(array $input): array {
 function finance_invoice_scope(int $tenant,array $f,bool $useDate=true): array {
     $sql=' FROM invoices i JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id WHERE i.company_id=?';
     $params=[$tenant];
+    $sql.=report_branch_sql($tenant,'i.branch_id');
     if(database_table_exists('invoice_voids'))$sql.=' AND NOT EXISTS(SELECT 1 FROM invoice_voids v WHERE v.invoice_id=i.id AND v.company_id=i.company_id)';
     if(document_scope()==='own'){$sql.=' AND i.user_id=?';$params[]=(int)user()['id'];}
     if($useDate){
@@ -104,8 +106,9 @@ function finance_receipt_scope(int $tenant,array $f,string $method=''): array {
       JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id
       WHERE p.company_id=? AND p.voided_at IS NULL AND p.paid_at>=? AND p.paid_at<?';
     $params=[$tenant,$f['from'].' 00:00:00',$f['to_exclusive'].' 00:00:00'];
+    $sql.=report_branch_sql($tenant,'p.branch_id');
     if(database_table_exists('invoice_voids'))$sql.=' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.invoice_id=i.id AND v.company_id=i.company_id)';
-    if(document_scope()==='own'){$sql.=' AND i.user_id=?';$params[]=(int)user()['id'];}
+    if(document_scope()==='own'){$sql.=' AND p.created_by=?';$params[]=(int)user()['id'];}
     if($f['user']!==null){$sql.=' AND p.created_by=?';$params[]=$f['user'];}
     if($f['terminal']!==null){$sql.=' AND p.terminal_id=?';$params[]=$f['terminal'];}
     $filterMethod=$method!==''?$method:$f['method'];
@@ -150,11 +153,11 @@ function finance_preset_data(int $tenant,array $f,bool $export=false): array {
                 $key=sprintf('%04d/%02d',$jy,$jm);
                 if(!isset($aggregated[$key]))$aggregated[$key]=['period'=>$key,'invoice_count'=>0,'amount'=>0];
                 $aggregated[$key]['invoice_count']+=(int)$day['invoice_count'];
-                $aggregated[$key]['amount']+=(int)$day['amount'];
+                $aggregated[$key]['amount']=invoice_checked_sum($aggregated[$key]['amount'],invoice_checked_total($day['amount']));
             }
             $rows=array_slice(array_values($aggregated),$offset,$limit+1);
         }else{$rows=array_map(static fn($r)=>[
-            'period'=>$r['report_date'],'invoice_count'=>(int)$r['invoice_count'],'amount'=>(int)$r['amount']],$daily);}
+            'period'=>$r['report_date'],'invoice_count'=>(int)$r['invoice_count'],'amount'=>invoice_checked_total($r['amount'])],$daily);}
         $headers=['period'=>'دوره','invoice_count'=>'تعداد فاکتور','amount'=>'فروش'];$money=['amount'];
         break;
     case 'receipts_daily':
@@ -214,14 +217,16 @@ function finance_preset_data(int $tenant,array $f,bool $export=false): array {
         }
         $dateBound=$type==='period_balances'?' AND paid_at<?':'';
         $joinParams=$type==='period_balances'?[$f['to_exclusive'].' 00:00:00']:[];
-        $paymentJoin=' LEFT JOIN (SELECT company_id,invoice_id,SUM(amount) paid
+        $net=invoice_net_payment_sql('invoice_payments',$type==='period_balances'?$f['to_exclusive']:null);
+        $paymentJoin=' LEFT JOIN (SELECT company_id,invoice_id,SUM('.$net.') paid
           FROM invoice_payments WHERE voided_at IS NULL AND company_id=?'.$dateBound.'
           GROUP BY company_id,invoice_id) pmt ON pmt.company_id=i.company_id AND pmt.invoice_id=i.id';
         // Join placeholder precedes invoice WHERE placeholders.
         $rows=$execute('SELECT c.national_code,CONCAT(c.first_name,\' \',c.last_name) customer,
            COUNT(*) invoice_count,COALESCE(SUM(i.total_amount),0) sales,
            COALESCE(SUM(COALESCE(pmt.paid,0)),0) received,
-           COALESCE(SUM(GREATEST(0,i.total_amount-COALESCE(pmt.paid,0))),0) due
+           COALESCE(SUM(GREATEST(0,i.total_amount-COALESCE(pmt.paid,0))),0) due,
+           COALESCE(SUM(GREATEST(0,COALESCE(pmt.paid,0)-i.total_amount)),0) credit
            FROM invoices i JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id
            '.$paymentJoin.' WHERE i.company_id=?'
            .substr($sql,strpos($sql,' WHERE i.company_id=?')+strlen(' WHERE i.company_id=?')).'
@@ -230,15 +235,15 @@ function finance_preset_data(int $tenant,array $f,bool $export=false): array {
            .' ORDER BY '.($type==='driver_revenue'?'sales':'due').' DESC',
            array_merge([$tenant],$joinParams,$params));
         $headers=['national_code'=>'کد ملی','customer'=>'تاکسیران','invoice_count'=>'تعداد فاکتور',
-          'sales'=>'فروش','received'=>'دریافتی','due'=>'مانده'];
-        $money=['sales','received','due'];break;
+          'sales'=>'فروش','received'=>'خالص دریافتی','due'=>'مانده','credit'=>'بستانکاری'];
+        $money=['sales','received','due','credit'];break;
     case 'invoice_balances':
         [$sql,$params]=finance_invoice_scope($tenant,$f);
         $rows=$execute('SELECT i.invoice_number,c.national_code,
            CONCAT(c.first_name,\' \',c.last_name) customer,i.total_amount,
            COALESCE(pmt.paid,0) received,i.total_amount-COALESCE(pmt.paid,0) due
            FROM invoices i JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id
-           LEFT JOIN (SELECT company_id,invoice_id,SUM(amount) paid FROM invoice_payments WHERE
+           LEFT JOIN (SELECT company_id,invoice_id,SUM('.invoice_net_payment_sql().') paid FROM invoice_payments WHERE
              voided_at IS NULL AND company_id=? GROUP BY company_id,invoice_id) pmt
              ON pmt.company_id=i.company_id AND pmt.invoice_id=i.id
            WHERE i.company_id=?'
@@ -247,12 +252,28 @@ function finance_preset_data(int $tenant,array $f,bool $export=false): array {
            array_merge([$tenant],$params));
         $headers=['invoice_number'=>'شماره فاکتور','national_code'=>'کد ملی','customer'=>'تاکسیران',
            'total_amount'=>'مبلغ فاکتور','received'=>'دریافتی','due'=>'مانده'];$money=['total_amount','received','due'];break;
+    case 'invoice_refunds':
+        $headers=['invoice_number'=>'شماره فاکتور','payment_id'=>'رسید اولیه','refunded_at'=>'زمان استرداد','method'=>'روش','reference'=>'مرجع','amount'=>'مبلغ استرداد'];$money=['amount'];
+        if(!invoice_void_refunds_ready()){$message='برای این گزارش ابتدا مهاجرت ۰۳۲ را نصب کنید.';break;}
+        $sql=' FROM invoice_void_refunds rf JOIN invoice_payments p ON p.id=rf.payment_id AND p.company_id=rf.company_id JOIN invoices i ON i.id=rf.invoice_id AND i.company_id=rf.company_id WHERE rf.company_id=? AND rf.refunded_at>=? AND rf.refunded_at<?';
+        $args=[$tenant,$f['from'].' 00:00:00',$f['to_exclusive'].' 00:00:00'];
+        $sql.=report_branch_sql($tenant,'p.branch_id');
+        if(document_scope()==='own'){$sql.=' AND rf.actor_id=?';$args[]=(int)user()['id'];}
+        if($f['user']!==null){$sql.=' AND rf.actor_id=?';$args[]=$f['user'];}
+        if($f['method']!==''){$sql.=' AND rf.method=?';$args[]=$f['method'];}
+        if($f['terminal']!==null){$sql.=' AND rf.terminal_id=?';$args[]=$f['terminal'];}
+        if($f['min']!==null){$sql.=' AND rf.amount>=?';$args[]=$f['min'];}
+        if($f['max']!==null){$sql.=' AND rf.amount<=?';$args[]=$f['max'];}
+        if($f['service']!==''){$sql.=' AND EXISTS(SELECT 1 FROM invoice_items it WHERE it.company_id=i.company_id AND it.invoice_id=i.id AND it.service_title LIKE ?)';$args[]='%'.$f['service'].'%';}
+        $rows=$execute('SELECT i.invoice_number,rf.payment_id,rf.refunded_at,rf.method,rf.reference,rf.amount'.$sql.' ORDER BY rf.refunded_at DESC,rf.id DESC',$args);
+        break;
     case 'voided_invoices':
         if(!database_table_exists('invoice_voids')){$message='مهاجرت اسناد ابطال‌شده نصب نشده است.';break;}
         $sql=' FROM invoice_voids v JOIN invoices i ON i.id=v.invoice_id AND i.company_id=v.company_id
             JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id
             WHERE v.company_id=? AND v.voided_at>=? AND v.voided_at<?';
         $args=[$tenant,$f['from'].' 00:00:00',$f['to_exclusive'].' 00:00:00'];
+        $sql.=report_branch_sql($tenant,'i.branch_id');
         if(document_scope()==='own'){$sql.=' AND i.user_id=?';$args[]=(int)user()['id'];}
         if($f['user']!==null){$sql.=' AND v.voided_by=?';$args[]=$f['user'];}
         $rows=$execute('SELECT i.invoice_number,CONCAT(c.first_name,\' \',c.last_name) customer,
@@ -263,6 +284,7 @@ function finance_preset_data(int $tenant,array $f,bool $export=false): array {
         $sql=' FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id
               WHERE p.company_id=? AND p.voided_at IS NOT NULL AND p.voided_at>=? AND p.voided_at<?';
         $args=[$tenant,$f['from'].' 00:00:00',$f['to_exclusive'].' 00:00:00'];
+        $sql.=report_branch_sql($tenant,'p.branch_id');
         if(document_scope()==='own'){$sql.=' AND i.user_id=?';$args[]=(int)user()['id'];}
         $rows=$execute('SELECT i.invoice_number,p.id,p.payment_method,p.amount,p.voided_at,p.void_reason'
            .$sql.' ORDER BY p.voided_at DESC,p.id DESC',$args);
@@ -301,7 +323,7 @@ function finance_preset_data(int $tenant,array $f,bool $export=false): array {
     case 'approved_cashboxes':
         if(!function_exists('cashbox_ready')||!cashbox_ready()){$message='برای این گزارش ابتدا مهاجرت صندوق ۰۱۸ را اجرا کنید.';break;}
         $args=[$tenant,$f['from'].' 00:00:00',$f['to_exclusive'].' 00:00:00'];
-        $scope=document_scope()==='own'?' AND s.operator_id='.(int)user()['id']:'';
+        $scope=(document_scope()==='own'?' AND s.operator_id='.(int)user()['id']:'').report_branch_sql($tenant,'r.branch_id');
         if($f['user']!==null){$scope.=' AND s.operator_id=?';$args[]=$f['user'];}
         if($type==='approved_cashboxes')$scope.=" AND s.status='approved'";
         $rows=$execute('SELECT r.name register_name,u.full_name operator_name,s.started_at,s.status,
@@ -323,11 +345,11 @@ function finance_preset_data(int $tenant,array $f,bool $export=false): array {
           COALESCE(SUM(CASE WHEN p.payment_method=\'pos\' THEN p.amount ELSE 0 END),0) pos'.$receiptSql,$receiptArgs)->fetch();
         $rows=[
             ['metric'=>'فاکتور معتبر','value'=>(int)$sales['invoice_count']],
-            ['metric'=>'مبلغ فروش','value'=>(int)$sales['sales']],
+            ['metric'=>'مبلغ فروش','value'=>invoice_checked_total($sales['sales'])],
             ['metric'=>'تعداد دریافتی','value'=>(int)$received['receipt_count']],
-            ['metric'=>'دریافتی نقدی','value'=>(int)$received['cash']],
-            ['metric'=>'دریافتی کارتخوان','value'=>(int)$received['pos']],
-            ['metric'=>'مانده فروش منهای دریافت در بازه','value'=>(int)$sales['sales']-(int)$received['cash']-(int)$received['pos']]
+            ['metric'=>'دریافتی نقدی','value'=>invoice_checked_total($received['cash'])],
+            ['metric'=>'دریافتی کارتخوان','value'=>invoice_checked_total($received['pos'])],
+            ['metric'=>'مانده فروش منهای دریافت در بازه','value'=>invoice_checked_total($sales['sales'])-invoice_checked_sum(invoice_checked_total($received['cash']),invoice_checked_total($received['pos']))]
         ];
         $headers=['metric'=>'شاخص','value'=>'مقدار'];$money=['value'];
         $message='فروش بر اساس تاریخ سند و دریافت بر اساس زمان وصول است؛ تفاضل این دو، لزوماً مانده بدهی فاکتورهای همین دوره نیست.';

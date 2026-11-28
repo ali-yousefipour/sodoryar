@@ -2,7 +2,7 @@
 declare(strict_types=1);
 $index=(string)file_get_contents(__DIR__.'/../public/index.php');
 $editStart=strpos($index,"if (\$page==='invoices' && \$action==='edit')");
-$voidStart=strpos($index,"if (\$page==='invoices' && \$action==='void')");
+$voidStart=strpos($index,"if (in_array(\$page,['invoices','invoice_manager'],true) && \$action==='void')");
 if($editStart===false || $voidStart===false || $voidStart<=$editStart) throw new RuntimeException('Invoice mutation handlers missing.');
 $edit=substr($index,$editStart,$voidStart-$editStart);
 $begin=strpos($edit,'db()->beginTransaction();');

@@ -44,7 +44,8 @@ function report_payment_resources(array $filter,string $alias='p'): array {
         if($key==='terminal_id')$sql.=' AND '.$alias.'.terminal_id=?';
         elseif($key==='bank_id'){
             if(!database_table_exists('pos_account_registry') || !database_table_exists('company_bank_accounts'))throw new RuntimeException('ساختار حساب بانکی آماده نیست.');
-            $sql.=' AND EXISTS (SELECT 1 FROM pos_account_registry pr JOIN company_bank_accounts ba ON ba.id=pr.account_id AND ba.company_id=pr.company_id WHERE pr.company_id='.$alias.'.company_id AND pr.terminal_id='.$alias.'.terminal_id AND ba.bank_id=?)';
+            if(function_exists('bank_reconciliation_ready')&&bank_reconciliation_ready())$sql.=' AND EXISTS (SELECT 1 FROM invoice_payment_bank_snapshot pr JOIN company_bank_accounts ba ON ba.id=pr.account_id AND ba.company_id=pr.company_id WHERE pr.company_id='.$alias.'.company_id AND pr.payment_id='.$alias.'.id AND ba.bank_id=?)';
+            else $sql.=' AND EXISTS (SELECT 1 FROM pos_account_registry pr JOIN company_bank_accounts ba ON ba.id=pr.account_id AND ba.company_id=pr.company_id WHERE pr.company_id='.$alias.'.company_id AND pr.terminal_id='.$alias.'.terminal_id AND ba.bank_id=?)';
         }else{
             if(!function_exists('cashbox_ready') || !cashbox_ready())throw new RuntimeException('ساختار صندوق آماده نیست.');
             $sql.=' AND EXISTS (SELECT 1 FROM cash_shifts cs WHERE cs.company_id='.$alias.'.company_id AND cs.id='.$alias.'.cash_shift_id AND cs.register_id=?)';
@@ -195,7 +196,7 @@ function financial_control_exceptions(int $tenant,array $filter,int $limit=100):
     $issues=[];
     $active=database_table_exists('invoice_voids')?' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=i.company_id AND v.invoice_id=i.id)':'';
     $overpaid=query(
-        'SELECT i.id,i.invoice_number,i.total_amount,COALESCE(SUM(p.amount),0) paid
+        'SELECT i.id,i.invoice_number,i.total_amount,COALESCE(SUM('.invoice_net_payment_sql('p').'),0) paid
          FROM invoices i JOIN invoice_payments p ON p.invoice_id=i.id AND p.company_id=i.company_id AND p.voided_at IS NULL
          WHERE i.company_id=? AND i.invoice_date>=? AND i.invoice_date<?'.$scope.$active.'
          GROUP BY i.id,i.invoice_number,i.total_amount HAVING paid>i.total_amount
@@ -241,7 +242,22 @@ function financial_control_exceptions(int $tenant,array $filter,int $limit=100):
                 .'، تاریخ '.jalali_datetime($row['payment_day']).'، تعداد '.fa_digits((string)$row['receipt_count'])
                 .'، فاکتورها: '.display_financial_reference($row['invoice_numbers'])];
     }
-    // Optional terminal metadata is not a financial exception; do not count it.
+    // Audit legacy cancellations that removed receipts without confirmed refund.
+    if(database_table_exists('invoice_voids')){
+        $refundCheck=invoice_void_refunds_ready()?' AND '.invoice_net_payment_sql('p').'>0':'';
+        $legacy=query("SELECT i.invoice_number,p.id,p.amount FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id JOIN invoice_voids v ON v.invoice_id=i.id AND v.company_id=i.company_id WHERE p.company_id=? AND p.voided_at IS NULL AND v.voided_at>=? AND v.voided_at<?".$paymentScope.$refundCheck." ORDER BY p.id DESC LIMIT ".(int)$limit,[$tenant,$dateFrom.' 00:00:00',$toExclusive.' 00:00:00'])->fetchAll();
+        foreach($legacy as $row)$issues[]=['kind'=>'ابطال بدون سند استرداد','invoice'=>$row['invoice_number'],'detail'=>'رسید '.fa_digits((string)$row['id']).' — '.money_toman($row['amount'])];
+    }
+    if(function_exists('branches_ready')&&branches_ready()){
+        $bad=query("SELECT i.invoice_number,p.id,p.amount FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id LEFT JOIN cash_shifts s ON s.id=p.cash_shift_id AND s.company_id=p.company_id LEFT JOIN cash_registers r ON r.id=s.register_id AND r.company_id=s.company_id WHERE p.company_id=? AND p.voided_at IS NULL AND p.paid_at>=? AND p.paid_at<? AND ((p.payment_method='cash' AND (s.id IS NULL OR r.branch_id<>p.branch_id)) OR (p.payment_method='pos' AND p.terminal_id IS NULL))".$paymentScope.$active." ORDER BY p.id DESC LIMIT ".(int)$limit,[$tenant,$dateFrom.' 00:00:00',$toExclusive.' 00:00:00'])->fetchAll();
+        foreach($bad as $row)$issues[]=['kind'=>'منبع دریافت ناقص یا مغایر','invoice'=>$row['invoice_number'],'detail'=>'رسید '.fa_digits((string)$row['id']).' — '.money_toman($row['amount'])];
+    }
+    $items=query('SELECT i.invoice_number,i.total_amount,COALESCE(SUM(it.price),0) item_total FROM invoices i LEFT JOIN invoice_items it ON it.company_id=i.company_id AND it.invoice_id=i.id WHERE i.company_id=? AND i.invoice_date>=? AND i.invoice_date<?'.$scope.$active.' GROUP BY i.id,i.invoice_number,i.total_amount HAVING item_total<>i.total_amount ORDER BY i.id DESC LIMIT '.(int)$limit,[$tenant,$dateFrom,$toExclusive])->fetchAll();
+    foreach($items as $row)$issues[]=['kind'=>'عدم تطابق اقلام و جمع فاکتور','invoice'=>$row['invoice_number'],'detail'=>'اقلام '.money_toman($row['item_total']).' / فاکتور '.money_toman($row['total_amount'])];
+    if(function_exists('bank_reconciliation_ready')&&bank_reconciliation_ready()){
+        $bankIssues=query("SELECT i.invoice_number,p.id,p.amount,s.payment_id,COALESCE(m.matched,0) matched FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id LEFT JOIN invoice_payment_bank_snapshot s ON s.company_id=p.company_id AND s.payment_id=p.id LEFT JOIN (SELECT company_id,event_id,SUM(amount) matched FROM bank_reconciliation_links WHERE event_type='invoice_pos' GROUP BY company_id,event_id) m ON m.company_id=p.company_id AND m.event_id=p.id WHERE p.company_id=? AND p.payment_method='pos' AND p.voided_at IS NULL AND p.paid_at>=? AND p.paid_at<? AND (s.payment_id IS NULL OR COALESCE(m.matched,0)<p.amount)".$paymentScope.$active." ORDER BY p.id DESC LIMIT ".(int)$limit,[$tenant,$dateFrom.' 00:00:00',$toExclusive.' 00:00:00'])->fetchAll();
+        foreach($bankIssues as $row)$issues[]=['kind'=>$row['payment_id']===null?'مقصد بانکی نامستند':'تطبیق بانکی تکمیل نشده','invoice'=>$row['invoice_number'],'detail'=>'رسید '.fa_digits((string)$row['id']).' — مبلغ '.money_toman($row['amount']).' — تطبیق '.money_toman($row['matched'])];
+    }
     return $issues;
 }
 

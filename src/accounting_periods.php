@@ -13,7 +13,7 @@ function assert_accounting_date_open(int $tenant,string $date): void {
     $parsed=DateTimeImmutable::createFromFormat('!Y-m-d',$date);
     if(!$parsed || $parsed->format('Y-m-d')!==$date) throw new RuntimeException('تاریخ سند مالی نامعتبر است.');
     $closed=query('SELECT id FROM financial_period_locks
-      WHERE company_id=? AND start_date<=? AND end_date>=? LIMIT 1',
+      WHERE company_id=? AND start_date<=? AND end_date>=? LIMIT 1'.(db()->inTransaction()?' FOR UPDATE':''),
       [$tenant,$date,$date])->fetch();
     if($closed) throw new RuntimeException('دوره مالی این سند بسته شده است؛ ثبت یا اصلاح مستقیم مجاز نیست.');
 }

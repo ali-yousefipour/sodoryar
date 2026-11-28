@@ -18,6 +18,10 @@ function sodoryar_finance_schema_checks(): array {
         'تسویه و ابطال هزینه (۰۲۷)'=>['expense_settlements','expense_reversals'],
         'دریافت واقعی برگشت وجه (۰۲۸)'=>['expense_returns.request_hash','expense_returns.reference','expense_returns.return_date'],
         'گردش تأیید و پیوست خصوصی (۰۲۹)'=>['expense_policies','expense_branch_approvers','expense_mutation_requests','expense_attachments.content_hash','expenses.version','expenses.subtotal','expenses.extra_amount','expenses.discount_amount'],
+        'استرداد واقعی فاکتور (۰۳۲)'=>['invoice_void_refunds','invoice_void_refunds.payment_id','invoice_void_refunds.cash_adjustment_id'],
+        'اصلاحیه مالی فاکتور (۰۳۳)'=>['invoice_revisions','invoice_revisions.before_items','invoice_revisions.after_items'],
+        'استرداد بستانکاری (۰۳۵)'=>['invoice_void_refunds.request_key','invoice_void_refunds.request_hash','invoice_void_refunds.reason'],
+        'تطبیق مستقل بانکی (۰۳۴)'=>['invoice_payment_bank_snapshot','bank_statement_entries','bank_reconciliation_links'],
     ];
     $tables=query('SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE()')->fetchAll(PDO::FETCH_COLUMN);
     $known=array_fill_keys($tables,true);
@@ -50,7 +54,7 @@ function render_finance_schema_health(int $tenant): void {
     }
     echo '</tbody></table></div><p class="muted">برای اجرای هر Migration ابتدا پشتیبان معتبر و قابل بازیابی تهیه کنید؛ راهنمای نصب و بازیابی در مخزن پروژه قرار دارد.</p></section>';
     if(invoice_payment_ledger_ready()){
-        $scope=document_scope()==='own'?' AND i.user_id='.(int)user()['id']:'';
+        $scope=(document_scope()==='own'?' AND i.user_id='.(int)user()['id']:'').report_branch_sql($tenant,'i.branch_id');
         $void=database_table_exists('invoice_voids')?
             ' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.invoice_id=i.id AND v.company_id=i.company_id)':'';
         $sales=query('SELECT COUNT(*) count_invoices,COALESCE(SUM(i.total_amount),0) amount

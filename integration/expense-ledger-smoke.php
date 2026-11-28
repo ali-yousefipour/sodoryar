@@ -236,3 +236,89 @@ query('DELETE FROM company_subscription_events WHERE company_id=?',[$companyA]);
 query('DELETE FROM company_subscriptions WHERE company_id=?',[$companyA]);
 integration_assert(sodoryar_company_entitlement($companyA)['state']==='unassigned',
     'Subscription fixture cleanup did not restore the E2E company to opt-in legacy access');
+
+/* Invoice refund migration: actual cash payout preserves the historic receipt and shift. */
+foreach([1,2] as $pass)apply_sql_fixture($root.'/database/migrations/032_invoice_void_refunds.sql');
+integration_assert(invoice_void_refunds_ready(),'Invoice refund schema missing');
+db()->beginTransaction();
+try {
+    query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$companyA])->fetch();
+    $refundBranch=$branch;
+    $refundRegister=insert_fixture('INSERT INTO cash_registers(company_id,branch_id,name) VALUES(?,?,?)',[$companyA,$refundBranch,'CI invoice refund register']);
+    $originalShift=insert_fixture("INSERT INTO cash_shifts(company_id,register_id,operator_id,opening_cash,started_at,status) VALUES(?,?,?,?,NOW(),'open')",[$companyA,$refundRegister,$userA,1000]);
+    $refundInvoice=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',[$companyA,'CI-REFUND-VOID',$customerA,$userA,500,'cash',date('Y-m-d'),$refundBranch]);
+    $receiptId=insert_fixture("INSERT INTO invoice_payments(company_id,invoice_id,payment_method,amount,paid_at,created_by,branch_id,cash_shift_id) VALUES(?,?,'cash',500,NOW(),?,?,?)",[$companyA,$refundInvoice,$userA,$refundBranch,$originalShift]);
+    integration_assert(cashbox_expected_cash($companyA,$originalShift)===1500,'Original receipt missing');
+    expense_expect_blocked(fn()=>invoice_refund_for_void($companyA,$refundInvoice,[]),'Unconfirmed invoice refund accepted');
+    query("UPDATE cash_shifts SET status='approved',closed_at=NOW(),expected_cash=1500,declared_cash=1500,difference_cash=0 WHERE id=? AND company_id=?",[$originalShift,$companyA]);
+    query("UPDATE cash_shifts SET status='approved',closed_at=NOW() WHERE company_id=? AND operator_id=? AND status='open'",[$companyA,$userA]);
+    $payoutShift=insert_fixture("INSERT INTO cash_shifts(company_id,register_id,operator_id,opening_cash,started_at,status) VALUES(?,?,?,?,NOW(),'open')",[$companyA,$refundRegister,$userA,900]);
+    invoice_refund_for_void($companyA,$refundInvoice,['refund_confirmed'=>'1','refund_reference'=>[$receiptId=>'CI real refund']]);
+    query('INSERT INTO invoice_voids(invoice_id,company_id,voided_by,reason) VALUES(?,?,?,?)',[$refundInvoice,$companyA,$userA,'CI full confirmed refund']);
+    integration_assert(cashbox_expected_cash($companyA,$originalShift)===1500,'Void rewrote historical cash receipt');
+    integration_assert(cashbox_expected_cash($companyA,$payoutShift)===400,'Confirmed refund did not debit payout shift');
+    integration_assert((int)query('SELECT COUNT(*) FROM invoice_void_refunds WHERE company_id=? AND invoice_id=?',[$companyA,$refundInvoice])->fetchColumn()===1,'Refund record absent');
+    $refundFilter=report_filters_default();$refundFilter['invoice_number']='CI-REFUND-VOID';
+    integration_assert((int)invoice_report($companyA,$refundFilter)['summary']['total']===0,'Voided invoice still in sales');
+    integration_assert((int)invoice_payment_report($companyA,$refundFilter)['summary']['cash_paid']===0,'Voided invoice still in valid receipts');
+} finally {db()->rollBack();}
+echo "PASS: invoice refund, immutable original cash shift, actual payout and excluded voided sales.\n";
+
+require_once $root.'/src/invoice_revisions.php';
+foreach([1,2] as $pass)apply_sql_fixture($root.'/database/migrations/033_invoice_revisions.sql');
+integration_assert(invoice_revisions_ready(),'Invoice revisions schema missing');
+$revisionInvoice=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',[$companyA,'CI-REVISION',$customerA,$userA,1000,'cash',date('Y-m-d'),$branch]);
+query("INSERT INTO invoice_items(company_id,invoice_id,service_id,service_title,price) VALUES(?,?,NULL,'CI initial',1000)",[$companyA,$revisionInvoice]);
+query("INSERT INTO invoice_payments(company_id,invoice_id,payment_method,amount,paid_at,created_by,branch_id) VALUES(?,?,'cash',800,NOW(),?,?)",[$companyA,$revisionInvoice,$userA,$branch]);
+$revisionInput=['invoice_date'=>date('Y-m-d'),'reason'=>'CI correction of invoice charge','request_key'=>bin2hex(random_bytes(32)),'version'=>invoice_revision_version(query('SELECT * FROM invoices WHERE id=?',[$revisionInvoice])->fetch(),invoice_revision_items($companyA,$revisionInvoice)),'items'=>[['title'=>'CI corrected charge','price'=>'700','service_id'=>'']]];
+invoice_revision_save($companyA,$revisionInvoice,$revisionInput);invoice_revision_save($companyA,$revisionInvoice,$revisionInput);
+$corrected=invoice_payment_totals($companyA,$revisionInvoice,700);
+integration_assert($corrected['paid']===800&&$corrected['credit']===100&&$corrected['remaining']===0,'Invoice amendment erased receipts or customer credit');
+integration_assert((int)query('SELECT total_amount FROM invoices WHERE company_id=? AND id=?',[$companyA,$revisionInvoice])->fetchColumn()===700,'Invoice revision total mismatch');
+integration_assert((int)query('SELECT COUNT(*) FROM invoice_revisions WHERE company_id=? AND invoice_id=?',[$companyA,$revisionInvoice])->fetchColumn()===1,'Revision retry created duplicate');
+expense_expect_blocked(fn()=>invoice_revision_save($companyA,$revisionInvoice,array_replace($revisionInput,['request_key'=>bin2hex(random_bytes(32))])),'Stale invoice revision accepted');
+echo "PASS: invoice revision audit, idempotency, immutable original receipts and credit.\n";
+
+require_once $root.'/src/bank_reconciliation.php';
+foreach([1,2] as $pass)apply_sql_fixture($root.'/database/migrations/034_bank_reconciliation.sql');
+integration_assert(bank_reconciliation_ready(),'Bank reconciliation schema missing');
+$bankInvoice=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',[$companyA,'CI-BANK-MATCH',$customerA,$userA,800,'pos',date('Y-m-d'),$branch]);
+$bankTerminal=insert_fixture('INSERT INTO pos_settings(company_id,brand,is_active) VALUES(?,?,1)',[$companyA,'CI bank reconciliation terminal']);
+query('INSERT INTO pos_account_registry(company_id,terminal_id,account_id,terminal_number) VALUES(?,?,?,?)',[$companyA,$bankTerminal,$account,'987654321']);
+db()->beginTransaction();
+try {
+    $bankPayment=insert_fixture("INSERT INTO invoice_payments(company_id,invoice_id,payment_method,amount,terminal_id,tracking_number,paid_at,created_by,branch_id) VALUES(?,?,'pos',800,?,'CI-TRACK',NOW(),?,?)",[$companyA,$bankInvoice,$bankTerminal,$userA,$branch]);
+    bank_snapshot_pos_receipt($companyA,$bankInvoice,$bankPayment,$userA,['method'=>'pos','terminal'=>$bankTerminal]);
+    db()->commit();
+}catch(Throwable $ex){if(db()->inTransaction())db()->rollBack();throw $ex;}
+integration_assert((int)query('SELECT account_id FROM invoice_payment_bank_snapshot WHERE company_id=? AND payment_id=?',[$companyA,$bankPayment])->fetchColumn()===$account,'Receipt destination snapshot missing');
+$bankInput=['account_id'=>(string)$account,'entry_date'=>jalali_datetime(date('Y-m-d'),true),'direction'=>'credit','amount'=>'800','reference'=>'CI statement 987','description'=>'CI independently observed settlement','confirmed'=>'1'];
+bank_statement_add($bankInput);bank_statement_add($bankInput);
+$bankStatement=(int)query('SELECT id FROM bank_statement_entries WHERE company_id=? AND account_id=? AND reference=?',[$companyA,$account,'CI statement 987'])->fetchColumn();
+integration_assert((int)query('SELECT COUNT(*) FROM bank_statement_entries WHERE company_id=? AND reference=?',[$companyA,'CI statement 987'])->fetchColumn()===1,'Statement retry duplicated');
+$bankMatch=['statement_id'=>(string)$bankStatement,'event'=>'invoice_pos:'.$bankPayment,'amount'=>'300','request_key'=>bin2hex(random_bytes(32))];
+bank_match_statement($bankMatch);bank_match_statement($bankMatch);
+expense_expect_blocked(fn()=>bank_match_statement(array_replace($bankMatch,['amount'=>'501','request_key'=>bin2hex(random_bytes(32))])),'Bank statement over-allocation accepted');
+bank_match_statement(array_replace($bankMatch,['amount'=>'500','request_key'=>bin2hex(random_bytes(32))]));
+integration_assert((int)query('SELECT SUM(amount) FROM bank_reconciliation_links WHERE company_id=? AND statement_id=?',[$companyA,$bankStatement])->fetchColumn()===800,'Partial bank reconciliation not exact');
+integration_assert(bank_receipt_is_matched($companyA,$bankPayment),'Matched POS receipt not locked');
+echo "PASS: bank destination snapshots, rerunnable migration, statement idempotency, partial allocation and over-allocation rejection.\n";
+
+foreach([1,2] as $pass)apply_sql_fixture($root.'/database/migrations/035_invoice_credit_refunds.sql');
+integration_assert(invoice_credit_refunds_ready(),'Credit refund schema missing');
+$creditRegister=insert_fixture('INSERT INTO cash_registers(company_id,branch_id,name) VALUES(?,?,?)',[$companyA,$branch,'CI credit refund register']);
+query("UPDATE cash_shifts SET status='approved',closed_at=NOW() WHERE company_id=? AND operator_id=? AND status='open'",[$companyA,$userA]);
+$creditShift=insert_fixture("INSERT INTO cash_shifts(company_id,register_id,operator_id,opening_cash,started_at,status) VALUES(?,?,?,?,NOW(),'open')",[$companyA,$creditRegister,$userA,1000]);
+$creditPayment=(int)query('SELECT id FROM invoice_payments WHERE company_id=? AND invoice_id=?',[$companyA,$revisionInvoice])->fetchColumn();
+$creditInput=['payment_id'=>$creditPayment,'amount'=>'40','request_key'=>bin2hex(random_bytes(32)),'reference'=>'CI credit payout first','reason'=>'CI actual customer credit refund','refund_confirmed'=>'1'];
+invoice_refund_credit($companyA,$revisionInvoice,$creditInput);invoice_refund_credit($companyA,$revisionInvoice,$creditInput);
+integration_assert(invoice_payment_totals($companyA,$revisionInvoice,700)['credit']===60,'Credit refund or retry mismatch');
+integration_assert(cashbox_expected_cash($companyA,$creditShift)===960,'Cash payout duplicated or missing');
+expense_expect_blocked(fn()=>invoice_refund_credit($companyA,$revisionInvoice,array_replace($creditInput,['amount'=>'61','request_key'=>bin2hex(random_bytes(32)),'reference'=>'CI excess credit'])),'Excess credit refund accepted');
+invoice_refund_credit($companyA,$revisionInvoice,array_replace($creditInput,['amount'=>'60','request_key'=>bin2hex(random_bytes(32)),'reference'=>'CI final credit']));
+$netCredit=invoice_payment_totals($companyA,$revisionInvoice,700);
+integration_assert($netCredit['credit']===0&&$netCredit['paid']===700&&$netCredit['gross_paid']===800&&$netCredit['refunded']===100,'Credit settlement corrupted sale or receipt');
+integration_assert(cashbox_expected_cash($companyA,$creditShift)===900,'Second partial payout incorrect');
+$dbReport=dashboard_financial_snapshot($companyA);
+integration_assert($dbReport['credit_total']===0,'Dashboard still counts refunded credit');
+echo "PASS: multiple partial credit refunds, exact net balance, idempotency and cash control.\n";
