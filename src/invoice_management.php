@@ -52,7 +52,7 @@ function invoice_management_data(int $tenant,array $f,bool $exportAll=false): ar
     $hasLedger=invoice_payment_ledger_ready();
     $hasVoids=database_table_exists('invoice_voids');
     $paymentJoin=$hasLedger
-        ? ' LEFT JOIN (SELECT company_id,invoice_id, SUM(amount) paid, SUM(payment_method=\'cash\') cash_count,SUM(payment_method=\'pos\') pos_count, SUM(CASE WHEN payment_method=\'cash\' THEN amount ELSE 0 END) cash_amount,SUM(CASE WHEN payment_method=\'pos\' THEN amount ELSE 0 END) pos_amount,COUNT(*) payment_count FROM invoice_payments WHERE company_id='.(int)$tenant.' AND voided_at IS NULL GROUP BY company_id,invoice_id) pay ON pay.company_id=i.company_id AND pay.invoice_id=i.id'
+        ? ' LEFT JOIN (SELECT company_id,invoice_id, SUM('.invoice_net_payment_sql().') paid, SUM(payment_method=\'cash\') cash_count,SUM(payment_method=\'pos\') pos_count, SUM(CASE WHEN payment_method=\'cash\' THEN '.invoice_net_payment_sql().' ELSE 0 END) cash_amount,SUM(CASE WHEN payment_method=\'pos\' THEN '.invoice_net_payment_sql().' ELSE 0 END) pos_amount,COUNT(*) payment_count FROM invoice_payments WHERE company_id='.(int)$tenant.' AND voided_at IS NULL GROUP BY company_id,invoice_id) pay ON pay.company_id=i.company_id AND pay.invoice_id=i.id'
         : '';
     $paidExpr=$hasLedger?'COALESCE(pay.paid,0)':'i.total_amount';
     $cashCount=$hasLedger?'COALESCE(pay.cash_count,0)':"IF(i.payment_type='cash',1,0)";
@@ -218,12 +218,20 @@ function render_invoice_manager_detail(int $tenant,int $id): void {
     $totals=invoice_payment_totals($tenant,$id,(int)$invoice['total_amount']);
     echo '<section class="card"><h2>پرداخت‌ها</h2><div class="table-wrap"><table><thead><tr><th>روش</th><th>مبلغ</th><th>شماره پیگیری</th><th>زمان</th></tr></thead><tbody>';
     foreach($totals['payments'] as $pay)echo '<tr><td>'.($pay['payment_method']==='cash'?'نقدی':'کارتخوان').'</td><td>'.money_toman($pay['amount']).'</td><td>'.e(display_financial_reference($pay['tracking_number']??'')).'</td><td>'.e(jalali_datetime($pay['paid_at'])).'</td></tr>';
-    echo '</tbody></table></div><p>دریافتی: '.money_toman($totals['paid']).' | مانده: '.money_toman($void?0:$totals['remaining']).' | بستانکاری: '.money_toman($void?0:$totals['credit']).'</p></section>';
+    echo '</tbody></table></div><p>دریافتی: '.money_toman($totals['paid']).' | استرداد: '.money_toman($totals['refunded']).' | مانده: '.money_toman($void?0:$totals['remaining']).' | بستانکاری: '.money_toman($void?0:$totals['credit']).'</p></section>';
     if(!$manager)return;
     render_invoice_revision($tenant,$invoice,(bool)$void);
     if(invoice_void_refunds_ready()){
         $refunds=query('SELECT amount,method,reference,refunded_at FROM invoice_void_refunds WHERE company_id=? AND invoice_id=? ORDER BY id',[$tenant,$id])->fetchAll();
         if($refunds){echo '<section class="card"><h2>استردادهای واقعی</h2><div class="table-wrap"><table><thead><tr><th>مبلغ</th><th>روش</th><th>مرجع</th><th>زمان</th></tr></thead><tbody>';foreach($refunds as $refund)echo '<tr><td>'.money_toman($refund['amount']).'</td><td>'.($refund['method']==='cash'?'نقدی':'کارتخوان').'</td><td>'.e(display_financial_reference($refund['reference'])).'</td><td>'.e(jalali_datetime($refund['refunded_at'])).'</td></tr>';echo '</tbody></table></div></section>';}
+    }
+    if(!$void&&$totals['credit']>0&&can('invoices.void')&&can('finance.reconcile')){
+        if(!invoice_credit_refunds_ready())echo '<p>استرداد بستانکاری نیازمند مهاجرت ۰۳۵ است.</p>';
+        else{
+            echo '<section class="card" id="creditRefund"><h2>استرداد بستانکاری مشتری</h2><p>مانده قابل استرداد: '.money_toman($totals['credit']).'؛ فقط پس از پرداخت واقعی ثبت کنید.</p><form method="post" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="refund_credit"><input type="hidden" name="invoice_id" value="'.$id.'"><input type="hidden" name="request_key" value="'.bin2hex(random_bytes(32)).'"><label>رسید اولیه<select name="payment_id" required><option value="">انتخاب رسید</option>';
+            foreach($totals['payments'] as $pay)if($pay['refundable']>0)echo '<option value="'.(int)$pay['id'].'">'.e(fa_digits((string)$pay['id'])).' — '.($pay['payment_method']==='cash'?'نقدی':'کارتخوان').' — '.money_toman(min($pay['refundable'],$totals['credit'])).'</option>';
+            echo '</select></label><label>مبلغ استرداد<input name="amount" data-money-input inputmode="numeric" required></label><label>مرجع استرداد<input name="reference" required maxlength="120"></label><label>دلیل<textarea name="reason" required minlength="5" maxlength="500"></textarea></label><label><input type="checkbox" name="refund_confirmed" value="1" required> وجه واقعاً به مشتری مسترد شده است.</label><button>ثبت استرداد بستانکاری</button></form></section>';
+        }
     }
     if(!$void&&can('invoices.void'))echo '<section class="card"><h2>ابطال فاکتور</h2><form method="post" class="stack">'.csrf_field().'<input type="hidden" name="action" value="void"><input type="hidden" name="invoice_id" value="'.$id.'">'.render_invoice_void_refund_fields($totals['payments']).'<label>دلیل ابطال<textarea name="reason" required minlength="5" maxlength="500"></textarea></label><button class="danger" type="submit">ابطال نهایی</button></form></section>';
     echo '<section class="card"><h2>سابقه ابطال</h2>';
