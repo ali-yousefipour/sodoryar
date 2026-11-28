@@ -164,7 +164,7 @@ def main() -> None:
         assert not page.locator("#smokeDialog").evaluate("(element) => element.open"), "Modal failed to close"
         page.locator("[data-jalali-open]").click()
         assert page.locator(".jalali-dialog").evaluate("(element) => element.open"), "Jalali calendar did not open"
-        assert page.locator(".jalali-dialog").get_attribute("aria-label") == "انتخاب تاریخ شمسی", (
+        assert page.locator(".jalali-dialog").get_attribute("aria-label") == "انتخاب تاریخ", (
             "Dynamic Jalali dialog lacks an accessible name"
         )
         page.locator(".jalali-dialog .calendar-day").first.click()
