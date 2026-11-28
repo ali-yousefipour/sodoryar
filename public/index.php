@@ -770,7 +770,8 @@ try {
             $id=filter_var($_POST['invoice_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
             if(!$id)throw new RuntimeException('شناسه فاکتور نامعتبر است.');
             invoice_refund_credit(tenant_id(),$id,$_POST);
-            redirect('invoice_manager&detail='.$id,'استرداد بستانکاری ثبت شد.');
+            $_SESSION['flash']='استرداد بستانکاری ثبت شد.';
+            header('Location: ?page=invoice_manager&detail='.$id);exit;
         }
         if (in_array($page,['invoices','invoice_manager'],true) && $action==='revise_invoice') {
             $invoiceId=filter_var($_POST['invoice_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
