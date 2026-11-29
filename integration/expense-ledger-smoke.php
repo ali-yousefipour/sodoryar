@@ -440,3 +440,15 @@ $voidCashFilters=invoice_management_filters(['status'=>'void','method'=>'cash'])
 ob_start();render_invoice_cash_receipts($companyA,$voidCashFilters);$voidCashMarkup=(string)ob_get_clean();
 integration_assert(!str_contains($voidCashMarkup,'CI-CASH-VISIBLE'),'Cash receipt tab ignored void-only status filter');
 echo "PASS: cash document history, independent cash amounts and shared receipt filters.\n";
+
+/* A valid revised invoice has an original cash receipt of 800 and refunds of 100. */
+$netReportFilter=report_filters_default();$netReportFilter['invoice_number']='CI-REVISION';
+$netReport=invoice_payment_report($companyA,$netReportFilter);
+integration_assert(count($netReport['rows'])===1,'Refunded receipt report row missing');
+$netReportRow=$netReport['rows'][0];
+integration_assert((int)$netReportRow['amount']===800&&(int)$netReportRow['refunded_amount']===100&&(int)$netReportRow['net_amount']===700,'Receipt row gross/refund/net mismatch');
+integration_assert((int)$netReport['summary']['cash_paid']===700,'Receipt summary does not equal retained cash');
+[$netHeaders,$netDetails]=dashboard_detail($companyA,'cash_month',$cashDay,substr($cashDay,0,7).'-01');
+$revisionDetails=array_values(array_filter($netDetails,static fn($row)=>$row[0]===display_financial_reference('CI-REVISION')));
+integration_assert(count($revisionDetails)===1&&$revisionDetails[0][5]===money(700),'Monthly cash detail must show retained amount after refund');
+echo "PASS: dashboard cash drill-down and receipt report gross/refund/net amounts agree.\n";

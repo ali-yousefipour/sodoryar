@@ -97,8 +97,9 @@ function dashboard_detail(int $tenant,string $key,string $today,string $monthSta
         foreach(query($sql.' ORDER BY i.id DESC',$params)->fetchAll() as $r)$rows[]=[display_financial_reference($r['invoice_number']),jalali_datetime($r['invoice_day']),$r['customer'],money($r['total_amount'])];
     }elseif(in_array($key,['receipts_today','cash_today','pos_today','receipts_month','cash_month','pos_month'],true)){
         if(!invoice_payment_ledger_ready())return [[],[]];
-        $headers=['شماره فاکتور','زمان وصول','تاکسیران','روش','شماره پیگیری','مبلغ (تومان)'];
-        $sql="SELECT i.invoice_number,p.paid_at,$person customer,p.payment_method,p.tracking_number,p.amount FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id".$customer."WHERE p.company_id=? AND p.voided_at IS NULL AND p.paid_at>=? AND p.paid_at<?".$receiptScope.$valid;
+        $headers=['شماره فاکتور','زمان وصول','تاکسیران','روش','شماره پیگیری','دریافت خالص (تومان)'];
+        $net=invoice_net_payment_sql('p');
+        $sql="SELECT i.invoice_number,p.paid_at,$person customer,p.payment_method,p.tracking_number,$net AS amount FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id".$customer."WHERE p.company_id=? AND p.voided_at IS NULL AND p.paid_at>=? AND p.paid_at<?".$receiptScope.$valid;
         $isMonth=str_ends_with($key,'_month');
         $params=[$tenant,($isMonth?$monthStart:$today).' 00:00:00',$next.' 00:00:00'];
         if(!str_starts_with($key,'receipts_')){$sql.=' AND p.payment_method=?';$params[]=str_starts_with($key,'cash_')?'cash':'pos';}

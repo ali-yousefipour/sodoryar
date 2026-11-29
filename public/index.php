@@ -142,7 +142,7 @@ if ($page==='dashboard_detail') {
     if ($_SERVER['REQUEST_METHOD']!=='GET') { http_response_code(405); exit; }
     try {
         $key=$_GET['key']??'';
-        if(!is_string($key)||!in_array($key,['today_count','month_count','today_total','month_total','receipts_today','cash_today','pos_today','due_total','credit_total','unsettled_count','open_cashboxes','pending_cashboxes','unreviewed_issues','customers','services','invoices','revenue'],true)){http_response_code(400);exit;}
+        if(!is_string($key)||!in_array($key,['today_count','month_count','today_total','month_total','receipts_today','cash_today','pos_today','receipts_month','cash_month','pos_month','due_total','credit_total','unsettled_count','open_cashboxes','pending_cashboxes','unreviewed_issues','customers','services','invoices','revenue'],true)){http_response_code(400);exit;}
         if($key==='customers'&&!can('customers.view')){http_response_code(403);echo json_encode(['error'=>'دسترسی به اطلاعات رانندگان مجاز نیست.'],JSON_UNESCAPED_UNICODE);exit;}
         $today=date('Y-m-d');
         [$jy,$jm]=gregorian_to_jalali((int)date('Y'),(int)date('n'),(int)date('j'));
@@ -970,18 +970,18 @@ if (in_array($page,['reports','activity'],true) && $tenant) {
                 if ((int)$transactions['summary']['transaction_count']>10000) throw new RuntimeException('تعداد تراکنش‌ها بیش از ۱۰٬۰۰۰ است؛ فیلترهای گزارش را محدود کنید.');
                 $rows=array_map(static fn($p)=>[
                     display_financial_reference($p['invoice_number']),jalali_datetime($p['paid_at'],true),
-                    fa_digits($p['national_code']),$p['customer'],$p['operator_name'],
+                    fa_digits((string)$p['national_code']),$p['customer'],$p['operator_name'],
                     $p['payment_method']==='cash'?'نقدی':'کارتخوان',
                     display_financial_reference($p['tracking_number']??''),display_financial_reference($p['reference_number']??''),
-                    (int)$p['amount']
+                    (int)$p['amount'],(int)$p['refunded_amount'],(int)$p['net_amount']
                 ],$transactions['rows']);
-                export_excel_xlsx('sodoryar-invoice-payments',['شماره فاکتور','زمان دریافت','کد ملی','نام راننده','اپراتور','روش دریافت','پیگیری','مرجع','مبلغ'],$rows,[8]);
+                export_excel_xlsx('sodoryar-invoice-payments',['شماره فاکتور','زمان دریافت','کد ملی','نام راننده','اپراتور','روش دریافت','پیگیری','مرجع','مبلغ اولیه','استرداد','دریافت خالص'],$rows,[8,9,10]);
             } elseif ($page==='reports') {
                 $reportData=invoice_report($tenant,$reportFilter,10000);
                 if ((int)$reportData['summary']['qty']>10000) {
                     throw new RuntimeException('تعداد فاکتورهای این خروجی بیش از ۱۰٬۰۰۰ مورد است؛ برای دریافت فایل کامل، بازه تاریخ یا فیلترها را محدود کنید.');
                 }
-                $rows=array_map(static fn($r)=>[display_financial_reference($r['invoice_number']),jalali_datetime($r['invoice_date'] ?: $r['created_at'],true),fa_digits($r['national_code']),$r['customer'],$r['operator_name'],$r['payment_type']==='cash'?'نقدی':($r['payment_type']==='pos'?'کارتخوان':'ترکیبی'),display_financial_reference($r['pos_ref']),money_toman($r['total_amount'])],$reportData['rows']);
+                $rows=array_map(static fn($r)=>[display_financial_reference($r['invoice_number']),jalali_datetime($r['invoice_date'] ?: $r['created_at'],true),fa_digits((string)$r['national_code']),$r['customer'],$r['operator_name'],$r['payment_type']==='cash'?'نقدی':($r['payment_type']==='pos'?'کارتخوان':'ترکیبی'),display_financial_reference($r['pos_ref']),money_toman($r['total_amount'])],$reportData['rows']);
                 export_excel_xlsx('sodoryar-invoices',['شماره فاکتور','تاریخ','کد ملی','نام راننده','اپراتور','نوع پرداخت','کد پیگیری','مبلغ'],$rows);
             } else {
                 // Fetch one extra record to detect and refuse a silently truncated export.
@@ -1422,9 +1422,9 @@ foreach($invoiceTerminals as $terminal): if(branches_ready()&&!in_array((int)$te
 <section class="card"><div class="heading"><div><h2>ریز تراکنش‌های دریافت</h2><p class="muted">مبنای این جدول زمان واقعی دریافت است؛ برای جلوگیری از دوباره‌شماری، هر تراکنش به‌صورت مستقل محاسبه می‌شود.</p></div></div>
 <div class="stats"><article class="stat"><span>تعداد تراکنش‌ها</span><b><?=money($paymentReport['summary']['transaction_count'])?></b></article><article class="stat"><span>نقدی</span><b><?=money($paymentReport['summary']['cash_paid'])?></b><small>تومان</small></article><article class="stat"><span>کارتخوان</span><b><?=money($paymentReport['summary']['pos_paid'])?></b><small>تومان</small></article></div>
 <?php if(can('reports.export')): ?><a class="button-link" href="?page=reports&amp;export=payments&amp;<?=e(http_build_query(array_filter($reportFilter,static fn($v)=>$v!=='')))?>">خروجی اکسل ریز تراکنش‌ها</a><?php endif; ?>
-<div class="table-wrap"><table><thead><tr><th>شماره فاکتور</th><th>زمان دریافت</th><th>روش</th><th>مبلغ</th><th>کد پیگیری</th><th>اپراتور</th></tr></thead><tbody>
-<?php foreach($paymentReport['rows'] as $transaction): ?><tr><td><?=e(display_financial_reference($transaction['invoice_number']))?></td><td><?=e(jalali_datetime($transaction['paid_at'],true))?></td><td><?=$transaction['payment_method']==='cash'?'نقدی':'کارتخوان'?></td><td><?=money_toman($transaction['amount'])?></td><td><?=e(display_financial_reference($transaction['tracking_number']??''))?></td><td><?=e($transaction['operator_name'])?></td></tr><?php endforeach; ?>
-<?php if (!$paymentReport['rows']): ?><tr><td colspan="6">تراکنشی در این بازه وجود ندارد.</td></tr><?php endif; ?></tbody></table></div></section>
+<div class="table-wrap"><table><thead><tr><th>شماره فاکتور</th><th>زمان دریافت</th><th>روش</th><th>مبلغ اولیه</th><th>استرداد</th><th>دریافت خالص</th><th>کد پیگیری</th><th>اپراتور</th></tr></thead><tbody>
+<?php foreach($paymentReport['rows'] as $transaction): ?><tr><td><?=e(display_financial_reference($transaction['invoice_number']))?></td><td><?=e(jalali_datetime($transaction['paid_at'],true))?></td><td><?=$transaction['payment_method']==='cash'?'نقدی':'کارتخوان'?></td><td><?=money_toman($transaction['amount'])?></td><td><?=money_toman($transaction['refunded_amount'])?></td><td><?=money_toman($transaction['net_amount'])?></td><td><?=e(display_financial_reference($transaction['tracking_number']??''))?></td><td><?=e($transaction['operator_name'])?></td></tr><?php endforeach; ?>
+<?php if (!$paymentReport['rows']): ?><tr><td colspan="8">تراکنشی در این بازه وجود ندارد.</td></tr><?php endif; ?></tbody></table></div></section>
 <?php else: ?><div class="alert">گزارش ریز تراکنش‌ها پس از اجرای میگرشن ۰۱۶ فعال می‌شود.</div><?php endif; ?>
 </section></div>
 <?php elseif($page==='payment_receipt'): ?>
