@@ -510,6 +510,19 @@ def main() -> None:
         manager_a.goto(f"{ORIGIN}/?page=reports")
         expect(manager_a.locator(".content")).to_be_visible()
         assert manager_a.get_by_text("CI-B-۰۰۰۱").count() == 0, "Foreign company invoice leaked into reports"
+        # Report filter actions must stay operable without page-wide overflow.
+        for width in (320, 390, 768, 1440):
+            manager_a.set_viewport_size({"width": width, "height": 844})
+            report_filter = manager_a.locator(".report-filter")
+            expect(report_filter).to_be_visible()
+            expect(report_filter.locator(".filter-actions button").first).to_be_visible()
+            assert report_filter.evaluate("(el) => el.getBoundingClientRect().width <= innerWidth + 2"), (
+                f"Report filter exceeds {width}px viewport"
+            )
+            assert manager_a.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), (
+                f"Report route has page-wide horizontal overflow at {width}px"
+            )
+        manager_a.set_viewport_size({"width": 390, "height": 844})
 
         # Exercise XLSX output using only the disposable database.
         for route in ("reports", "activity"):
