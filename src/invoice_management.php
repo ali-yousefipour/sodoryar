@@ -173,7 +173,7 @@ function invoice_management_trend(int $tenant): array {
         $days[$date]=['date'=>$date,'invoices'=>0,'sales'=>0,'receipts'=>0];
     }
     $owner=document_scope()==='own';
-    $scope=($owner?' AND i.user_id=?':'').report_branch_sql($tenant,'i.branch_id');
+    $scope=($owner?' AND i.user_id=?':'').invoice_listing_branch_sql($tenant,'i.branch_id');
     $void=database_table_exists('invoice_voids')?' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=i.company_id AND v.invoice_id=i.id)':'';
     $sales=query('SELECT COALESCE(i.invoice_date,DATE(i.created_at)) d,COUNT(*) count_invoices,SUM(i.total_amount) total'.
         ' FROM invoices i WHERE i.company_id=? AND COALESCE(i.invoice_date,DATE(i.created_at))>=?'.$scope.$void.
@@ -184,9 +184,9 @@ function invoice_management_trend(int $tenant): array {
         $days[$row['d']]['sales']=(int)$row['total'];
     }
     if (invoice_payment_ledger_ready()) {
-        $receipts=query('SELECT DATE(p.paid_at) d,SUM(p.amount) total'.
+        $receipts=query('SELECT DATE(p.paid_at) d,SUM('.invoice_net_payment_sql('p').') total'.
             ' FROM invoice_payments p JOIN invoices i ON i.company_id=p.company_id AND i.id=p.invoice_id'.
-            ' WHERE p.company_id=? AND p.voided_at IS NULL AND DATE(p.paid_at)>=?'.$scope.$void.
+            ' WHERE p.company_id=? AND p.voided_at IS NULL AND DATE(p.paid_at)>=?'.($owner?' AND i.user_id=?':'').report_branch_sql($tenant,'p.branch_id').$void.
             ' GROUP BY DATE(p.paid_at)',
             $owner?[$tenant,$start,(int)user()['id']]:[$tenant,$start])->fetchAll();
         foreach($receipts as $row) if(isset($days[$row['d']])) $days[$row['d']]['receipts']=(int)$row['total'];
