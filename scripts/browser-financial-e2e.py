@@ -186,6 +186,11 @@ def main() -> None:
         collapse.click()
         expect(shell).to_have_class(re.compile("sidebar-is-collapsed"))
         expect(collapse).to_have_attribute("aria-expanded", "false")
+        expand_box=collapse.bounding_box()
+        search_box=manager_a.locator("[data-sidebar-search-expand]").bounding_box()
+        assert expand_box and search_box and expand_box["y"]+expand_box["height"]+2<=search_box["y"], (
+            "Collapsed sidebar expand and search buttons overlap or intercept each other"
+        )
         manager_a.goto(f"{ORIGIN}/?page=dashboard")
         expect(manager_a.locator(".app-shell")).to_have_class(re.compile("sidebar-is-collapsed"))
         manager_a.goto(f"{ORIGIN}/?page=reports")
