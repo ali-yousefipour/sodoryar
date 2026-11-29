@@ -6,3 +6,8 @@
 /vendor/
 *.sql.gz
 /.idea/
+
+# Authenticated visual QA artifacts may contain session cookies or private data.
+/visual-audit-output/
+/auth.json
+/playwright/.auth/
