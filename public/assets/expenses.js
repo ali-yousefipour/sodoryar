@@ -39,7 +39,7 @@
       const parent = row.parentElement, next = row.nextElementSibling || row.previousElementSibling;
       row.remove(); calculate();
       if (next instanceof HTMLElement) next.querySelector('input,select,button')?.focus();
-      else parent?.nextElementSibling?.focus();
+      else $(parent?.id === 'expenseItems' ? 'expenseAddItem' : 'expenseAddPayment')?.focus();
     }); row.append(button);
   }
   function item(seed = null) {
@@ -119,7 +119,7 @@
   opener?.addEventListener('click', () => { dialog.showModal(); show(0); });
   $('expenseCancel').onclick = closeDialog;
   dialog.querySelector('[data-expense-close]')?.addEventListener('click', closeDialog);
-  dialog.addEventListener('close', () => { if (opener && !dialog.contains(document.activeElement)) opener.focus(); });
+  dialog.addEventListener('close', () => { if (opener) opener.focus(); });
   $('expenseBack').onclick = () => show(step - 1);
   $('expenseNext').onclick = () => {
     if (!validate()) return;
