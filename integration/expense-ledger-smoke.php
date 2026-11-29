@@ -325,6 +325,17 @@ echo "PASS: multiple partial credit refunds, exact net balance, idempotency and 
 
 /* Cash invoice visibility: ledger-backed, legacy branchless, and tenant isolation. */
 $_SESSION['user']=['id'=>$userA,'company_id'=>$companyA,'full_name'=>'CI manager','role'=>'company_admin'];
+$cashDay=(new DateTimeImmutable('today',new DateTimeZone('Asia/Tehran')))->format('Y-m-d');
+[$cashJy,$cashJm]=gregorian_to_jalali((int)substr($cashDay,0,4),(int)substr($cashDay,5,2),(int)substr($cashDay,8,2));
+$cashMonthStart=jalali_to_gregorian_date(sprintf('%04d/%02d/01',$cashJy,$cashJm));
+$dailyFilter=report_filters_default();
+$dailyFilter['date_from']=$cashDay;$dailyFilter['date_to']=$cashDay;
+$monthlyFilter=$dailyFilter;$monthlyFilter['date_from']=$cashMonthStart;
+$cashBaselineDay=invoice_report($companyA,$dailyFilter)['summary'];
+$cashBaselineMonth=invoice_report($companyA,$monthlyFilter)['summary'];
+$cashBaselineSnapshot=dashboard_financial_snapshot($companyA);
+$cashTrendBefore=invoice_management_trend($companyA);
+
 $visibleCash=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',[$companyA,'CI-CASH-VISIBLE',$customerA,$userA,1700,'cash',date('Y-m-d'),$branch]);
 query("INSERT INTO invoice_payments(company_id,invoice_id,payment_method,amount,paid_at,created_by,branch_id) VALUES(?,?,'cash',1700,NOW(),?,?)",[$companyA,$visibleCash,$userA,$branch]);
 $legacyCash=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,NULL)',[$companyA,'CI-CASH-LEGACY',$customerA,$userA,900,'cash',date('Y-m-d')]);
@@ -340,4 +351,31 @@ integration_assert((int)$cashIndexed['CI-CASH-LEGACY']['cash_count']>0,'Legacy c
 integration_assert(!isset($cashIndexed['CI-CASH-FOREIGN']),'Cross-company cash invoice exposed to another tenant');
 $recentCash=query("SELECT i.id FROM invoices i LEFT JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id WHERE i.company_id=? AND i.id IN (?,?)",[$companyA,$visibleCash,$legacyCash])->fetchAll();
 integration_assert(count($recentCash)===2,'Cash invoices do not survive recent invoice listing joins');
+$cashDayResult=invoice_report($companyA,$dailyFilter)['summary'];
+$cashMonthResult=invoice_report($companyA,$monthlyFilter)['summary'];
+integration_assert((int)$cashDayResult['qty']===(int)$cashBaselineDay['qty']+2,'Daily service count omitted paid or legacy cash invoice');
+integration_assert((int)$cashDayResult['total']===(int)$cashBaselineDay['total']+2600,'Daily sales omitted or doubled cash invoices');
+integration_assert((int)$cashMonthResult['qty']===(int)$cashBaselineMonth['qty']+2,'Solar-month service count omitted cash invoice');
+integration_assert((int)$cashMonthResult['total']===(int)$cashBaselineMonth['total']+2600,'Solar-month sales omitted or doubled cash invoices');
+$cashDayFiltered=$dailyFilter;$cashDayFiltered['payment_type']='cash';
+$cashMonthFiltered=$monthlyFilter;$cashMonthFiltered['payment_type']='cash';
+foreach([$cashDayFiltered,$cashMonthFiltered] as $cashFilter){
+    $cashSelected=invoice_report($companyA,$cashFilter);
+    $cashNumbers=array_column($cashSelected['rows'],'invoice_number');
+    integration_assert(in_array('CI-CASH-VISIBLE',$cashNumbers,true),'Cash filter omitted ledger-backed document');
+    integration_assert(in_array('CI-CASH-LEGACY',$cashNumbers,true),'Cash filter omitted legacy document without receipt row');
+    integration_assert(!in_array('CI-CASH-FOREIGN',$cashNumbers,true),'Cash report crossed tenant boundary');
+    // No payment ledger entry exists for CI-CASH-LEGACY; it is a sale, not proof of cash collection.
+}
+$cashAfterSnapshot=dashboard_financial_snapshot($companyA);
+integration_assert($cashAfterSnapshot['cash_today']===$cashBaselineSnapshot['cash_today']+1700,'Today cash receipt must include recorded payment exactly once');
+integration_assert($cashAfterSnapshot['cash_month']===$cashBaselineSnapshot['cash_month']+1700,'Solar-month cash receipts omitted registered payment');
+integration_assert($cashAfterSnapshot['receipts_today']===$cashBaselineSnapshot['receipts_today']+1700,'Daily cash increased total receipts incorrectly');
+integration_assert($cashAfterSnapshot['receipts_month']===$cashBaselineSnapshot['receipts_month']+1700,'Monthly cash increased total receipts incorrectly');
+integration_assert($cashAfterSnapshot['pos_today']===$cashBaselineSnapshot['pos_today']&&$cashAfterSnapshot['pos_month']===$cashBaselineSnapshot['pos_month'],'Cash sale changed POS collections');
+$cashTrendAfter=invoice_management_trend($companyA);
+$trendLast=count($cashTrendAfter)-1;
+integration_assert($cashTrendAfter[$trendLast]['sales']===$cashTrendBefore[$trendLast]['sales']+2600,'Daily revenue trend omitted or double counted cash sales');
+integration_assert($cashTrendAfter[$trendLast]['receipts']===$cashTrendBefore[$trendLast]['receipts']+1700,'Daily cash receipt trend used invoice amount instead of actual receipt');
+echo "PASS: daily and Solar Hijri monthly cash sales, net collections and receipt/sales separation.\n";
 echo "PASS: real cash and legacy cash invoices appear in tenant-scoped management/recent queries.\n";
