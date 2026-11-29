@@ -205,8 +205,10 @@ document.addEventListener('DOMContentLoaded',()=>{
   window.sodoryarPrefs?.get().then(preferences=>{
     // An explicit in-session choice must never be undone by a delayed GET.
     if(cachedSidebarCollapsed()!==null)return;
-    if(typeof preferences.sidebar_collapsed==='boolean')
+    if(typeof preferences.sidebar_collapsed==='boolean'){
+      try{sessionStorage.setItem(sidebarStorageKey,preferences.sidebar_collapsed?'1':'0');}catch{}
       setSidebarCollapsed(preferences.sidebar_collapsed,{persist:false});
+    }
   });
   const persianDigits=value=>String(value).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
   const persianCalendar=new Intl.DateTimeFormat('en-US-u-ca-persian',{year:'numeric',month:'numeric',day:'numeric',timeZone:'UTC'});
