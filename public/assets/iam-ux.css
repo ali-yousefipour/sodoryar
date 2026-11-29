@@ -111,3 +111,29 @@
  .permission-matrix details.permission-group>summary{min-height:46px}
 }
 @media print{.permission-matrix details.permission-group>.choices{display:grid}}
+
+/* POS device forms and dialogs: self-contained accessible responsive controls. */
+[data-pos-provider].pos-provider-control{display:grid;align-content:start;gap:7px;min-width:0}
+[data-pos-provider].pos-provider-control>label{display:grid;gap:6px;min-width:0;font-size:13px;font-weight:700}
+[data-pos-provider].pos-provider-control>input,
+[data-pos-provider].pos-provider-control>select{box-sizing:border-box;width:100%;min-width:0;min-height:44px}
+[data-pos-provider].pos-provider-control>[data-pos-other][hidden],
+.pos-edit-dialog [data-pos-edit-other][hidden]{display:none!important}
+[data-pos-provider-status]{display:block;min-height:22px;color:var(--sd-muted,#6d6980);font-size:12px;line-height:1.8}
+.pos-edit-dialog{box-sizing:border-box;width:min(590px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain;direction:rtl}
+.pos-edit-dialog .stack{display:grid;gap:13px;min-width:0}
+.pos-edit-dialog .stack>label{min-width:0;display:grid;gap:6px}
+.pos-edit-dialog :is(input,select){box-sizing:border-box;min-width:0;max-width:100%;width:100%;min-height:44px}
+.pos-edit-dialog .dialog-actions{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:8px;padding:12px 0 max(12px,env(safe-area-inset-bottom));border-top:1px solid #e6e1ef;background:#fff;z-index:2}
+.pos-edit-dialog .dialog-actions button{min-height:44px}
+.pos-devices-table{max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-gutter:stable}
+.pos-devices-table:focus-visible{outline:3px solid #8166bd;outline-offset:2px}
+.pos-devices-table table{min-width:600px}
+.pos-edit-dialog :is(input,select,button):focus-visible,
+.pos-provider-control :is(input,select):focus-visible{outline:3px solid #8166bd;outline-offset:2px}
+@media(max-width:600px){
+ .pos-edit-dialog{width:calc(100vw - 16px);max-width:calc(100vw - 16px);padding:14px}
+ .pos-edit-dialog .dialog-actions button{flex:1 1 40%}
+ .pos-devices-table{scrollbar-gutter:auto}
+}
+@media(prefers-reduced-motion:reduce){.pos-edit-dialog *{scroll-behavior:auto!important;transition:none!important}}
