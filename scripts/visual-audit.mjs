@@ -99,7 +99,7 @@ if (!state || !selectedBrowsers.length || !selectedPages.length || !sizes.length
                 status:'unlabeled-dialogs',count:metrics.unnamedDialogs});
             }
             record({browser:browserName,size:size.width,section,
-              status:response?.ok()?'captured':'http-error',
+              status:!response?.ok()?'http-error':overflow?'page-overflow':'captured',
               httpStatus:response?.status()??null,overflow,...metrics});
             await page.screenshot({path:resolve(out,name+'.png'),fullPage:true,
               animations:'disabled'});
@@ -137,12 +137,15 @@ if (!state || !selectedBrowsers.length || !selectedPages.length || !sizes.length
                   status:'dialog-error',dialogId:id,error:String(error).slice(0,200)});
               }
             }
-            if(errors.length)record({browser:browserName,size:size.width,section,
-              status:'javascript-error',errors:[...errors]});
-            errors.length=0;
           }catch(error){
             record({browser:browserName,size:size.width,section,
               status:'navigation-error',error:String(error).slice(0,300)});
+          } finally {
+            if(errors.length){
+              record({browser:browserName,size:size.width,section,
+                status:'javascript-error',errors:[...errors]});
+              errors.length=0;
+            }
           }
         }
         await page.close();
