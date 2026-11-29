@@ -79,9 +79,25 @@ if (!state || !selectedBrowsers.length || !selectedPages.length || !sizes.length
               viewport:document.documentElement.clientWidth,
               documentWidth:document.documentElement.scrollWidth,
               pageTitle:document.title,
-              dialogs:document.querySelectorAll('dialog').length
+              dialogs:document.querySelectorAll('dialog').length,
+              expandedGroups:[...document.querySelectorAll('#primaryNav [data-nav-group][aria-expanded="true"]')]
+                .map(el=>el.dataset.navGroup),
+              collapsedSidebar:!!document.querySelector('.app-shell.sidebar-is-collapsed'),
+              unnamedDialogs:[...document.querySelectorAll('dialog')].filter(el=>
+                !el.getAttribute('aria-label') &&
+                !(el.getAttribute('aria-labelledby') &&
+                  document.getElementById(el.getAttribute('aria-labelledby')))).length
             }));
             const overflow=metrics.documentWidth>metrics.viewport+2;
+            if(metrics.expandedGroups.length>1){
+              record({browser:browserName,size:size.width,section,
+                status:'sidebar-multiple-groups-open',
+                groups:metrics.expandedGroups});
+            }
+            if(metrics.unnamedDialogs){
+              record({browser:browserName,size:size.width,section,
+                status:'unlabeled-dialogs',count:metrics.unnamedDialogs});
+            }
             record({browser:browserName,size:size.width,section,
               status:response?.ok()?'captured':'http-error',
               httpStatus:response?.status()??null,overflow,...metrics});
