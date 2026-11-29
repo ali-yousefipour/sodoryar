@@ -416,3 +416,20 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
  #siteSidebar nav#primaryNav .nav-link{min-height:44px}
 }
 @media(prefers-reduced-motion:reduce){#siteSidebar .nav-group-chevron{transition:none}}
+
+/* Compact sidebar: give collapse and search distinct, non-overlapping hit areas.
+   The prior rail could render search above the expand control, blocking taps. */
+@media screen and (min-width:901px){
+ .app-shell.sidebar-is-collapsed>#siteSidebar .brand{
+   display:flex;flex-direction:column;align-items:center;justify-content:flex-start;
+   gap:9px;min-height:104px;flex:0 0 auto;position:relative;z-index:2;
+ }
+ .app-shell.sidebar-is-collapsed>#siteSidebar .sidebar-collapse-toggle{
+   display:inline-flex;position:relative;z-index:3;flex:0 0 44px;
+   box-sizing:border-box;width:44px;height:44px;min-height:44px;margin:0 auto;
+ }
+ .app-shell.sidebar-is-collapsed>#siteSidebar .sidebar-search-expand{
+   position:relative;z-index:1;flex:0 0 44px;align-self:center;
+   box-sizing:border-box;width:44px;height:44px;min-height:44px;margin-top:6px;
+ }
+}
