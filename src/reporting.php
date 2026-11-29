@@ -134,9 +134,9 @@ function invoice_report(int $tenant, array $filter, int $limit=200): array {
             if($filter['payment_type']!==''){$sql.=' AND pm.payment_method=?';$params[]=$filter['payment_type'];}
             $sql.=')';
             if($resourceSql==='' && $filter['payment_type']!==''){
-                // Include the original document method even after a payment correction,
-                // as in invoice management and issuance history. Actual receipts remain ledger-only.
-                $sql.=' OR i.payment_type=?';
+                // Historical invoice method is only a fallback when no active receipt exists.
+                // A corrected cash-to-POS receipt must never inflate the cash document report.
+                $sql.=' OR (i.payment_type=? AND NOT EXISTS (SELECT 1 FROM invoice_payments original_pm WHERE original_pm.company_id=i.company_id AND original_pm.invoice_id=i.id AND original_pm.voided_at IS NULL))';
                 $params[]=$filter['payment_type'];
             }
             $sql.=')';
