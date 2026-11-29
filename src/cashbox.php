@@ -50,11 +50,13 @@ function cashbox_start_shift(int $tenant,int $operator,int $register,int $openin
     }catch(Throwable $ex){db()->rollBack();throw $ex;}
 }
 function cashbox_shift_totals(int $tenant,int $shift): array {
-    $valid=database_table_exists('invoice_voids')?' AND (NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=p.company_id AND v.invoice_id=p.invoice_id)'.(invoice_void_refunds_ready()?' OR EXISTS (SELECT 1 FROM invoice_void_refunds rf WHERE rf.company_id=p.company_id AND rf.payment_id=p.id)':'').')':'';
+    // Cash shift records physical receipts, not invoice revenue.
+    // Voiding an invoice never erases cash previously received. Actual cash refunds
+    // are recorded separately as outgoing cash_shift_adjustments in the refund shift.
     $money=query("SELECT COUNT(p.id) receipts,
        COALESCE(SUM(CASE WHEN p.payment_method='cash' THEN p.amount ELSE 0 END),0) cash,
        COALESCE(SUM(CASE WHEN p.payment_method='pos' THEN p.amount ELSE 0 END),0) pos
-       FROM invoice_payments p WHERE p.company_id=? AND p.cash_shift_id=? AND p.voided_at IS NULL".$valid,
+       FROM invoice_payments p WHERE p.company_id=? AND p.cash_shift_id=? AND p.voided_at IS NULL",
        [$tenant,$shift])->fetch();
     $adjust=query("SELECT
        COALESCE(SUM(CASE WHEN direction='in' THEN amount ELSE 0 END),0) incoming,
@@ -66,10 +68,11 @@ function cashbox_shift_totals(int $tenant,int $shift): array {
 }
 /** Net in DECIMAL before conversion: gross turnover may exceed the PHP integer range. */
 function cashbox_expected_cash(int $tenant,int $shift): int {
-    $valid=database_table_exists('invoice_voids')?' AND (NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=p.company_id AND v.invoice_id=p.invoice_id)'.(invoice_void_refunds_ready()?' OR EXISTS (SELECT 1 FROM invoice_void_refunds rf WHERE rf.company_id=p.company_id AND rf.payment_id=p.id)':'').')':'';
+    // Preserve original physical cash in its original shift even when invoice is void.
+    // A confirmed refund belongs to the shift in which cash was actually returned.
     $value=query("SELECT s.opening_cash
         + COALESCE((SELECT SUM(p.amount) FROM invoice_payments p WHERE p.company_id=s.company_id
-            AND p.cash_shift_id=s.id AND p.voided_at IS NULL AND p.payment_method='cash'".$valid."),0)
+            AND p.cash_shift_id=s.id AND p.voided_at IS NULL AND p.payment_method='cash'"."),0)
         + COALESCE((SELECT SUM(CASE WHEN a.direction='in' THEN CAST(a.amount AS DECIMAL(65,0)) ELSE -CAST(a.amount AS DECIMAL(65,0)) END)
             FROM cash_shift_adjustments a WHERE a.company_id=s.company_id AND a.shift_id=s.id),0)
         FROM cash_shifts s WHERE s.company_id=? AND s.id=?",[$tenant,$shift])->fetchColumn();
