@@ -1556,7 +1556,7 @@ function render_invoices(int $tenant, int $limit): void {
     $recentPage=$recentPage?min(100000,$recentPage):1;
     $pageSize=$method===''?max(8,min(20,$limit)):20;
     $scope=' WHERE i.company_id=?'.($own?' AND i.user_id=?':'').invoice_listing_branch_sql($tenant,'i.branch_id').
-        ($voidJoin!==''?' AND v.invoice_id IS NULL':'');
+        ($voidJoin!=='' && $method===''?' AND v.invoice_id IS NULL':'');
     $params=$own?[$tenant,(int)user()['id']]:[$tenant];
     if($method!==''){
         // Historical method and actual receipts are both discoverable.
@@ -1576,10 +1576,11 @@ function render_invoices(int $tenant, int $limit): void {
         return '?'.http_build_query(['page'=>'invoices','recent_method'=>$methodValue,'recent_page'=>$page]);
     };
     echo '<nav class="invoice-recent-filters" aria-label="فیلتر سوابق فاکتورها"><span>سوابق فاکتورها:</span>';
-    foreach([['','همه فاکتورها'],['cash','نقدی (شامل قدیمی‌ها)'],['pos','کارتخوان']] as [$value,$title]){
+    foreach([['','همه فاکتورها'],['cash','نقدی (شامل سوابق باطل‌شده)'],['pos','کارتخوان']] as [$value,$title]){
         echo '<a class="button-link '.($value===$method?'invoice-recent-current':'secondary').'" href="'.e($recentUrl($value)).'"'.($value===$method?' aria-current="page"':'').'>'.e($title).'</a>';
     }
     echo '<span class="invoice-recent-count">'.fa_digits((string)$count).' فاکتور یافت شد</span></nav>';
+    if ($method==='cash') echo '<p class="muted">سوابق نقدی معتبر و باطل‌شده برای ممیزی نمایش داده می‌شوند؛ فاکتورهای باطل‌شده در محاسبات مالی لحاظ نمی‌شوند.</p>';
     $paymentsByInvoice=[];
     if ($ledger && $rows) {
         $invoiceIds=array_map(static fn($invoice)=>(int)$invoice['id'],$rows);
