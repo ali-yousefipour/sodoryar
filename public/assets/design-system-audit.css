@@ -433,3 +433,12 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
    box-sizing:border-box;width:44px;height:44px;min-height:44px;margin-top:6px;
  }
 }
+
+/* The selected route must remain identifiable when its accordion is folded. */
+#siteSidebar nav#primaryNav .nav-group-toggle.has-active-page{
+  color:#fff;background:#ffffff1b;border-inline-start:3px solid #83e1d1;
+  padding-inline-start:8px;font-weight:800;
+}
+#siteSidebar nav#primaryNav .nav-group-toggle.has-active-page[aria-expanded=true]{
+  background:#7762b356;border-color:#83e1d1;
+}
