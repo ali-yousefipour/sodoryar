@@ -256,6 +256,16 @@ try {
     invoice_refund_for_void($companyA,$refundInvoice,['refund_confirmed'=>'1','refund_reference'=>[$receiptId=>'CI real refund']]);
     query('INSERT INTO invoice_voids(invoice_id,company_id,voided_by,reason) VALUES(?,?,?,?)',[$refundInvoice,$companyA,$userA,'CI full confirmed refund']);
     integration_assert(cashbox_expected_cash($companyA,$originalShift)===1500,'Void rewrote historical cash receipt');
+    $originalShiftTotals=cashbox_shift_totals($companyA,$originalShift);
+    integration_assert($originalShiftTotals['receipts']===1
+        && $originalShiftTotals['cash']===500,
+        'Voiding a sale retroactively removed the physical receipt from the approved original shift.');
+    $refundShiftTotals=cashbox_shift_totals($companyA,$payoutShift);
+    integration_assert($refundShiftTotals['cash']===0
+        && $refundShiftTotals['outgoing']===500,
+        'Physical cash refund must appear only as an outgoing adjustment in the payout shift.');
+    integration_assert((int)query('SELECT expected_cash FROM cash_shifts WHERE id=? AND company_id=?',[$originalShift,$companyA])->fetchColumn()===1500,
+        'The approved historical cash settlement was changed by refund posting.');
     integration_assert(cashbox_expected_cash($companyA,$payoutShift)===400,'Confirmed refund did not debit payout shift');
     integration_assert((int)query('SELECT COUNT(*) FROM invoice_void_refunds WHERE company_id=? AND invoice_id=?',[$companyA,$refundInvoice])->fetchColumn()===1,'Refund record absent');
     $refundFilter=report_filters_default();$refundFilter['invoice_number']='CI-REFUND-VOID';
