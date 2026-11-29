@@ -84,7 +84,7 @@ function invoice_management_data(int $tenant,array $f,bool $exportAll=false): ar
     if ($f['status']==='void') $source.=' AND ('.$voidExpr.')';
     if ($f['settlement']==='paid') $source.=' AND ('.$paidExpr.')>=i.total_amount';
     if ($f['settlement']==='due') $source.=' AND ('.$paidExpr.')<i.total_amount';
-    if ($f['method']==='cash') $source.=' AND ('.$cashCount.')>0';
+    if ($f['method']==='cash') $source.=' AND (('.$cashCount.')>0 OR i.payment_type=\'cash\')';
     if ($f['method']==='pos') $source.=' AND ('.$posCount.')>0';
     if ($f['method']==='mixed') $source.=' AND ('.$cashCount.')>0 AND ('.$posCount.')>0';
     // Financial KPIs exclude voided invoices but retain filtered table counts.
@@ -330,10 +330,15 @@ function render_invoice_management(int $tenant): void {
         ['p'=>$f['page']],
         $patch
     ));
-    echo '<section class="manager-heading"><div><h1>مدیریت و گزارش فاکتورها</h1><p class="muted">جستجوی یکپارچه اسناد، ریز دریافت‌ها، وضعیت تسویه و چاپ مجدد</p></div>';
+    $view=($_GET['view']??'documents');
+    if(!is_string($view)||!in_array($view,['documents','cash','trend'],true))$view='documents';
+    echo '<div class="manager-workspace" data-manager-workspace>';
+    echo '<section class="manager-heading"><div><span class="manager-eyebrow">عملیات مالی / کنترل اسناد</span><h1>مدیریت و گزارش فاکتورها</h1><p class="muted">جستجو، فیلتر، چاپ، گزارش وصول و بررسی سوابق فاکتورها</p></div><div class="manager-header-actions">';
+
     if (can('invoices.create')) echo '<a class="button-link" href="?page=invoices">+ صدور فاکتور</a>';
-    echo '</section>';
-    echo '<div class="stats manager-summary">';
+    if(can('reports.view')) echo '<a class="button-link secondary" href="?page=reports">گزارش مالی</a>';
+    echo '</div></section>';
+    echo '<section class="manager-overview" aria-label="خلاصه عملکرد فاکتورها"><div class="stats manager-summary">';
     foreach ([
         ['تعداد فاکتورها',$sum['invoice_count'],false],
         ['مبلغ فاکتورهای معتبر',$sum['invoiced'],true],
@@ -341,24 +346,17 @@ function render_invoice_management(int $tenant): void {
         ['نقدی',$sum['cash_total'],true],
         ['کارتخوان',$sum['pos_total'],true],
         ['مانده مطالبات',$sum['due_total'],true],
-         ['بستانکاری مشتریان',$sum['credit_total'],true],
+
     ] as [$label,$value,$isMoney]) echo '<article class="stat"><span>'.e($label).'</span><b>'.money($value).'</b>'.($isMoney?'<small>تومان</small>':'').'</article>';
     echo '</div>';
-    $trend=invoice_management_trend($tenant);
-    $maxTrend=max(1,...array_map(static fn($day)=>max($day['sales'],$day['receipts']),$trend));
-    echo '<section class="card manager-trend"><div class="heading"><h2>روند صدور و دریافت وجه — ۷ روز اخیر</h2><span class="muted">مبنای فروش تاریخ فاکتور و مبنای دریافت تاریخ تراکنش است</span></div><div class="manager-trend-list">';
-    foreach($trend as $day) {
-        echo '<div class="manager-trend-row"><span>'.e(jalali_datetime($day['date'],true)).'</span><div class="manager-trend-bars">'.
-            '<label>فروش <progress max="'.(int)$maxTrend.'" value="'.(int)$day['sales'].'"></progress><small>'.money_toman($day['sales']).'</small></label>'.
-            '<label>دریافتی <progress class="manager-receipt-progress" max="'.(int)$maxTrend.'" value="'.(int)$day['receipts'].'"></progress><small>'.money_toman($day['receipts']).'</small></label>'.
-            '</div></div>';
-    }
-    echo '</div></section>';
+    if((int)$sum['credit_total']>0) echo '<p class="manager-credit-note">بستانکاری مشتریان: <strong>'.money_toman($sum['credit_total']).'</strong></p>';
+    echo '</section>';
     $today=(new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran')))->format('Y-m-d');
     $yesterday=(new DateTimeImmutable($today))->modify('-1 day')->format('Y-m-d');
     $weekStart=(new DateTimeImmutable($today))->modify('-6 days')->format('Y-m-d');
     [$jy,$jm]=gregorian_to_jalali((int)substr($today,0,4),(int)substr($today,5,2),(int)substr($today,8,2));
     $monthStart=jalali_to_gregorian_date(sprintf('%04d/%02d/01',$jy,$jm));
+    echo '<section class="manager-filter-shell" aria-labelledby="managerFilterHeading"><div class="manager-filter-heading"><div><span class="manager-eyebrow">جستجوی دقیق اسناد</span><h2 id="managerFilterHeading">فیلتر و جستجوی فاکتورها</h2></div><span class="manager-filter-hint">تاریخ این فیلتر برای صدور فاکتور است؛ در تب دریافت نقدی بر اساس زمان وصول اعمال می‌شود.</span></div>';
     echo '<nav class="manager-payment-shortcuts" aria-label="فیلتر سریع روش پرداخت"><span>نمایش بر اساس روش دریافت</span>';
     foreach([
         ['همه فاکتورها',''],
@@ -379,7 +377,7 @@ function render_invoice_management(int $tenant): void {
         ['همه تاریخ‌ها',['date_from'=>'','date_to'=>'','p'=>1]]
     ] as [$label,$patch]) echo '<a class="button-link secondary" href="'.e($url($patch)).'">'.e($label).'</a>';
     echo '</nav>';
-    echo '<form class="card manager-filters" method="get"><input type="hidden" name="page" value="invoice_manager"><div class="form-grid">';
+    echo '<form class="manager-filters" method="get"><input type="hidden" name="page" value="invoice_manager"><input type="hidden" name="view" value="'.e($view).'"><div class="form-grid manager-filter-primary">';
     echo '<label>شماره، نام، کد ملی یا همراه<input type="search" name="q" value="'.e($f['q']).'" placeholder="جستجو در فاکتورها"></label>';
     echo '<label>عنوان خدمت<input type="search" name="service" value="'.e($f['service']).'" placeholder="بخشی از شرح خدمت"></label>';
     echo '<label>مبلغ دقیق (تومان)<input type="text" inputmode="numeric" data-money-input data-currency="تومان" name="amount" value="'.e($f['amount']).'" placeholder="مبلغ فاکتور"></label>';
@@ -387,6 +385,8 @@ function render_invoice_management(int $tenant): void {
     foreach(['date_from'=>'از تاریخ شمسی','date_to'=>'تا تاریخ شمسی'] as $field=>$label) {
         echo '<label>'.e($label).'<span class="jalali-field"><input type="hidden" name="'.$field.'" data-jalali-iso value="'.e($f[$field]).'"><button type="button" class="secondary jalali-picker-button" data-jalali-open>انتخاب تاریخ</button><button type="button" class="secondary" data-jalali-clear>پاک کردن</button></span></label>';
     }
+    $advancedSelected=$f['status']!==''||$f['settlement']!==''||$f['user_id']!==''||$f['sort']!=='date'||$f['direction']!=='desc'||$f['size']!==20;
+    echo '</div><details class="manager-advanced-filters"'.($advancedSelected?' open':'').'><summary>فیلترهای بیشتر: وضعیت، تسویه، صادرکننده و مرتب‌سازی</summary><div class="form-grid manager-filter-secondary">';
     foreach ([
         'status'=>['وضعیت سند'=>[''=>'همه','valid'=>'معتبر','void'=>'ابطال‌شده']],
         'settlement'=>['تسویه'=>[''=>'همه','paid'=>'تسویه‌شده','due'=>'دارای مانده']],
@@ -405,11 +405,17 @@ function render_invoice_management(int $tenant): void {
     echo '</select></label><label>جهت مرتب‌سازی<select name="direction"><option value="desc"'.($f['direction']==='desc'?' selected':'').'>نزولی</option><option value="asc"'.($f['direction']==='asc'?' selected':'').'>صعودی</option></select></label>';
     echo '<label>تعداد ردیف<select name="size">';
     foreach([20,50,100] as $size)echo '<option value="'.$size.'"'.($f['size']===$size?' selected':'').'>'.fa_digits((string)$size).'</option>';
-    echo '</select></label></div><div class="filter-actions"><button type="submit">اعمال فیلترها</button><a class="button-link secondary" href="?page=invoice_manager">پاک کردن فیلترها</a>';
+    echo '</select></label></div></details><div class="filter-actions"><button type="submit">اعمال فیلترها</button><a class="button-link secondary" href="?page=invoice_manager">پاک کردن فیلترها</a>';
     if(can('reports.view')) echo '<a class="button-link secondary" href="?page=reports">گزارش‌های مالی و اکسل تراکنش‌ها</a>';
 
-    echo '</div></form>';
-    render_invoice_cash_receipts($tenant,$f);
+    echo '</div></form></section>';
+    echo '<nav class="manager-view-tabs" aria-label="نمایش گزارش‌های فاکتورها" data-manager-tabs>';
+    foreach([['documents','فهرست فاکتورها'],['cash','دریافت‌های نقدی واقعی'],['trend','روند فروش و وصول']] as [$tabKey,$tabTitle]){
+        echo '<a href="'.e($url(['view'=>$tabKey])).'" data-manager-tab="'.e($tabKey).'" class="manager-view-tab'.($view===$tabKey?' is-active':'').'"'.($view===$tabKey?' aria-current="page"':'').'>'.e($tabTitle).'</a>';
+    }
+    echo '</nav>';
+    echo '<section data-manager-panel="documents" class="manager-tab-panel"'.($view!=='documents'?' hidden':'').'>';
+
     if (can('reports.export')) {
         $exportHeaders=[
             'row'=>'ردیف','number'=>'شماره فاکتور','date'=>'تاریخ شمسی','customer'=>'مشتری',
@@ -461,5 +467,30 @@ function render_invoice_management(int $tenant): void {
     if($current>1)echo '<a class="button-link secondary" href="'.e($url(['p'=>$current-1])).'">صفحه قبل</a>';
     echo '<span>صفحه '.fa_digits((string)$current).' از '.fa_digits((string)$pageCount).'</span>';
     if($current<$pageCount)echo '<a class="button-link secondary" href="'.e($url(['p'=>$current+1])).'">صفحه بعد</a>';
-    echo '</nav></section>';
+    echo '</nav></section></section>';
+    // A tenant-safe diagnostic helps distinguish "not in this company" from
+    // hidden legacy cash documents, without bypassing document permissions.
+    if(in_array(user()['role'],['superadmin','company_admin'],true)){
+        $legacyScope=invoice_listing_branch_sql($tenant,'i.branch_id');
+        $legacy=query("SELECT COUNT(*) total_cash,
+            COALESCE(SUM(CASE WHEN NOT EXISTS(SELECT 1 FROM invoice_payments p WHERE p.company_id=i.company_id AND p.invoice_id=i.id) THEN 1 ELSE 0 END),0) without_receipt
+            FROM invoices i WHERE i.company_id=? AND i.payment_type='cash'".$legacyScope,[$tenant])->fetch();
+        echo '<details class="manager-legacy-audit"><summary>بررسی سوابق فاکتورهای نقدی قدیمی</summary>'.
+            '<p>فاکتورهای با روش اولیه نقدی در شرکت جاری: <b>'.money($legacy['total_cash']).'</b> · بدون ردیف پرداخت: <b>'.money($legacy['without_receipt']).'</b></p>'.
+            '<p class="muted">اگر تعداد صفر است، فاکتور در شرکت فعلی ثبت نشده یا اطلاعات قدیمی به این پایگاه داده منتقل نشده است. اگر تعداد مثبت است، از فیلتر «فقط نقدی» و «همه تاریخ‌ها» استفاده کنید.</p></details>';
+    }
+    echo '<section data-manager-panel="cash" class="manager-tab-panel"'.($view!=='cash'?' hidden':'').'>';
+    render_invoice_cash_receipts($tenant,$f);
+    echo '</section><section data-manager-panel="trend" class="manager-tab-panel"'.($view!=='trend'?' hidden':'').'>';
+    $trend=invoice_management_trend($tenant);
+    $maxTrend=max(1,...array_map(static fn($day)=>max($day['sales'],$day['receipts']),$trend));
+    echo '<section class="card manager-trend"><div class="heading"><h2>روند صدور و دریافت وجه — ۷ روز اخیر</h2><span class="muted">مبنای فروش تاریخ فاکتور و مبنای دریافت تاریخ تراکنش است</span></div><div class="manager-trend-list">';
+    foreach($trend as $day) {
+        echo '<div class="manager-trend-row"><span>'.e(jalali_datetime($day['date'],true)).'</span><div class="manager-trend-bars">'.
+            '<label>فروش <progress max="'.(int)$maxTrend.'" value="'.(int)$day['sales'].'"></progress><small>'.money_toman($day['sales']).'</small></label>'.
+            '<label>دریافتی <progress class="manager-receipt-progress" max="'.(int)$maxTrend.'" value="'.(int)$day['receipts'].'"></progress><small>'.money_toman($day['receipts']).'</small></label>'.
+            '</div></div>';
+    }
+    echo '</div></section>';
+    echo '</section></div>';
 }
