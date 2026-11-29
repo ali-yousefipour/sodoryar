@@ -727,6 +727,12 @@ def main() -> None:
                 bounds = dialog.bounding_box()
                 assert bounds and bounds["x"] >= -2 and bounds["x"] + bounds["width"] <= width + 2, f"{dialog_id} exceeds {width}px viewport"
                 assert dialog.evaluate("(el) => el.scrollWidth <= el.clientWidth + 2"), f"{dialog_id} horizontal overflow at {width}px"
+                if dialog_id == "syCreateUser":
+                    expect(dialog.locator('.dialog-actions button').last).to_be_visible()
+                    assert dialog.locator('.dialog-actions').evaluate(
+                        "(el) => getComputedStyle(el).position"
+                    ) == "sticky", "New-user actions must remain available inside scrollable dialog"
+                    assert dialog.locator('input[name="username"]').count() == 1
                 if dialog_id == "invoiceWizard":
                     date = dialog.locator(".invoice-date-picker")
                     picker = date.locator("[data-jalali-open]").bounding_box()
