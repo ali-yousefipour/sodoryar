@@ -139,6 +139,32 @@ def main() -> None:
             "Navigation icons still depend on external SVG fragment loading"
         )
 
+        # POS settings: exercise only the UI, never submit a payment or create a device.
+        pos_response=manager_a.goto(f"{ORIGIN}/?page=pos")
+        assert pos_response is not None and pos_response.status == 200, "POS management route failed"
+        pos_provider=manager_a.locator("[data-pos-provider]")
+        expect(pos_provider).to_be_visible()
+        pos_select=manager_a.locator("#posProviderSelect")
+        pos_select.select_option("other")
+        expect(manager_a.locator("[data-pos-other]")).to_be_visible()
+        expect(manager_a.locator("[data-pos-other] input")).to_have_attribute("required", "")
+        pos_select.select_option("")
+        expect(manager_a.locator("[data-pos-other]")).to_be_hidden()
+        assert manager_a.locator("[data-pos-other] input").is_disabled()
+        pos_script=manager_a.locator('script[src*="pos-provider.js?v="]')
+        assert pos_script.count()==1 and "v=1" not in pos_script.get_attribute("src"), (
+            "POS provider script must have a content-derived revision"
+        )
+        for width in (320, 390, 768, 1440):
+            manager_a.set_viewport_size({"width": width, "height": 844})
+            wrapper=manager_a.locator(".pos-devices-table")
+            expect(wrapper).to_have_attribute("tabindex", "0")
+            assert wrapper.evaluate("(el) => el.getBoundingClientRect().width <= innerWidth + 2"), (
+                f"POS device table escapes viewport at {width}px"
+            )
+            expect(pos_select).to_be_visible()
+        manager_a.set_viewport_size({"width": 390, "height": 844})
+
         service_response=manager_a.goto(f"{ORIGIN}/?page=services")
         if manager_a.get_by_text("CI E۲E Service A").count() == 0:
             manager_a.screenshot(path=str(OUTPUT / "service-error.png"), full_page=True)
