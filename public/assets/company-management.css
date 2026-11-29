@@ -63,7 +63,7 @@
 .company-period-preview span{font-size:12px;color:#65538a;font-weight:700}
 .company-period-preview output{font-size:20px;font-weight:850;color:#44257a}
 .company-period-preview small{color:#786c8f;font-size:11px;line-height:1.7}
-.company-dialog-footer{position:sticky;bottom:-22px;display:flex;justify-content:flex-end;align-items:center;gap:9px;flex-wrap:wrap;background:#fff;border-top:1px solid #eeeaf4;padding:15px 0 5px;z-index:1}
+.company-dialog-footer{position:sticky;bottom:0;display:flex;justify-content:flex-end;align-items:center;gap:9px;flex-wrap:wrap;background:#fff;border-top:1px solid #eeeaf4;padding:12px 0 max(12px,env(safe-area-inset-bottom));z-index:2;box-shadow:0 -8px 22px -20px #29183d80}
 .company-dialog-footer button{min-height:42px;padding-inline:20px}
 .company-console .company-confirm-dialog{width:min(520px,calc(100vw - 26px))}
 .company-console .company-confirm-dialog form{padding:22px;display:grid;gap:13px}
@@ -83,3 +83,25 @@
 .company-payment-overview strong{font-size:14px;color:#42316d;font-variant-numeric:tabular-nums}
 .company-payment-overview small{flex-basis:100%;font-size:11px;color:#a53548}
 .company-payment-overview small[hidden]{display:none}
+
+/* Accessible mobile company forms and clearly discoverable data tables. */
+.company-console .company-manage-dialog{box-sizing:border-box;overscroll-behavior:contain;scrollbar-gutter:stable}
+.company-console .company-manage-dialog :is(input,select,textarea,button){box-sizing:border-box;max-width:100%;min-width:0}
+.company-console .company-manage-dialog :is(input,select,textarea){width:100%;min-height:44px}
+.company-console .company-manage-dialog .company-dialog-heading>button{min-width:44px;min-height:44px}
+.company-console .company-manage-dialog .company-dialog-form{min-width:0}
+.company-console .company-manage-dialog .company-form-grid>*{min-width:0}
+.company-console .company-table{scrollbar-gutter:stable;overscroll-behavior-inline:contain}
+.company-console .company-table:focus-visible{outline:3px solid #8262bb;outline-offset:2px}
+.company-console .company-table :is(th,td){overflow-wrap:anywhere}
+@media(max-width:720px){
+ .company-console .company-manage-dialog{max-height:96dvh;max-width:calc(100vw - 16px);width:calc(100vw - 16px);border-radius:14px;scrollbar-gutter:auto}
+ .company-console .company-dialog-form{gap:12px;padding:12px}
+ .company-console .company-form-panel{padding:10px 11px 13px}
+ .company-console .company-form-grid{gap:11px}
+ .company-console .company-dialog-footer{gap:7px;padding:10px 0 max(10px,env(safe-area-inset-bottom))}
+ .company-console .company-dialog-footer button{min-height:44px;flex:1 1 40%}
+ .company-console .company-table{max-width:100%;overflow-x:auto}
+ .company-console .company-table table{min-width:730px}
+}
+@media(max-width:360px){.company-console .company-dialog-heading h2{font-size:17px}.company-console .company-dialog-footer button{font-size:12px}}
