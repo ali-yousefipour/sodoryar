@@ -25,6 +25,8 @@ if(!str_contains($index,'sidebar-icon-sprite')
     || !str_contains($script,"groupState.forEach((_,key)=>groupState.set(key,expand&&key===group))")
     || !str_contains($script,"sodoryar-sidebar-width-v2")
     || !str_contains($script,"cachedSidebarCollapsed()!==null")
+    || !str_contains($script,"button.classList.toggle('has-active-page'")
+    || !str_contains((string)file_get_contents(__DIR__.'/../public/assets/design-system-audit.css'),'.nav-group-toggle.has-active-page')
     || !str_contains($index,'data-sidebar-owner=')
     || !str_contains($css,'#siteSidebar .sidebar-icon-sprite')) {
     throw new RuntimeException('Sidebar disclosure and local icon contracts are incomplete.');
