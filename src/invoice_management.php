@@ -296,9 +296,11 @@ function render_invoice_cash_receipts(int $tenant,array $f): void {
         $sql.=' AND EXISTS (SELECT 1 FROM invoice_items it WHERE it.company_id=i.company_id AND it.invoice_id=i.id AND it.service_title LIKE ?)';
         $params[]='%'.$f['service'].'%';
     }
-    if(in_array($f['method'],['pos','mixed'],true)){
-        $posExists="EXISTS (SELECT 1 FROM invoice_payments pm WHERE pm.company_id=i.company_id AND pm.invoice_id=i.id AND pm.payment_method='pos' AND pm.voided_at IS NULL)";
-        $sql.=$f['method']==='mixed'?' AND '.$posExists:" AND (i.payment_type='pos' OR ".$posExists.')';
+    if($f['method']==='pos') {
+        // This tab is a cash-only ledger; POS-only filtering cannot return cash receipts.
+        $sql.=' AND 1=0';
+    } elseif($f['method']==='mixed') {
+        $sql.=" AND EXISTS (SELECT 1 FROM invoice_payments pm WHERE pm.company_id=i.company_id AND pm.invoice_id=i.id AND pm.payment_method='pos' AND pm.voided_at IS NULL)";
     }
     if($f['settlement']!==''){
         $documentPaid='(SELECT COALESCE(SUM('.invoice_net_payment_sql('pm').'),0) FROM invoice_payments pm WHERE pm.company_id=i.company_id AND pm.invoice_id=i.id AND pm.voided_at IS NULL)';
@@ -371,7 +373,7 @@ function render_invoice_management(int $tenant): void {
         ['تعداد فاکتورها',$sum['invoice_count'],false],
         ['مبلغ فاکتورهای معتبر',$sum['invoiced'],true],
         ['جمع دریافت‌ها',$sum['received'],true],
-        ['مبلغ اسناد دارای روش نقدی',$sum['cash_document_total'],true],
+        ['مبلغ اسناد دارای دریافت نقدی',$sum['cash_document_total'],true],
         ['نقد وصول‌شده',$sum['cash_total'],true],
         ['کارتخوان',$sum['pos_total'],true],
         ['مانده مطالبات',$sum['due_total'],true],
@@ -386,7 +388,7 @@ function render_invoice_management(int $tenant): void {
     [$jy,$jm]=gregorian_to_jalali((int)substr($today,0,4),(int)substr($today,5,2),(int)substr($today,8,2));
     $monthStart=jalali_to_gregorian_date(sprintf('%04d/%02d/01',$jy,$jm));
     echo '<section class="manager-filter-shell" aria-labelledby="managerFilterHeading"><div class="manager-filter-heading"><div><span class="manager-eyebrow">جستجوی دقیق اسناد</span><h2 id="managerFilterHeading">فیلتر و جستجوی فاکتورها</h2></div><span class="manager-filter-hint">تاریخ این فیلتر برای صدور فاکتور است؛ در تب دریافت نقدی بر اساس زمان وصول اعمال می‌شود.</span></div>';
-    echo '<nav class="manager-payment-shortcuts" aria-label="فیلتر سریع روش پرداخت"><span>نمایش بر اساس روش دریافت</span>';
+    echo '<nav class="manager-payment-shortcuts" aria-label="فیلتر سریع روش پرداخت"><span>فیلتر روش پرداخت مؤثر</span>';
     foreach([
         ['همه فاکتورها',''],
         ['شامل نقدی','cash'],
