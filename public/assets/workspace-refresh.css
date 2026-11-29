@@ -164,3 +164,40 @@
 #siteSidebar .nav-group-toggle[aria-expanded=true] .nav-group-chevron{transform:rotate(0deg)}
 #siteSidebar #primaryNav .nav-link[hidden],#siteSidebar #primaryNav .nav-group-toggle[hidden]{display:none!important}
 #siteSidebar .nav-group-toggle:focus-visible{outline:2px solid #e6d0ff;outline-offset:2px}
+
+/* Settings and user administration: safe-area aware actions and mobile ergonomics. */
+.settings-workspace,.settings-form,.settings-panel{min-width:0}
+.settings-workspace .settings-index-link:focus-visible{outline:3px solid #826bb9;outline-offset:2px}
+.settings-form .form-grid>*{min-width:0}
+.settings-form :is(input,select,textarea){box-sizing:border-box;max-width:100%;min-width:0}
+.settings-savebar{padding-bottom:max(13px,env(safe-area-inset-bottom))}
+.settings-savebar button{min-height:44px}
+.sy-user-create,.sy-user-tools{box-sizing:border-box;width:min(780px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:92dvh;overscroll-behavior:contain;scrollbar-gutter:stable}
+.sy-user-tools{width:min(640px,calc(100vw - 24px))}
+.sy-user-create :is(input,select,textarea),.sy-user-tools :is(input,select,textarea){box-sizing:border-box;width:100%;max-width:100%;min-width:0;min-height:44px}
+.sy-user-create .form-grid>*{min-width:0}
+.sy-user-create .heading,.sy-user-tools .heading{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:12px;background:#fff;border-bottom:1px solid #e5e1ed;padding:10px 0}
+.sy-user-create .heading h2,.sy-user-tools .heading h2{min-width:0;overflow-wrap:anywhere;margin:0}
+.sy-user-create .heading [data-dialog-close],.sy-user-tools .heading [data-dialog-close]{min-height:44px;min-width:62px;flex:none}
+.sy-user-create .dialog-actions{z-index:3;bottom:0;padding:12px 0 max(12px,env(safe-area-inset-bottom));box-shadow:0 -8px 18px -18px #24234555}
+.sy-user-create .dialog-actions button{min-height:44px}
+.sy-user-tools .permission-list{min-width:0}
+.sy-user-tools .permission-list label{min-width:0;overflow-wrap:anywhere}
+.sy-user-tools details>summary{cursor:pointer;min-height:44px;padding:9px 6px}
+.sy-user-tools :is(button,summary):focus-visible,.sy-user-create :is(button,input,select,textarea):focus-visible{outline:3px solid #826bb9;outline-offset:2px}
+.sy-roster .table-wrap{max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-gutter:stable}
+.sy-roster .table-wrap:focus-visible{outline:3px solid #826bb9;outline-offset:2px}
+.sy-roster .table-wrap table{min-width:680px}
+@media(max-width:620px){
+ .settings-savebar{position:sticky;bottom:0;z-index:5;margin-inline:0;padding:10px 12px max(10px,env(safe-area-inset-bottom));backdrop-filter:blur(10px);box-shadow:0 -7px 22px #25234b17}
+ .settings-savebar button{width:100%;min-height:44px}
+ .sy-user-create,.sy-user-tools{width:calc(100vw - 16px);max-width:calc(100vw - 16px);max-height:96dvh;padding:12px;scrollbar-gutter:auto}
+ .sy-user-create .choices{grid-template-columns:minmax(0,1fr)}
+ .sy-user-create .dialog-actions{display:flex;flex-wrap:wrap;gap:8px}
+ .sy-user-create .dialog-actions button{flex:1 1 42%}
+ .sy-roster .table-wrap{scrollbar-gutter:auto}
+}
+@media print{
+ .settings-savebar{position:static;box-shadow:none}
+ .sy-user-create,.sy-user-tools{display:none!important}
+}
