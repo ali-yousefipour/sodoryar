@@ -24,6 +24,10 @@
   if(!groupButtons.some(button=>button.dataset.navGroup===savedGroup))savedGroup='';
   groupButtons.forEach(button=>{
     const group=button.dataset.navGroup;
+    // Keep the active section discoverable even when its links are folded.
+    const activeLink=groupLinks(group).find(link=>link.classList.contains('active'));
+    button.classList.toggle('has-active-page',Boolean(activeLink));
+    if(activeLink)button.title='بخش فعلی: '+(activeLink.getAttribute('aria-label')||activeLink.textContent.trim());
     // All groups start folded unless this exact category was opened manually.
     groupState.set(group,group===savedGroup);
     button.addEventListener('click',()=>{
