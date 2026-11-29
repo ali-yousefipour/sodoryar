@@ -1,5 +1,7 @@
-/* Independent sidebar search: never depend on preferences or other page widgets. */
-document.addEventListener('DOMContentLoaded',()=>{
+/* Independent sidebar search: never depend on preferences or other page widgets.
+   The deferred script runs after DOM parsing, so initialize immediately to
+   avoid briefly showing every sidebar link on slower dashboard requests. */
+(()=>{
   const nav=document.getElementById('primaryNav');
   const search=document.querySelector('[data-nav-search]');
   if(!nav||!search)return;
@@ -71,7 +73,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   });
   window.addEventListener('pageshow',refresh);
   refresh();
-});
+})();
 document.addEventListener('DOMContentLoaded',()=>{
   document.querySelectorAll('[data-sy-user-search]').forEach(search=>{
     const roster=search.closest('.sy-roster');
