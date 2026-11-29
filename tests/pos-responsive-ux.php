@@ -7,10 +7,11 @@ $js=(string)file_get_contents(dirname(__DIR__).'/public/assets/pos-provider.js')
 foreach([
     'class="pos-provider-control"',
     'data-pos-provider-status role="status" aria-live="polite"',
-    "hash_file('sha256',__DIR__.'/../public/assets/pos-provider.js')",
+    "hash_file('sha256',is_file(__DIR__.'/../public/assets/pos-provider.js')",
     'class="table-wrap pos-devices-table" role="region" tabindex="0"',
     'class="app-dialog pos-edit-dialog"',
     'data-pos-edit-other',
+    "dirname(__DIR__,2).'/assets/pos-provider.js'",
 ] as $fragment) {
     if(!str_contains($markup,$fragment))throw new RuntimeException('Missing POS UI markup: '.$fragment);
 }
