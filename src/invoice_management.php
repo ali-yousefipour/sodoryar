@@ -297,7 +297,7 @@ function render_invoice_cash_receipts(int $tenant,array $f): void {
         '<p class="muted">مبنای این جدول زمان دریافت وجه است؛ مبالغ پس از استرداد واقعی محاسبه می‌شوند.</p></div>'.
         '<div class="manager-cash-summary"><span>تعداد رسیدهای نقدی: <b>'.fa_digits((string)$summary['receipt_count']).'</b></span>'.
         '<span>جمع دریافتی نقدی: <b>'.money_toman($summary['cash_received']).'</b></span></div></div>';
-    echo '<div class="manager-cash-links"><a class="button-link secondary" href="?page=invoice_manager&amp;method=cash#managerCashReceipts">فاکتورهای دارای پرداخت نقدی</a>'.
+    echo '<div class="manager-cash-links"><a class="button-link secondary" href="?page=invoice_manager&amp;view=documents&amp;method=cash">نمایش فاکتورهای نقدی</a>'.
         '<span class="muted">فاکتور نقدی قدیمیِ فاقد رسید در جمع فروش لحاظ می‌شود، نه در جمع وصول صندوق.</span></div>';
     echo '<div class="table-wrap" tabindex="0" role="region" aria-label="ریز دریافت‌های نقدی ثبت‌شده"><table><thead><tr>'.
         '<th>شماره فاکتور</th><th>تاریخ دریافت نقدی</th><th>مشتری</th><th>مسئول دریافت</th><th>مبلغ نقدی دریافت‌شده</th><th>عملیات</th></tr></thead><tbody>';
@@ -472,9 +472,10 @@ function render_invoice_management(int $tenant): void {
     // hidden legacy cash documents, without bypassing document permissions.
     if(in_array(user()['role'],['superadmin','company_admin'],true)){
         $legacyScope=invoice_listing_branch_sql($tenant,'i.branch_id');
-        $legacy=query("SELECT COUNT(*) total_cash,
-            COALESCE(SUM(CASE WHEN NOT EXISTS(SELECT 1 FROM invoice_payments p WHERE p.company_id=i.company_id AND p.invoice_id=i.id) THEN 1 ELSE 0 END),0) without_receipt
-            FROM invoices i WHERE i.company_id=? AND i.payment_type='cash'".$legacyScope,[$tenant])->fetch();
+        $legacyMissing=invoice_payment_ledger_ready()
+            ? "COALESCE(SUM(CASE WHEN NOT EXISTS(SELECT 1 FROM invoice_payments p WHERE p.company_id=i.company_id AND p.invoice_id=i.id) THEN 1 ELSE 0 END),0)"
+            : "COUNT(*)";
+        $legacy=query("SELECT COUNT(*) total_cash,".$legacyMissing." without_receipt FROM invoices i WHERE i.company_id=? AND i.payment_type='cash'".$legacyScope,[$tenant])->fetch();
         echo '<details class="manager-legacy-audit"><summary>بررسی سوابق فاکتورهای نقدی قدیمی</summary>'.
             '<p>فاکتورهای با روش اولیه نقدی در شرکت جاری: <b>'.money($legacy['total_cash']).'</b> · بدون ردیف پرداخت: <b>'.money($legacy['without_receipt']).'</b></p>'.
             '<p class="muted">اگر تعداد صفر است، فاکتور در شرکت فعلی ثبت نشده یا اطلاعات قدیمی به این پایگاه داده منتقل نشده است. اگر تعداد مثبت است، از فیلتر «فقط نقدی» و «همه تاریخ‌ها» استفاده کنید.</p></details>';
