@@ -123,6 +123,22 @@ def main() -> None:
             args=["--no-sandbox", "--disable-dev-shm-usage"],
         )
         context_a, manager_a = log_in(browser, "ci_manager_a")
+        # All sidebar categories begin folded, regardless of the active route.
+        nav_groups = manager_a.locator('#primaryNav [data-nav-group]')
+        assert nav_groups.count() > 0, "No sidebar groups rendered"
+        assert manager_a.locator('#primaryNav [data-nav-group][aria-expanded="true"]').count() == 0, (
+            "Sidebar groups must be closed by default"
+        )
+        assert manager_a.locator('#primaryNav .nav-link:visible').count() == 0, (
+            "Folded sidebar is still showing links"
+        )
+        assert manager_a.locator('#siteSidebar .sidebar-icon-sprite symbol').count() >= 20, (
+            "Sidebar SVG symbols are not embedded"
+        )
+        assert manager_a.locator('#primaryNav .nav-icon use[href^="#"]').count() > 0, (
+            "Navigation icons still depend on external SVG fragment loading"
+        )
+
         service_response=manager_a.goto(f"{ORIGIN}/?page=services")
         if manager_a.get_by_text("CI E۲E Service A").count() == 0:
             manager_a.screenshot(path=str(OUTPUT / "service-error.png"), full_page=True)
