@@ -259,6 +259,62 @@ function render_invoice_manager_detail(int $tenant,int $id): void {
     echo '</section>';
 }
 
+/**
+ * Dedicated real-cash receipt report, independent from cash-classified sales.
+ * A cash invoice lacking a payment event is a sale, NOT evidence of receipt.
+ * Filtering by date here uses the payment timestamp, not invoice issuance.
+ */
+function render_invoice_cash_receipts(int $tenant,array $f): void {
+    if (!invoice_payment_ledger_ready()) {
+        echo '<section class="card manager-cash-ledger"><h2>دریافت‌های نقدی</h2><p class="muted">دفتر دریافت‌ها هنوز فعال نیست؛ دریافت نقدی را نمی‌توان بدون رسید معتبر گزارش کرد.</p></section>';
+        return;
+    }
+    $sql=" FROM invoice_payments p
+        JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id
+        LEFT JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id
+        LEFT JOIN users u ON u.id=p.created_by AND (u.company_id=p.company_id OR u.role='superadmin')
+        WHERE p.company_id=? AND p.payment_method='cash' AND p.voided_at IS NULL";
+    $params=[$tenant];
+    if (database_table_exists('invoice_voids')) {
+        $sql.=" AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=p.company_id AND v.invoice_id=p.invoice_id)";
+    }
+    $sql.=report_branch_sql($tenant,'p.branch_id');
+    if (document_scope()==='own') { $sql.=' AND i.user_id=?'; $params[]=(int)user()['id']; }
+    if($f['date_from']!=='') { $sql.=' AND DATE(p.paid_at)>=?'; $params[]=$f['date_from']; }
+    if($f['date_to']!=='') { $sql.=' AND DATE(p.paid_at)<=?'; $params[]=$f['date_to']; }
+    if($f['user_id']!=='') { $sql.=' AND i.user_id=?'; $params[]=(int)$f['user_id']; }
+    if($f['q']!=='') {
+        $sql.=" AND (i.invoice_number LIKE ? OR c.national_code LIKE ? OR c.first_name LIKE ? OR c.last_name LIKE ?)";
+        $params=array_merge($params,array_fill(0,4,'%'.$f['q'].'%'));
+    }
+    $net=invoice_net_payment_sql('p');
+    $summary=query("SELECT COUNT(p.id) receipt_count,COALESCE(SUM($net),0) cash_received".$sql,$params)->fetch();
+    $receipts=query("SELECT p.id,p.invoice_id,p.paid_at,p.amount,$net AS received_amount,i.invoice_number,
+        i.invoice_date,c.first_name,c.last_name,COALESCE(u.full_name,'—') cashier_name
+        ".$sql." ORDER BY p.paid_at DESC,p.id DESC LIMIT 30",$params)->fetchAll();
+    echo '<section class="card manager-cash-ledger" id="managerCashReceipts" aria-labelledby="managerCashTitle">';
+    echo '<div class="heading manager-cash-heading"><div><h2 id="managerCashTitle">ریز دریافت‌های نقدی واقعی</h2>'.
+        '<p class="muted">مبنای این جدول زمان دریافت وجه است؛ مبالغ پس از استرداد واقعی محاسبه می‌شوند.</p></div>'.
+        '<div class="manager-cash-summary"><span>تعداد رسیدهای نقدی: <b>'.fa_digits((string)$summary['receipt_count']).'</b></span>'.
+        '<span>جمع دریافتی نقدی: <b>'.money_toman($summary['cash_received']).'</b></span></div></div>';
+    echo '<div class="manager-cash-links"><a class="button-link secondary" href="?page=invoice_manager&amp;method=cash#managerCashReceipts">فاکتورهای دارای پرداخت نقدی</a>'.
+        '<span class="muted">فاکتور نقدی قدیمیِ فاقد رسید در جمع فروش لحاظ می‌شود، نه در جمع وصول صندوق.</span></div>';
+    echo '<div class="table-wrap" tabindex="0" role="region" aria-label="ریز دریافت‌های نقدی ثبت‌شده"><table><thead><tr>'.
+        '<th>شماره فاکتور</th><th>تاریخ دریافت نقدی</th><th>مشتری</th><th>مسئول دریافت</th><th>مبلغ نقدی دریافت‌شده</th><th>عملیات</th></tr></thead><tbody>';
+    foreach($receipts as $receipt){
+        echo '<tr><td>'.e(display_financial_reference($receipt['invoice_number'])).'</td>'.
+            '<td>'.e(jalali_datetime($receipt['paid_at'])).'</td>'.
+            '<td>'.e(trim((string)$receipt['first_name'].' '.(string)$receipt['last_name'])?:'—').'</td>'.
+            '<td>'.e($receipt['cashier_name']).'</td>'.
+            '<td><strong>'.money_toman($receipt['received_amount']).'</strong></td>'.
+            '<td><a class="button-link secondary small" href="?page=invoice_manager&amp;detail='.(int)$receipt['invoice_id'].'">مشاهده فاکتور</a></td></tr>';
+    }
+    if(!$receipts) echo '<tr><td colspan="6">در این بازه، دریافت نقدی ثبت‌شده‌ای یافت نشد. در صورت وجود فاکتور نقدی، ردیف پرداخت آن را بررسی کنید.</td></tr>';
+    echo '</tbody></table></div>';
+    if((int)$summary['receipt_count']>30)echo '<p class="muted">۳۰ دریافت آخر نمایش داده شده است؛ برای محدودکردن نتایج از بازه تاریخ بالای صفحه استفاده کنید.</p>';
+    echo '</section>';
+}
+
 function render_invoice_management(int $tenant): void {
     if(isset($_GET['detail'])){render_invoice_manager_detail($tenant,(int)$_GET['detail']);return;}
     require_permission('invoices.view');
@@ -353,6 +409,7 @@ function render_invoice_management(int $tenant): void {
     if(can('reports.view')) echo '<a class="button-link secondary" href="?page=reports">گزارش‌های مالی و اکسل تراکنش‌ها</a>';
 
     echo '</div></form>';
+    render_invoice_cash_receipts($tenant,$f);
     if (can('reports.export')) {
         $exportHeaders=[
             'row'=>'ردیف','number'=>'شماره فاکتور','date'=>'تاریخ شمسی','customer'=>'مشتری',
