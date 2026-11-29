@@ -181,7 +181,7 @@ function invoice_payment_report(int $tenant,array $filter,int $limit=200): array
         'summary'=>['transaction_count'=>0,'cash_paid'=>0,'pos_paid'=>0],
         'rows'=>[]
     ];
-    $sql=' FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id LEFT JOIN users u ON u.id=p.created_by AND (u.company_id=i.company_id OR u.role=\'superadmin\') WHERE p.company_id=? AND p.voided_at IS NULL';
+    $sql=' FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id LEFT JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id LEFT JOIN users u ON u.id=p.created_by AND (u.company_id=i.company_id OR u.role=\'superadmin\') WHERE p.company_id=? AND p.voided_at IS NULL';
     $params=[$tenant];
     [$resourceSql,$resourceParams]=report_payment_resources($filter);
     $sql.=$resourceSql;array_push($params,...$resourceParams);
@@ -194,7 +194,7 @@ function invoice_payment_report(int $tenant,array $filter,int $limit=200): array
     if ($filter['invoice_number']!=='') {$sql.=' AND i.invoice_number LIKE ?';$params[]='%'.$filter['invoice_number'].'%';}
     if ($filter['payment_type']!=='') {$sql.=' AND p.payment_method=?';$params[]=$filter['payment_type'];}
     if ($filter['user_id']!=='') {$sql.=' AND p.created_by=?';$params[]=(int)$filter['user_id'];}
-    $summary=query('SELECT COUNT(p.id) transaction_count, COALESCE(SUM(CASE WHEN p.payment_method=\'cash\' THEN p.amount ELSE 0 END),0) cash_paid,COALESCE(SUM(CASE WHEN p.payment_method=\'pos\' THEN p.amount ELSE 0 END),0) pos_paid'.$sql,$params)->fetch();
+    $summary=query('SELECT COUNT(p.id) transaction_count, COALESCE(SUM(CASE WHEN p.payment_method=\'cash\' THEN '.invoice_net_payment_sql('p').' ELSE 0 END),0) cash_paid,COALESCE(SUM(CASE WHEN p.payment_method=\'pos\' THEN '.invoice_net_payment_sql('p').' ELSE 0 END),0) pos_paid'.$sql,$params)->fetch();
     $rows=query('SELECT p.id,p.payment_method,p.amount,p.tracking_number,p.reference_number,p.paid_at,p.terminal_id,i.invoice_number,i.id invoice_id,c.national_code,CONCAT(c.first_name,\' \',c.last_name) customer,COALESCE(u.full_name,\'—\') operator_name'.$sql.' ORDER BY p.paid_at DESC,p.id DESC LIMIT '.(int)$limit,$params)->fetchAll();
     return ['summary'=>$summary,'rows'=>$rows];
 }
