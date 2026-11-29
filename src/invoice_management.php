@@ -55,6 +55,8 @@ function invoice_management_data(int $tenant,array $f,bool $exportAll=false): ar
         ? ' LEFT JOIN (SELECT company_id,invoice_id, SUM('.invoice_net_payment_sql().') paid, SUM(payment_method=\'cash\') cash_count,SUM(payment_method=\'pos\') pos_count, SUM(CASE WHEN payment_method=\'cash\' THEN '.invoice_net_payment_sql().' ELSE 0 END) cash_amount,SUM(CASE WHEN payment_method=\'pos\' THEN '.invoice_net_payment_sql().' ELSE 0 END) pos_amount,COUNT(*) payment_count FROM invoice_payments WHERE company_id='.(int)$tenant.' AND voided_at IS NULL GROUP BY company_id,invoice_id) pay ON pay.company_id=i.company_id AND pay.invoice_id=i.id'
         : '';
     $paidExpr=$hasLedger?'COALESCE(pay.paid,0)':'i.total_amount';
+    // A corrected receipt supersedes the original invoice method. Only invoices with
+    // no active receipt may fall back to their legacy method for document discovery.
     $cashCount=$hasLedger?"CASE WHEN COALESCE(pay.payment_count,0)=0 AND i.payment_type='cash' THEN 1 ELSE COALESCE(pay.cash_count,0) END":"IF(i.payment_type='cash',1,0)";
     $posCount=$hasLedger?"CASE WHEN COALESCE(pay.payment_count,0)=0 AND i.payment_type='pos' THEN 1 ELSE COALESCE(pay.pos_count,0) END":"IF(i.payment_type='pos',1,0)";
     $cashAmount=$hasLedger?'COALESCE(pay.cash_amount,0)':"IF(i.payment_type='cash',i.total_amount,0)";
@@ -84,13 +86,13 @@ function invoice_management_data(int $tenant,array $f,bool $exportAll=false): ar
     if ($f['status']==='void') $source.=' AND ('.$voidExpr.')';
     if ($f['settlement']==='paid') $source.=' AND ('.$paidExpr.')>=i.total_amount';
     if ($f['settlement']==='due') $source.=' AND ('.$paidExpr.')<i.total_amount';
-    if ($f['method']==='cash') $source.=' AND (('.$cashCount.')>0 OR i.payment_type=\'cash\')';
-    if ($f['method']==='pos') $source.=' AND (('.$posCount.')>0 OR i.payment_type=\'pos\')';
+    if ($f['method']==='cash') $source.=' AND ('.$cashCount.')>0';
+    if ($f['method']==='pos') $source.=' AND ('.$posCount.')>0';
     if ($f['method']==='mixed') $source.=' AND ('.$cashCount.')>0 AND ('.$posCount.')>0';
     // Financial KPIs exclude voided invoices but retain filtered table counts.
     $summary=query('SELECT COUNT(*) invoice_count,'.
         ' COALESCE(SUM(CASE WHEN NOT ('.$voidExpr.') THEN i.total_amount ELSE 0 END),0) invoiced,'.
-        ' COALESCE(SUM(CASE WHEN NOT ('.$voidExpr.') AND (('.$cashCount.')>0 OR i.payment_type=\'cash\') THEN i.total_amount ELSE 0 END),0) cash_document_total,'.
+        ' COALESCE(SUM(CASE WHEN NOT ('.$voidExpr.') AND ('.$cashCount.')>0 THEN i.total_amount ELSE 0 END),0) cash_document_total,'.
         ' COALESCE(SUM(CASE WHEN NOT ('.$voidExpr.') THEN ('.$paidExpr.') ELSE 0 END),0) received,'.
         ' COALESCE(SUM(CASE WHEN NOT ('.$voidExpr.') THEN ('.$cashAmount.') ELSE 0 END),0) cash_total,'.
         ' COALESCE(SUM(CASE WHEN NOT ('.$voidExpr.') THEN ('.$posAmount.') ELSE 0 END),0) pos_total,'.
@@ -334,7 +336,7 @@ function render_invoice_cash_receipts(int $tenant,array $f): void {
 function invoice_management_method_label(array $invoice): string {
     $cash=(int)($invoice['cash_count']??0);
     $pos=(int)($invoice['pos_count']??0);
-    $label=$cash>0 && $pos>0?'ترکیبی':($pos>0?'کارتخوان':'نقدی');
+    $label=$cash>0 && $pos>0?'ترکیبی':($pos>0?'کارتخوان':($cash>0?'نقدی':((string)($invoice['payment_type']??'')==='pos'?'کارتخوان (بدون دریافت ثبت‌شده)':'نقدی (بدون دریافت ثبت‌شده)')));
     $original=(string)($invoice['payment_type']??'');
     if($cash===0 && $pos>0 && $original==='cash')return $label.' (ثبت اولیه نقدی)';
     if($pos===0 && $cash>0 && $original==='pos')return $label.' (ثبت اولیه کارتخوان)';
