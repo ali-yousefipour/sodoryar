@@ -43,6 +43,8 @@ $voidSource=(string)file_get_contents(dirname(__DIR__).'/src/expense_settlement.
 $expenseSource=(string)file_get_contents(dirname(__DIR__).'/src/expenses.php');
 if(!str_contains($returnSource,'$returned=invoice_checked_total(query(')
     ||!str_contains($returnSource,'$returned=invoice_checked_sum($returned,invoice_checked_total(')
+    ||!str_contains($voidSource,'$settled=invoice_checked_total(query(')
+    ||!str_contains($voidSource,'invoice_checked_total($old[\'amount\'])!==$amount')
     ||!str_contains($voidSource,'$paid=invoice_checked_total(query(')
     ||!str_contains($voidSource,'$refunded=expense_returns_ready()?invoice_checked_total(query(')
     ||!str_contains($expenseSource, "if(invoice_checked_total(\$p['amount'])>cashbox_expected_cash("))
