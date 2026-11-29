@@ -1550,9 +1550,38 @@ function render_invoices(int $tenant, int $limit): void {
     $voidColumn=database_table_exists('invoice_voids')?'v.reason AS void_reason, v.voided_at':'NULL AS void_reason, NULL AS voided_at';
     $voidJoin=database_table_exists('invoice_voids')?' LEFT JOIN invoice_voids v ON v.invoice_id=i.id AND v.company_id=i.company_id':'';
     $own=document_scope()==='own';
-    $rows=query('SELECT i.id,i.invoice_number,i.total_amount,i.payment_type,i.pos_ref,i.invoice_date,i.created_at,c.first_name,c.last_name,'.$voidColumn.' FROM invoices i LEFT JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id'.$voidJoin.' WHERE i.company_id=?'.($own?' AND i.user_id=?':'').invoice_listing_branch_sql($tenant,'i.branch_id').($voidJoin!==''?' AND v.invoice_id IS NULL':'').' ORDER BY i.id DESC LIMIT '.(int)$limit,$own?[$tenant,user()['id']]:[$tenant])->fetchAll();
-    $paymentsByInvoice=[];
     $ledger=invoice_payment_ledger_ready();
+    $method=$_GET['recent_method']??'';
+    if(!is_string($method)||!in_array($method,['','cash','pos'],true))$method='';
+    $recentPage=filter_var(ascii_digits((string)($_GET['recent_page']??'1')),FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+    $recentPage=$recentPage?min(100000,$recentPage):1;
+    $pageSize=$method===''?max(8,min(20,$limit)):20;
+    $scope=' WHERE i.company_id=?'.($own?' AND i.user_id=?':'').invoice_listing_branch_sql($tenant,'i.branch_id').
+        ($voidJoin!==''?' AND v.invoice_id IS NULL':'');
+    $params=$own?[$tenant,(int)user()['id']]:[$tenant];
+    if($method!==''){
+        // Historical method and actual receipts are both discoverable.
+        // This is a DOCUMENT search; cash-register receipts remain ledger-only.
+        $scope.=" AND (i.payment_type='".$method."'";
+        if($ledger)$scope.=" OR EXISTS(SELECT 1 FROM invoice_payments pm WHERE pm.company_id=i.company_id AND pm.invoice_id=i.id AND pm.payment_method='".$method."' AND pm.voided_at IS NULL)";
+        $scope.=')';
+    }
+    $count=(int)query('SELECT COUNT(*) FROM invoices i'.$voidJoin.$scope,$params)->fetchColumn();
+    $lastPage=max(1,(int)ceil($count/$pageSize));
+    $recentPage=min($recentPage,$lastPage);
+    $offset=($recentPage-1)*$pageSize;
+    $rows=query('SELECT i.id,i.invoice_number,i.total_amount,i.payment_type,i.pos_ref,i.invoice_date,i.created_at,c.first_name,c.last_name,'.$voidColumn.
+        ' FROM invoices i LEFT JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id'.$voidJoin.$scope.
+        ' ORDER BY i.id DESC LIMIT '.(int)$pageSize.' OFFSET '.(int)$offset,$params)->fetchAll();
+    $recentUrl=static function(string $methodValue,int $page=1): string{
+        return '?'.http_build_query(['page'=>'invoices','recent_method'=>$methodValue,'recent_page'=>$page]);
+    };
+    echo '<nav class="invoice-recent-filters" aria-label="فیلتر سوابق فاکتورها"><span>سوابق فاکتورها:</span>';
+    foreach([['','همه فاکتورها'],['cash','نقدی (شامل قدیمی‌ها)'],['pos','کارتخوان']] as [$value,$title]){
+        echo '<a class="button-link '.($value===$method?'invoice-recent-current':'secondary').'" href="'.e($recentUrl($value)).'"'.($value===$method?' aria-current="page"':'').'>'.e($title).'</a>';
+    }
+    echo '<span class="invoice-recent-count">'.fa_digits((string)$count).' فاکتور یافت شد</span></nav>';
+    $paymentsByInvoice=[];
     if ($ledger && $rows) {
         $invoiceIds=array_map(static fn($invoice)=>(int)$invoice['id'],$rows);
         $placeholders=implode(',',array_fill(0,count($invoiceIds),'?'));
@@ -1586,7 +1615,15 @@ function render_invoices(int $tenant, int $limit): void {
         }
         echo '</td></tr>';
     }
+    if(!$rows)echo '<tr><td colspan="8">فاکتوری با روش انتخاب‌شده در سوابق مجاز یافت نشد. شرکت فعال و فیلتر روش پرداخت را بررسی کنید.</td></tr>';
     echo '</tbody></table></div>';
+    if($lastPage>1){
+        echo '<nav class="invoice-recent-pagination" aria-label="صفحه‌بندی سوابق">';
+        if($recentPage>1)echo '<a class="button-link secondary" href="'.e($recentUrl($method,$recentPage-1)).'">صفحه قبل</a>';
+        echo '<span>صفحه '.fa_digits((string)$recentPage).' از '.fa_digits((string)$lastPage).'</span>';
+        if($recentPage<$lastPage)echo '<a class="button-link secondary" href="'.e($recentUrl($method,$recentPage+1)).'">صفحه بعد</a>';
+        echo '</nav>';
+    }
 }
 
 /** Editable payment allocation; changes are always audit-preserving replacements. */
