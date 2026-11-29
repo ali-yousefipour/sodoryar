@@ -37,14 +37,27 @@ def main():
         expect(expenses_group).to_have_attribute('aria-expanded', 'true')
         expect(page.get_by_role('link', name='هزینه‌ها', exact=True)).to_be_visible()
         page.locator('#expenseOpen').click()
+        expect(page.locator('#expenseStep')).to_contain_text('مرحله ۱ از ۴')
+        expect(page.locator('#expenseDialog')).to_have_attribute('aria-labelledby', 'expenseDialogTitle')
         for width in (320, 390, 768, 1440):
             page.set_viewport_size({'width': width, 'height': 844})
             assert page.locator('#expenseDialog').evaluate('(el) => el.scrollWidth <= el.clientWidth + 2'), f'Dialog overflow at {width}'
+            assert page.locator('#expenseDialog').evaluate('(el) => el.getBoundingClientRect().width <= innerWidth'), f'Dialog wider than viewport at {width}'
+            expect(page.locator('#expenseCancel')).to_be_in_viewport()
             expect(page.get_by_label('عنوان', exact=True)).to_be_visible()
+        # Keyboard and close controls must return focus to the invoking action.
+        page.locator('[data-expense-close]').click()
+        expect(page.locator('#expenseDialog')).to_be_hidden()
+        expect(page.locator('#expenseOpen')).to_be_focused()
+        page.locator('#expenseOpen').click()
         page.set_viewport_size({'width': 390, 'height': 844})
         page.get_by_label('عنوان', exact=True).fill('CI browser personal tea')
         page.locator('#expenseNext').click()
         page.locator('#expenseItems input[name$="[title]"]').fill('چای')
+        page.locator('[data-price]').fill('۰')
+        page.locator('#expenseNext').click()
+        expect(page.locator('#expenseWizardError')).to_contain_text('جمع نهایی')
+        expect(page.locator('#expenseWizardError')).to_be_focused()
         page.locator('[data-price]').fill('۲۰۰٬۰۰۰')
         page.screenshot(path=str(OUTPUT / 'expense-wizard-mobile.png'), full_page=True)
         page.locator('#expenseNext').click()
