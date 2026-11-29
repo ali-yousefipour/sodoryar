@@ -489,7 +489,28 @@ function render_invoice_management(int $tenant): void {
         $legacy=query("SELECT COUNT(*) total_cash,".$legacyMissing." without_receipt FROM invoices i WHERE i.company_id=? AND i.payment_type='cash'".$legacyScope,[$tenant])->fetch();
         echo '<details class="manager-legacy-audit"><summary>بررسی سوابق فاکتورهای نقدی قدیمی</summary>'.
             '<p>فاکتورهای با روش اولیه نقدی در شرکت جاری: <b>'.money($legacy['total_cash']).'</b> · بدون ردیف پرداخت: <b>'.money($legacy['without_receipt']).'</b></p>'.
-            '<p class="muted">اگر تعداد صفر است، فاکتور در شرکت فعلی ثبت نشده یا اطلاعات قدیمی به این پایگاه داده منتقل نشده است. اگر تعداد مثبت است، از فیلتر «فقط نقدی» و «همه تاریخ‌ها» استفاده کنید.</p></details>';
+            '<p class="muted">اگر تعداد صفر است، فاکتور در شرکت فعلی ثبت نشده یا اطلاعات قدیمی به این پایگاه داده منتقل نشده است. اگر تعداد مثبت است، از فیلتر «فقط نقدی» و «همه تاریخ‌ها» استفاده کنید.</p>';
+        if(is_super()){
+            // Superadmin may investigate other company inventories; no tenant
+            // context is silently changed and each switch still requires CSRF.
+            $companyCash=query("SELECT c.id,c.name,COUNT(i.id) cash_count
+                FROM companies c LEFT JOIN invoices i ON i.company_id=c.id AND i.payment_type='cash'
+                WHERE c.is_active=1 GROUP BY c.id,c.name HAVING COUNT(i.id)>0
+                ORDER BY cash_count DESC,c.id DESC LIMIT 50")->fetchAll();
+            if($companyCash){
+                echo '<h3>شرکت‌های دارای سابقه فاکتور نقدی</h3>'.
+                    '<p class="muted">ممکن است فاکتورهای موردنظر در شرکت دیگری ثبت شده باشند. تغییر شرکت فقط با تأیید مدیر کل انجام می‌شود.</p>'.
+                    '<div class="table-wrap"><table><thead><tr><th>شرکت</th><th>تعداد فاکتور نقدی</th><th>بررسی</th></tr></thead><tbody>';
+                foreach($companyCash as $company){
+                    echo '<tr><td>'.e($company['name']).'</td><td>'.money($company['cash_count']).'</td><td>';
+                    if((int)$company['id']===$tenant)echo 'شرکت فعلی';
+                    else echo '<form method="post">'.csrf_field().'<input type="hidden" name="action" value="select_company"><input type="hidden" name="company_id" value="'.(int)$company['id'].'"><button class="secondary small">ورود به شرکت</button></form>';
+                    echo '</td></tr>';
+                }
+                echo '</tbody></table></div>';
+            }
+        }
+        echo '</details>';
     }
     echo '<section data-manager-panel="cash" class="manager-tab-panel"'.($view!=='cash'?' hidden':'').'>';
     render_invoice_cash_receipts($tenant,$f);
