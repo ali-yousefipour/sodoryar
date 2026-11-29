@@ -14,7 +14,7 @@ if($recent===false || $management===false
     || !str_contains($management,'LEFT JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id')
     || !str_contains($management,"invoice_listing_branch_sql(\$tenant,'i.branch_id')")
     || !str_contains($management,"COALESCE(pay.payment_count,0)=0 AND i.payment_type='cash'")
-    || !str_contains($reporting,'i.branch_id IS NULL AND i.user_id=')) {
+    || !str_contains($reporting,"\$column.' IS NULL AND '.\$alias.'.user_id=")) {
     throw new RuntimeException('Cash and legacy invoices may disappear from recent or management lists.');
 }
 if(!str_contains($index,'sidebar-icon-sprite')
