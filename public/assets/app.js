@@ -360,6 +360,19 @@ document.addEventListener('DOMContentLoaded',()=>{
         // Search can return no matches; never silently select an unrelated user.
       }
     };
+    const resetUserSearch=()=>{
+      if(userSearch)userSearch.value='';
+      allUsers.forEach(option=>{option.hidden=false;});
+      // Restore the original DOM order and placeholder for every modal opening.
+      editUser.replaceChildren(...(placeholder?[placeholder]:[]),...allUsers);
+    };
+    document.querySelectorAll('[data-dialog-open="userEdit"]').forEach(button=>{
+      button.addEventListener('click',()=>{
+        resetUserSearch();
+        editUser.value='';
+        editUser.dispatchEvent(new Event('change'));
+      });
+    });
     userSearch?.addEventListener('input',filterUsers);
     userSearch?.addEventListener('keydown',event=>{
       if(event.key==='Escape'&&userSearch.value){userSearch.value='';filterUsers();event.preventDefault();}
@@ -377,9 +390,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     document.getElementById('editUserActive').checked=choice.dataset.active==='1';
   });
     document.querySelectorAll('[data-edit-user-id]').forEach(button=>button.addEventListener('click',()=>{
-      if(userSearch)userSearch.value='';
-      allUsers.forEach(option=>{option.hidden=false;});
-      editUser.replaceChildren(...(placeholder?[placeholder]:[]),...allUsers);
+      resetUserSearch();
       editUser.value=button.dataset.editUserId;
       editUser.dispatchEvent(new Event('change'));
       document.getElementById('userEdit')?.showModal();
