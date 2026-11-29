@@ -18,6 +18,8 @@ const base = process.env.SODORYAR_BASE_URL || 'https://taxiranico.ir';
 const state = process.env.SODORYAR_STORAGE_STATE;
 const out = resolve(process.env.SODORYAR_AUDIT_OUT || 'visual-audit-output');
 const browsers = { chromium, firefox, webkit };
+const selectedBrowsers = (process.env.SODORYAR_AUDIT_BROWSERS || 'chromium,firefox,webkit')
+  .split(',').map(value=>value.trim()).filter(value=>value in browsers);
 const pages = [
   'dashboard','companies','branches','branch_users','bank_accounts',
   'users','roles','customers','driver_account','services','invoices',
@@ -29,16 +31,22 @@ const sizes = [
   { width:320, height:740 },{ width:375,height:812 },
   { width:390,height:844 },{ width:768,height:1024 },
   { width:1024,height:768 },{ width:1440,height:900 }
-];
+].filter(size=>!process.env.SODORYAR_AUDIT_WIDTHS ||
+  process.env.SODORYAR_AUDIT_WIDTHS.split(',').map(Number).includes(size.width));
+const selectedPages = process.env.SODORYAR_AUDIT_PAGES
+  ? pages.filter(page=>process.env.SODORYAR_AUDIT_PAGES.split(',').map(s=>s.trim()).includes(page))
+  : pages;
+const pauseMs = Math.min(3000,Math.max(0,Number(process.env.SODORYAR_AUDIT_DELAY_MS || 250) || 0));
 const findings=[];
 const safeName = s => s.replace(/[^a-z0-9_-]/gi,'_').slice(0,80);
 const record = item => findings.push(item);
 await mkdir(out,{recursive:true});
-if (!state) {
-  console.error('SODORYAR_STORAGE_STATE is required for authenticated UI coverage.');
+if (!state || !selectedBrowsers.length || !selectedPages.length || !sizes.length) {
+  console.error('A valid SODORYAR_STORAGE_STATE and non-empty browser/page/width selection are required.');
   process.exitCode=2;
 } else {
-  for (const [browserName,launcher] of Object.entries(browsers)) {
+  for (const browserName of selectedBrowsers) {
+    const launcher=browsers[browserName];
     let browser;
     try {
       browser=await launcher.launch({headless:true});
@@ -52,7 +60,8 @@ if (!state) {
         page.setDefaultTimeout(6000);
         const errors=[];
         page.on('pageerror',error=>errors.push(error.message));
-        for (const section of pages) {
+        for (const section of selectedPages) {
+          if(pauseMs)await new Promise(done=>setTimeout(done,pauseMs));
           const target=new URL(base);
           target.searchParams.set('page',section);
           const name=safeName(browserName+'-'+size.width+'-'+section);
@@ -78,7 +87,7 @@ if (!state) {
               httpStatus:response?.status()??null,overflow,...metrics});
             await page.screenshot({path:resolve(out,name+'.png'),fullPage:true,
               animations:'disabled'});
-            if(overflow || !response?.ok()) continue;
+            if(!response?.ok()) continue;
             // Open only declarative dialogs. Never submit or mutate financial data.
             const openers=page.locator('[data-dialog-open]');
             const count=Math.min(await openers.count(),20);
@@ -94,10 +103,14 @@ if (!state) {
                   const dm=await dialog.evaluate(el=>({
                     width:el.clientWidth,scrollWidth:el.scrollWidth,
                     height:el.clientHeight,scrollHeight:el.scrollHeight,
-                    title:el.querySelector('h1,h2,h3')?.textContent?.trim()||''
+                    title:el.querySelector('h1,h2,h3')?.textContent?.trim()||'',
+                    accessibleName:!!(el.getAttribute('aria-label') ||
+                      (el.getAttribute('aria-labelledby') &&
+                       document.getElementById(el.getAttribute('aria-labelledby'))))
                   }));
                   record({browser:browserName,size:size.width,section,
-                    status:dm.scrollWidth>dm.width+2?'dialog-overflow':'dialog-captured',
+                    status:dm.scrollWidth>dm.width+2?'dialog-overflow':
+                      !dm.accessibleName?'dialog-missing-label':'dialog-captured',
                     dialogId:id,...dm});
                   await page.screenshot({path:resolve(out,name+'-dialog-'+i+'.png'),
                     animations:'disabled'});
