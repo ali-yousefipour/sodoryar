@@ -14,13 +14,15 @@ document.addEventListener('DOMContentLoaded',()=>{
   const groupButtons=sections.filter(section=>section.matches('[data-nav-group]'));
   const groupState=new Map();
   const groupLinks=group=>links.filter(link=>link.dataset.navCategory===group);
-  const storageKey='sodoryar-nav-groups-v2';
+  // Versioned state discards legacy "open every group" preferences.
+  const storageKey='sodoryar-nav-groups-v3';
   let saved={};
   try{saved=JSON.parse(sessionStorage.getItem(storageKey)||'{}')||{};}catch{}
   groupButtons.forEach(button=>{
     const group=button.dataset.navGroup;
-    const active=groupLinks(group).some(link=>link.classList.contains('active'));
-    groupState.set(group,active||saved[group]===true);
+    // Default is closed even when a page inside this group is active.
+    // Only deliberate user expansion should survive navigation.
+    groupState.set(group,saved[group]===true);
     button.addEventListener('click',()=>{
       groupState.set(group,!groupState.get(group));
       try{sessionStorage.setItem(storageKey,JSON.stringify(Object.fromEntries(groupState)));}catch{}
@@ -44,7 +46,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       section.hidden=searching&&!matches;
       if(group) section.setAttribute('aria-expanded',String(searching?matches:!!groupState.get(group)));
     });
-    if(empty)empty.hidden=count!==0;
+    if(empty)empty.hidden=!searching||count!==0;
     if(status)status.textContent=searching?String(count).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)])+' بخش پیدا شد':'';
     if(searching)nav.scrollTop=0;
   };
@@ -167,7 +169,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       collapseButton.setAttribute('title',label);
       collapseButton.setAttribute('aria-expanded',String(!sidebarCollapsed));
       const icon=collapseButton.querySelector('use');
-      if(icon)icon.setAttribute('href','assets/sidebar-icons.svg#'+(sidebarCollapsed?'panel-expand':'panel-collapse'));
+      if(icon)icon.setAttribute('href','#'+(sidebarCollapsed?'panel-expand':'panel-collapse'));
     }
     if(persist)window.sodoryarPrefs?.save('sidebar_collapsed',sidebarCollapsed);
   };
