@@ -145,6 +145,20 @@ def main():
         expect(page.get_by_text('CI corrected draft with receipt', exact=False).first).to_be_visible()
         # Every report exports the same complete totals shown in its filtered UI.
         page.goto(f'{ORIGIN}/?page=expense_reports')
+        # The specialized report keeps exports reachable and tables scrollable.
+        expect(page.locator('.expense-report-workspace')).to_be_visible()
+        expect(page.locator('.expense-report-actions button').first).to_be_visible()
+        expect(page.locator('.expense-report-results')).to_have_attribute('tabindex', '0')
+        for width in (320, 390, 768, 1440):
+            page.set_viewport_size({'width': width, 'height': 844})
+            assert page.locator('.expense-report-workspace').evaluate(
+                '(el) => el.getBoundingClientRect().width <= innerWidth + 2'
+            ), f'Expense report form exceeds viewport at {width}px'
+            assert page.locator('.expense-report-results').evaluate(
+                '(el) => el.getBoundingClientRect().width <= innerWidth + 2'
+            ), f'Expense report table escapes viewport at {width}px'
+            expect(page.locator('.expense-report-actions button').first).to_be_visible()
+        page.set_viewport_size({'width': 390, 'height': 844})
         report_types = page.locator('select[name="report"] option').evaluate_all('(options) => options.map(o => o.value)')
         assert len(report_types) == 19
         ns = {'s': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
