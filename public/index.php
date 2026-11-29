@@ -1431,9 +1431,8 @@ foreach($invoiceTerminals as $terminal): if(branches_ready()&&!in_array((int)$te
 <?php render_individual_payment_receipt((int)$tenant,(int)($_GET['id']??0)); ?>
 <?php elseif($page==='receipt'): ?>
 <?php
-$invoice=query('SELECT i.*,c.first_name,c.last_name,c.national_code FROM invoices i JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id WHERE i.id=? AND i.company_id=?',[(int)($_GET['id']??0),$tenant])->fetch();
+$invoice=query('SELECT i.*,c.first_name,c.last_name,c.national_code FROM invoices i LEFT JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id WHERE i.id=? AND i.company_id=?'.invoice_listing_branch_sql((int)$tenant,'i.branch_id'),[(int)($_GET['id']??0),$tenant])->fetch();
 if ($invoice) require_document_owner((int)$invoice['user_id']);
-if ($invoice) invoice_assert_branch_access((int)$tenant,(int)$invoice['id']);
 $selectedTemplate=query('SELECT id,title,paper_type,header_text,footer_text,logo_path,layout_json FROM print_templates WHERE company_id=? ORDER BY is_default DESC,id DESC LIMIT 1',[$tenant])->fetch();
 $templateStyle=$selectedTemplate?json_decode((string)$selectedTemplate['layout_json'],true):[];
 $companyPrintDetails=query("SELECT setting_key,setting_value FROM app_settings WHERE company_id=? AND setting_key IN ('company_phone','company_address')",[$tenant])->fetchAll(PDO::FETCH_KEY_PAIR);
@@ -1454,7 +1453,7 @@ $voidRecord=database_table_exists('invoice_voids')?query('SELECT reason,voided_a
 <?php if($section==='header'): ?><?php if($selectedTemplate && $selectedTemplate['logo_path']): ?><img class="receipt-logo" src="?page=template_logo&amp;id=<?=e($selectedTemplate['id'])?>" alt="لوگوی شرکت"><?php endif; ?><h1><?=e($selectedTemplate['header_text']??'فاکتور خدمات')?></h1><p><?=e($companyName)?></p><?php if(!empty($companyPrintDetails['company_phone'])): ?><p class="receipt-contact">تلفن: <?=e(fa_digits($companyPrintDetails['company_phone']))?></p><?php endif; ?><?php if(!empty($companyPrintDetails['company_address'])): ?><p class="receipt-contact">نشانی: <?=e($companyPrintDetails['company_address'])?></p><?php endif; ?>
 <?php elseif($section==='invoice_number'): ?><p>شماره فاکتور: <?=e(display_financial_reference($invoice['invoice_number']))?></p>
 <?php elseif($section==='date'): ?><p>تاریخ فاکتور: <?=e(jalali_datetime(($invoice['invoice_date']??null) ?: $invoice['created_at'],true))?></p>
-<?php elseif($section==='customer'): ?><p>تاکسیران: <?=e($invoice['first_name'].' '.$invoice['last_name'])?> | کد ملی: <?=e(fa_digits($invoice['national_code']))?></p>
+<?php elseif($section==='customer'): ?><p>تاکسیران: <?=e($invoice['first_name'].' '.$invoice['last_name'])?> | کد ملی: <?=e(fa_digits((string)$invoice['national_code']))?></p>
 <?php elseif($section==='items'): ?><table><thead><tr><th>خدمت</th><th>مبلغ</th></tr></thead><tbody><?php foreach(query('SELECT service_title,price FROM invoice_items WHERE invoice_id=? AND company_id=?',[$invoice['id'],$tenant])->fetchAll() as $i): ?><tr><td><?=e($i['service_title'])?></td><td><?=money_toman($i['price'])?></td></tr><?php endforeach; ?></tbody></table>
 <?php elseif($section==='total'): ?><h2>جمع کل: <?=money_toman($invoice['total_amount'])?></h2><p class="receipt-amount-words">مبلغ به حروف: <?=e(toman_in_words($invoice['total_amount']))?></p>
 <?php elseif($section==='payment'): ?>
@@ -1600,6 +1599,7 @@ function render_invoices(int $tenant, int $limit): void {
         $paidAmount=0;foreach($actualPayments as $payment)$paidAmount=invoice_checked_sum($paidAmount,invoice_checked_total($payment['refundable']));
         $balance=$ledger?max(0,(int)$r['total_amount']-$paidAmount):0;
         $payLabel=count($methods)>1?'ترکیبی':(($methods[0]??$r['payment_type'])==='cash'?'نقدی':'کارتخوان');
+        if(count($methods)===1 && $methods[0]!==$r['payment_type']) $payLabel.=$r['payment_type']==='cash'?' (ثبت اولیه نقدی)':' (ثبت اولیه کارتخوان)';
         $payLabel.=count($actualPayments)>1?' ('.fa_digits((string)count($actualPayments)).' تراکنش)':'';
         echo '<tr><td>'.e(display_financial_reference($r['invoice_number'])).'</td><td>'.e($r['first_name'].' '.$r['last_name']).'</td><td>'.money_toman($r['total_amount']).'</td><td>'.e($payLabel).'</td><td>'.money_toman($voided?0:$balance).'</td><td>'.e(jalali_datetime($r['invoice_date'] ?: $r['created_at'],true)).'</td><td>'.($voided?'<span class="status-chip status-muted" title="'.e($r['void_reason']).'">باطل‌شده</span>':'<span class="status-chip status-good">معتبر</span>').'</td><td>'.(can('invoices.print')?'<a href="?page=receipt&amp;id='.e($r['id']).'">چاپ</a>':'');
         if (!$voided) render_invoice_edit_dialog($tenant,$r,$actualPayments);

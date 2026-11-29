@@ -134,9 +134,9 @@ function invoice_report(int $tenant, array $filter, int $limit=200): array {
             if($filter['payment_type']!==''){$sql.=' AND pm.payment_method=?';$params[]=$filter['payment_type'];}
             $sql.=')';
             if($resourceSql==='' && $filter['payment_type']!==''){
-                // A legacy invoice may have no rows in the new payment ledger.
-                // Fallback applies only to the invoice METHOD, never to collected cash.
-                $sql.=' OR (i.payment_type=? AND NOT EXISTS (SELECT 1 FROM invoice_payments missing WHERE missing.company_id=i.company_id AND missing.invoice_id=i.id))';
+                // Include the original document method even after a payment correction,
+                // as in invoice management and issuance history. Actual receipts remain ledger-only.
+                $sql.=' OR i.payment_type=?';
                 $params[]=$filter['payment_type'];
             }
             $sql.=')';

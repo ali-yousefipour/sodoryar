@@ -421,3 +421,22 @@ integration_assert((int)$voidReport['summary']['invoiced']===0,'Voided cash invo
 integration_assert((int)$voidReport['summary']['cash_total']===0,'Voided cash invoices must not contribute to collected cash');
 integration_assert(!isset($splitRows['CI-CASH-FOREIGN']),'Mixed report leaked another company invoice');
 echo "PASS: legacy POS, actual split cash/POS, void exclusion and cross-tenant financial reporting.\n";
+
+
+/* Regression: document history and receipt totals must not be conflated. */
+$changedMethodId=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',[$companyA,'CI-CASH-CHANGED-POS',$customerA,$userA,450,'cash',$cashDay,$branch]);
+query("INSERT INTO invoice_payments(company_id,invoice_id,payment_method,amount,paid_at,created_by,branch_id) VALUES(?,?,'pos',450,NOW(),?,?)",[$companyA,$changedMethodId,$userA,$branch]);
+$changedFilter=report_filters_default();$changedFilter['invoice_number']='CI-CASH-CHANGED-POS';$changedFilter['payment_type']='cash';
+$changedReport=invoice_report($companyA,$changedFilter);
+integration_assert((int)$changedReport['summary']['qty']===1,'Original cash document missing after POS receipt correction');
+integration_assert((int)$changedReport['summary']['cash_paid']===0,'Original method fabricated cash collection');
+$changedManager=invoice_management_data($companyA,invoice_management_filters(['q'=>'CI-CASH-CHANGED-POS','method'=>'cash']));
+integration_assert((int)$changedManager['summary']['cash_document_total']===450,'Historical cash document amount missing from independent sales total');
+integration_assert((int)$changedManager['summary']['cash_total']===0,'Historical cash document total leaked into cash collections');
+$cashOnlyAmount=invoice_management_filters(['q'=>'CI-CASH-VISIBLE','amount'=>'999999','method'=>'cash']);
+ob_start();render_invoice_cash_receipts($companyA,$cashOnlyAmount);$noMatch=(string)ob_get_clean();
+integration_assert(!str_contains($noMatch,'CI-CASH-VISIBLE'),'Cash receipt tab ignored exact invoice amount filter');
+$voidCashFilters=invoice_management_filters(['status'=>'void','method'=>'cash']);
+ob_start();render_invoice_cash_receipts($companyA,$voidCashFilters);$voidCashMarkup=(string)ob_get_clean();
+integration_assert(!str_contains($voidCashMarkup,'CI-CASH-VISIBLE'),'Cash receipt tab ignored void-only status filter');
+echo "PASS: cash document history, independent cash amounts and shared receipt filters.\n";

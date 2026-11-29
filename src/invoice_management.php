@@ -90,6 +90,7 @@ function invoice_management_data(int $tenant,array $f,bool $exportAll=false): ar
     // Financial KPIs exclude voided invoices but retain filtered table counts.
     $summary=query('SELECT COUNT(*) invoice_count,'.
         ' COALESCE(SUM(CASE WHEN NOT ('.$voidExpr.') THEN i.total_amount ELSE 0 END),0) invoiced,'.
+        ' COALESCE(SUM(CASE WHEN NOT ('.$voidExpr.') AND (('.$cashCount.')>0 OR i.payment_type=\'cash\') THEN i.total_amount ELSE 0 END),0) cash_document_total,'.
         ' COALESCE(SUM(CASE WHEN NOT ('.$voidExpr.') THEN ('.$paidExpr.') ELSE 0 END),0) received,'.
         ' COALESCE(SUM(CASE WHEN NOT ('.$voidExpr.') THEN ('.$cashAmount.') ELSE 0 END),0) cash_total,'.
         ' COALESCE(SUM(CASE WHEN NOT ('.$voidExpr.') THEN ('.$posAmount.') ELSE 0 END),0) pos_total,'.
@@ -152,7 +153,7 @@ function export_invoice_management(int $tenant): never {
             'customer'=>$item['first_name'].' '.$item['last_name'],
             'national'=>fa_digits((string)$item['national_code']),
             'mobile'=>fa_digits((string)$item['mobile']),'services'=>(string)$item['services'],
-            'amount'=>$amount,'paid'=>$paid,'cash_amount'=>(int)$item['cash_amount'],'pos_amount'=>(int)$item['pos_amount'],'remaining'=>max(0,$amount-$paid),
+            'amount'=>$amount,'paid'=>$paid,'cash_amount'=>(int)$item['cash_amount'],'pos_amount'=>(int)$item['pos_amount'],'remaining'=>$void?0:max(0,$amount-$paid),
             'method'=>$method,'operator'=>$item['operator_name'],
             'status'=>$void?'باطل‌شده':($paid>$amount?'بستانکار':($paid===$amount?'تسویه‌شده':'دارای مانده'))
         ];
@@ -202,14 +203,13 @@ function invoice_management_trend(int $tenant): array {
 function render_invoice_manager_detail(int $tenant,int $id): void {
     require_permission('invoices.view');
     $branch=branches_ready();
-    $invoice=query("SELECT i.*,c.first_name,c.last_name,c.national_code,c.mobile,c.line_area,c.line_code,u.full_name issuer".($branch?',b.name branch_name':',NULL branch_name')." FROM invoices i JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id LEFT JOIN users u ON u.id=i.user_id AND (u.company_id=i.company_id OR u.role='superadmin')".($branch?' LEFT JOIN branches b ON b.id=i.branch_id AND b.company_id=i.company_id':'')." WHERE i.company_id=? AND i.id=?",[$tenant,$id])->fetch();
+    $invoice=query("SELECT i.*,c.first_name,c.last_name,c.national_code,c.mobile,c.line_area,c.line_code,u.full_name issuer".($branch?',b.name branch_name':',NULL branch_name')." FROM invoices i LEFT JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id LEFT JOIN users u ON u.id=i.user_id AND (u.company_id=i.company_id OR u.role='superadmin')".($branch?' LEFT JOIN branches b ON b.id=i.branch_id AND b.company_id=i.company_id':'')." WHERE i.company_id=? AND i.id=?".invoice_listing_branch_sql($tenant,'i.branch_id'),[$tenant,$id])->fetch();
     echo '<div class="heading"><h1>جزئیات فاکتور</h1><a class="button-link secondary" href="?page=invoice_manager">بازگشت به گزارش فاکتورها</a></div>';
     if(!$invoice){echo '<div class="alert error">فاکتور پیدا نشد.</div>';return;}
     require_document_owner((int)$invoice['user_id']);
-    if($branch && user()['role']==='operator' && !in_array((int)$invoice['branch_id'],array_map('intval',array_column(branch_choices($tenant,(int)user()['id']),'id')),true)){echo '<div class="alert error">این سند خارج از شعب مجاز شماست.</div>';return;}
-    $manager=in_array(user()['role'],['company_admin','superadmin'],true)||can('invoices.payment_edit')||can('invoices.void');
+     $manager=in_array(user()['role'],['company_admin','superadmin'],true)||can('invoices.payment_edit')||can('invoices.void');
     $void=database_table_exists('invoice_voids')?query("SELECT v.reason,v.voided_at,u.full_name actor FROM invoice_voids v LEFT JOIN users u ON u.id=v.voided_by WHERE v.company_id=? AND v.invoice_id=?",[$tenant,$id])->fetch():false;
-    $fields=['شماره فاکتور'=>display_financial_reference($invoice['invoice_number']),'تاریخ سند'=>jalali_datetime($invoice['invoice_date']?:$invoice['created_at'],true),'زمان ثبت'=>jalali_datetime($invoice['created_at']),'صادرکننده'=>$invoice['issuer'],'شعبه صادرکننده'=>$invoice['branch_name'],'وضعیت'=>$void?'باطل‌شده':'معتبر','نام تاکسیران'=>$invoice['first_name'].' '.$invoice['last_name'],'کد ملی'=>fa_digits($invoice['national_code']),'تلفن همراه'=>fa_digits((string)$invoice['mobile']),'خط فعالیت'=>$invoice['line_area'],'کد خط'=>fa_digits((string)$invoice['line_code'])];
+    $fields=['شماره فاکتور'=>display_financial_reference($invoice['invoice_number']),'تاریخ سند'=>jalali_datetime($invoice['invoice_date']?:$invoice['created_at'],true),'زمان ثبت'=>jalali_datetime($invoice['created_at']),'صادرکننده'=>$invoice['issuer'],'شعبه صادرکننده'=>$invoice['branch_name'],'وضعیت'=>$void?'باطل‌شده':'معتبر','نام تاکسیران'=>$invoice['first_name'].' '.$invoice['last_name'],'کد ملی'=>fa_digits((string)$invoice['national_code']),'تلفن همراه'=>fa_digits((string)$invoice['mobile']),'خط فعالیت'=>$invoice['line_area'],'کد خط'=>fa_digits((string)$invoice['line_code'])];
     echo '<section class="card"><h2>مشخصات سند و تاکسیران</h2><div class="form-grid">';
     foreach($fields as $label=>$value)echo '<div><small class="muted">'.e($label).'</small><p>'.e((string)($value?:'—')).'</p></div>';
     echo '</div></section><section class="card"><h2>خدمات دریافتی</h2><div class="table-wrap"><table><thead><tr><th>خدمت</th><th>مبلغ</th></tr></thead><tbody>';
@@ -280,12 +280,27 @@ function render_invoice_cash_receipts(int $tenant,array $f): void {
     }
     $sql.=report_branch_sql($tenant,'p.branch_id');
     if (document_scope()==='own') { $sql.=' AND i.user_id=?'; $params[]=(int)user()['id']; }
-    if($f['date_from']!=='') { $sql.=' AND DATE(p.paid_at)>=?'; $params[]=$f['date_from']; }
-    if($f['date_to']!=='') { $sql.=' AND DATE(p.paid_at)<=?'; $params[]=$f['date_to']; }
+    if($f['date_from']!=='') { $sql.=' AND p.paid_at>=?'; $params[]=$f['date_from'].' 00:00:00'; }
+    if($f['date_to']!=='') { $sql.=' AND p.paid_at<?'; $params[]=(new DateTimeImmutable($f['date_to']))->modify('+1 day')->format('Y-m-d').' 00:00:00'; }
     if($f['user_id']!=='') { $sql.=' AND i.user_id=?'; $params[]=(int)$f['user_id']; }
     if($f['q']!=='') {
-        $sql.=" AND (i.invoice_number LIKE ? OR c.national_code LIKE ? OR c.first_name LIKE ? OR c.last_name LIKE ?)";
-        $params=array_merge($params,array_fill(0,4,'%'.$f['q'].'%'));
+        $sql.=" AND (i.invoice_number LIKE ? OR c.national_code LIKE ? OR c.mobile LIKE ? OR c.first_name LIKE ? OR c.last_name LIKE ? OR CONCAT(c.first_name,' ',c.last_name) LIKE ?)";
+        $params=array_merge($params,array_fill(0,6,'%'.$f['q'].'%'));
+    }
+    // The cash tab uses receipt dates but honors the shared document filters.
+    if($f['status']==='void') $sql.=' AND 1=0';
+    if($f['amount']!=='') { $sql.=' AND i.total_amount=?'; $params[]=$f['amount']; }
+    if($f['service']!=='') {
+        $sql.=' AND EXISTS (SELECT 1 FROM invoice_items it WHERE it.company_id=i.company_id AND it.invoice_id=i.id AND it.service_title LIKE ?)';
+        $params[]='%'.$f['service'].'%';
+    }
+    if(in_array($f['method'],['pos','mixed'],true)){
+        $posExists="EXISTS (SELECT 1 FROM invoice_payments pm WHERE pm.company_id=i.company_id AND pm.invoice_id=i.id AND pm.payment_method='pos' AND pm.voided_at IS NULL)";
+        $sql.=$f['method']==='mixed'?' AND '.$posExists:" AND (i.payment_type='pos' OR ".$posExists.')';
+    }
+    if($f['settlement']!==''){
+        $documentPaid='(SELECT COALESCE(SUM('.invoice_net_payment_sql('pm').'),0) FROM invoice_payments pm WHERE pm.company_id=i.company_id AND pm.invoice_id=i.id AND pm.voided_at IS NULL)';
+        $sql.=' AND '.$documentPaid.($f['settlement']==='paid'?'>=':'<').'i.total_amount';
     }
     $net=invoice_net_payment_sql('p');
     $summary=query("SELECT COUNT(p.id) receipt_count,COALESCE(SUM($net),0) cash_received".$sql,$params)->fetch();
@@ -335,14 +350,14 @@ function render_invoice_management(int $tenant): void {
     }
     $data=invoice_management_data($tenant,$f);
     $sum=$data['summary'];$rows=$data['rows'];
+    $view=($_GET['view']??'documents');
+    if(!is_string($view)||!in_array($view,['documents','cash','trend'],true))$view='documents';
     $url=static fn(array $patch=[])=>'?'.http_build_query(array_merge(
-        ['page'=>'invoice_manager'],
+        ['page'=>'invoice_manager','view'=>$view],
         array_filter(array_diff_key($f,['page'=>true]),static fn($v)=>$v!==''),
         ['p'=>$f['page']],
         $patch
     ));
-    $view=($_GET['view']??'documents');
-    if(!is_string($view)||!in_array($view,['documents','cash','trend'],true))$view='documents';
     echo '<div class="manager-workspace" data-manager-workspace>';
     echo '<section class="manager-heading"><div><span class="manager-eyebrow">عملیات مالی / کنترل اسناد</span><h1>مدیریت و گزارش فاکتورها</h1><p class="muted">جستجو، فیلتر، چاپ، گزارش وصول و بررسی سوابق فاکتورها</p></div><div class="manager-header-actions">';
 
@@ -354,7 +369,8 @@ function render_invoice_management(int $tenant): void {
         ['تعداد فاکتورها',$sum['invoice_count'],false],
         ['مبلغ فاکتورهای معتبر',$sum['invoiced'],true],
         ['جمع دریافت‌ها',$sum['received'],true],
-        ['نقدی',$sum['cash_total'],true],
+        ['مبلغ اسناد دارای روش نقدی',$sum['cash_document_total'],true],
+        ['نقد وصول‌شده',$sum['cash_total'],true],
         ['کارتخوان',$sum['pos_total'],true],
         ['مانده مطالبات',$sum['due_total'],true],
 
@@ -371,8 +387,8 @@ function render_invoice_management(int $tenant): void {
     echo '<nav class="manager-payment-shortcuts" aria-label="فیلتر سریع روش پرداخت"><span>نمایش بر اساس روش دریافت</span>';
     foreach([
         ['همه فاکتورها',''],
-        ['فقط نقدی','cash'],
-        ['فقط کارتخوان','pos'],
+        ['شامل نقدی','cash'],
+        ['شامل کارتخوان','pos'],
         ['پرداخت ترکیبی','mixed']
     ] as [$methodLabel,$methodValue]){
         $selected=$f['method']===$methodValue;
@@ -466,7 +482,7 @@ function render_invoice_management(int $tenant): void {
         echo '<tr><td>'.fa_digits((string)(($f['page']-1)*$f['size']+$i+1)).'</td><td>'.e(display_financial_reference($row['invoice_number'])).'</td><td>'.e(jalali_datetime($row['invoice_date']?:$row['created_at'],true)).'</td>'.
             '<td>'.e($row['first_name'].' '.$row['last_name']).'<small class="manager-secondary">'.e(fa_digits((string)$row['national_code'])).'</small></td>'.
             '<td class="manager-service">'.e((string)$row['services']).'</td><td>'.money_toman($total).'</td><td>'.money_toman($paid).'</td>'.
-            '<td class="manager-cash-amount">'.money_toman($row['cash_amount']).'</td><td>'.money_toman($row['pos_amount']).'</td><td>'.money_toman(max(0,$total-$paid)).'</td>'.
+            '<td class="manager-cash-amount">'.money_toman($row['cash_amount']).'</td><td>'.money_toman($row['pos_amount']).'</td><td>'.money_toman($void?0:max(0,$total-$paid)).'</td>'.
             '<td>'.e($methods).'</td><td>'.e($row['operator_name']).'</td><td><span class="status-chip '.($void?'status-muted':($paid>=$total?'status-good':'status-warning')).'">'.e($status).'</span></td>'.
             '<td><div class="management-actions"><a class="button-link secondary small" href="?page=invoice_manager&amp;detail='.(int)$row['id'].'">جزئیات</a>'.(can('invoices.print')?'<a class="button-link small" target="_blank" rel="noopener" href="?page=receipt&amp;id='.(int)$row['id'].'&amp;auto_print=1">چاپ</a>':'').'';
         if (!$void) render_invoice_edit_dialog($tenant,$row,$paymentsByInvoice[(int)$row['id']]??[]);
@@ -489,7 +505,7 @@ function render_invoice_management(int $tenant): void {
         $legacy=query("SELECT COUNT(*) total_cash,".$legacyMissing." without_receipt FROM invoices i WHERE i.company_id=? AND i.payment_type='cash'".$legacyScope,[$tenant])->fetch();
         echo '<details class="manager-legacy-audit"><summary>بررسی سوابق فاکتورهای نقدی قدیمی</summary>'.
             '<p>فاکتورهای با روش اولیه نقدی در شرکت جاری: <b>'.money($legacy['total_cash']).'</b> · بدون ردیف پرداخت: <b>'.money($legacy['without_receipt']).'</b></p>'.
-            '<p class="muted">اگر تعداد صفر است، فاکتور در شرکت فعلی ثبت نشده یا اطلاعات قدیمی به این پایگاه داده منتقل نشده است. اگر تعداد مثبت است، از فیلتر «فقط نقدی» و «همه تاریخ‌ها» استفاده کنید.</p>';
+            '<p class="muted">اگر تعداد صفر است، فاکتور در شرکت فعلی ثبت نشده یا اطلاعات قدیمی به این پایگاه داده منتقل نشده است. اگر تعداد مثبت است، از فیلتر «شامل نقدی» و «همه تاریخ‌ها» استفاده کنید.</p>';
         if(is_super()){
             // Superadmin may investigate other company inventories; no tenant
             // context is silently changed and each switch still requires CSRF.
