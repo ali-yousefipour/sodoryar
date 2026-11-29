@@ -307,7 +307,16 @@ function render_invoice_cash_receipts(int $tenant,array $f): void {
         $sql.=' AND '.$documentPaid.($f['settlement']==='paid'?'>=':'<').'i.total_amount';
     }
     $net=invoice_net_payment_sql('p');
-    $missingShiftSql= cashbox_ready()?",COALESCE(SUM(CASE WHEN p.cash_shift_id IS NULL THEN 1 ELSE 0 END),0) unassigned_cash_receipts":",0 unassigned_cash_receipts";
+    // Missing, orphaned or cross-branch shift references are all unresolved cash provenance.
+    // A non-NULL cash_shift_id alone cannot establish that a real shift exists.
+    $missingShiftSql=cashbox_ready()
+        ? ",COALESCE(SUM(CASE WHEN NOT EXISTS (
+            SELECT 1 FROM cash_shifts cs
+            JOIN cash_registers cr ON cr.id=cs.register_id AND cr.company_id=cs.company_id
+            WHERE cs.company_id=p.company_id AND cs.id=p.cash_shift_id
+              AND p.branch_id IS NOT NULL AND cr.branch_id=p.branch_id
+          ) THEN 1 ELSE 0 END),0) unassigned_cash_receipts"
+        : ",0 unassigned_cash_receipts";
     $summary=query("SELECT COUNT(p.id) receipt_count,COALESCE(SUM($net),0) cash_received".$missingShiftSql.$sql,$params)->fetch();
     $receipts=query("SELECT p.id,p.invoice_id,p.paid_at,p.amount,$net AS received_amount,i.invoice_number,
         i.invoice_date,c.first_name,c.last_name,COALESCE(u.full_name,'—') cashier_name
@@ -317,7 +326,7 @@ function render_invoice_cash_receipts(int $tenant,array $f): void {
         '<p class="muted">مبنای این جدول زمان دریافت وجه است؛ مبالغ پس از استرداد واقعی محاسبه می‌شوند.</p></div>'.
         '<div class="manager-cash-summary"><span>تعداد رسیدهای نقدی: <b>'.fa_digits((string)$summary['receipt_count']).'</b></span>'.
         '<span>جمع دریافتی نقدی: <b>'.money_toman($summary['cash_received']).'</b></span></div></div>';
-    if((int)$summary['unassigned_cash_receipts']>0) echo '<p class="alert error" role="status">'.fa_digits((string)$summary['unassigned_cash_receipts']).' دریافت نقدی تاریخی بدون ارتباط با شیفت صندوق ثبت شده است. این رسیدها حذف نشده‌اند؛ برای تطبیق فیزیکی صندوق و ثبت سوابق، گزارش کنترل مالی را بررسی کنید.</p>';
+    if((int)$summary['unassigned_cash_receipts']>0) echo '<p class="alert error" role="status">'.fa_digits((string)$summary['unassigned_cash_receipts']).' دریافت نقدی دارای شیفت نامعتبر، ناموجود یا شعبه نامشخص است. این رسیدها حذف نشده‌اند؛ برای تطبیق صندوق و اصلاح مستند سوابق، گزارش کنترل مالی را بررسی کنید.</p>';
     echo '<div class="manager-cash-links"><a class="button-link secondary" href="?page=invoice_manager&amp;view=documents&amp;method=cash">نمایش فاکتورهای نقدی</a>'.
         '<span class="muted">فاکتور نقدی قدیمیِ فاقد رسید در جمع فروش لحاظ می‌شود، نه در جمع وصول صندوق.</span></div>';
     echo '<div class="table-wrap" tabindex="0" role="region" aria-label="ریز دریافت‌های نقدی ثبت‌شده"><table><thead><tr>'.
