@@ -353,8 +353,12 @@ jobs:
           mirror -R --verbose --no-perms --transfer-all --parallel=2 deploy-payload/_private/src "$FTP_REMOTE_DIR/_private/src"
           put deploy-payload/_private/.htaccess -o "_private/.htaccess"
           put deploy-payload/_private/.env.example -o "_private/.env.example"
-          # Never truncate the live front controller during a bulk mirror.
-          mirror -R --verbose --no-perms --exclude '^index\\.php
+          # Exclude the router from the bulk mirror: a failed transfer must not truncate production PHP.
+          mirror -R --verbose --no-perms --exclude "^index[.]php" --parallel=2 deploy-payload/public "$FTP_REMOTE_DIR"
+          # Transfer a complete router into a staging name and publish it last.
+          put deploy-payload/public/index.php -o "index.php.sodoryar-next"
+          mv "index.php.sodoryar-next" "index.php"
+          bye
           EOF
 
       - name: Verify deployed front controller bytes and PHP syntax
@@ -364,8 +368,6 @@ jobs:
           FTP_HOST: 2870352177.cloudylink.com
         run: |
           set -euo pipefail
-          # PHP lint in CI validates the source; FTP readback validates the
-          # actual deployed bytes (a partial upload can still break production).
           test -s deploy-payload/public/index.php
           php -l deploy-payload/public/index.php
           lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
@@ -384,197 +386,6 @@ jobs:
           }
           php -l "$RUNNER_TEMP/sodoryar-readback-index.php"
           echo "FTP front controller verified byte-for-byte and parsed successfully."
-
-      - name: Verify deployed private PHP files match the triggering commit
-        env:
-          FTP_USER: ${{ secrets.ftp }}
-          FTP_PASS: ${{ secrets.pass }}
-          FTP_HOST: 2870352177.cloudylink.com
-        run: |
-          set -euo pipefail
-          # Read-only FTP readback: verify the critical private source that
-          # the public PHP router uses; never expose PHP source over HTTPS.
-          for file in bootstrap.php modules.php localization.php reporting.php invoice_numbers.php cashbox.php expenses.php expenses_page.php expense_workflow.php expense_settlement.php expense_returns.php expense_reports.php expense_report_center.php expense_pdf.php finance_schema_health.php; do
-            test -s "deploy-payload/_private/src/$file"
-          done
-          lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
-          set cmd:fail-exit yes
-          set ftp:ssl-allow false
-          set ftp:passive-mode true
-          set ftp:prefer-epsv false
-          set net:max-retries 3
-          set net:timeout 30
-          get "_private/src/bootstrap.php" -o "$RUNNER_TEMP/sodoryar-readback-bootstrap.php"
-          get "_private/src/modules.php" -o "$RUNNER_TEMP/sodoryar-readback-modules.php"
-          get "_private/src/localization.php" -o "$RUNNER_TEMP/sodoryar-readback-localization.php"
-          get "_private/src/reporting.php" -o "$RUNNER_TEMP/sodoryar-readback-reporting.php"
-          get "_private/src/invoice_numbers.php" -o "$RUNNER_TEMP/sodoryar-readback-invoice_numbers.php"
-          get "_private/src/cashbox.php" -o "$RUNNER_TEMP/sodoryar-readback-cashbox.php"
-          get "_private/src/expenses.php" -o "$RUNNER_TEMP/sodoryar-readback-expenses.php"
-          get "_private/src/expenses_page.php" -o "$RUNNER_TEMP/sodoryar-readback-expenses_page.php"
-          get "_private/src/expense_workflow.php" -o "$RUNNER_TEMP/sodoryar-readback-expense_workflow.php"
-          get "_private/src/expense_settlement.php" -o "$RUNNER_TEMP/sodoryar-readback-expense_settlement.php"
-          get "_private/src/expense_returns.php" -o "$RUNNER_TEMP/sodoryar-readback-expense_returns.php"
-          get "_private/src/expense_reports.php" -o "$RUNNER_TEMP/sodoryar-readback-expense_reports.php"
-          get "_private/src/expense_report_center.php" -o "$RUNNER_TEMP/sodoryar-readback-expense_report_center.php"
-          get "_private/src/expense_pdf.php" -o "$RUNNER_TEMP/sodoryar-readback-expense_pdf.php"
-          get "_private/src/finance_schema_health.php" -o "$RUNNER_TEMP/sodoryar-readback-finance_schema_health.php"
-          get "_private/vendor/autoload.php" -o "$RUNNER_TEMP/sodoryar-readback-autoload.php"
-          get "_private/src/fonts/Vazirmatn-Regular.ttf" -o "$RUNNER_TEMP/sodoryar-readback-Vazirmatn-Regular.ttf"
-          get "_private/src/fonts/Vazirmatn-Bold.ttf" -o "$RUNNER_TEMP/sodoryar-readback-Vazirmatn-Bold.ttf"
-          bye
-          EOF
-          for file in bootstrap.php modules.php localization.php reporting.php invoice_numbers.php cashbox.php expenses.php expenses_page.php expense_workflow.php expense_settlement.php expense_returns.php expense_reports.php expense_report_center.php expense_pdf.php finance_schema_health.php; do
-            expected="$(sha256sum "deploy-payload/_private/src/$file" | cut -d' ' -f1)"
-            actual="$(sha256sum "$RUNNER_TEMP/sodoryar-readback-$file" | cut -d' ' -f1)"
-            if [[ "$expected" != "$actual" ]]; then
-              echo "::error::Private PHP file $file does not match the commit after FTP upload."
-              exit 1
-            fi
-            echo "Verified private PHP source: $file"
-          done
-          for file in vendor/autoload.php src/fonts/Vazirmatn-Regular.ttf src/fonts/Vazirmatn-Bold.ttf; do
-            expected="$(sha256sum "deploy-payload/_private/$file" | cut -d' ' -f1)"
-            actual="$(sha256sum "$RUNNER_TEMP/sodoryar-readback-${file##*/}" | cut -d' ' -f1)"
-            test "$expected" = "$actual" || { echo "::error::Private dependency $file does not match the commit."; exit 1; }
-          done
-
-      - name: Verify deployed application commit manifest
-        env:
-          SODORYAR_PUBLIC_BASE_URL: https://taxiranico.ir
-
-        run: |
-          set -euo pipefail
-          # Verify only an explicitly assigned independent HTTPS origin.
-          if [[ ! "$SODORYAR_PUBLIC_BASE_URL" =~ ^https://[a-zA-Z0-9][a-zA-Z0-9.-]*(:443)?$ ]] ||
-             [[ "$SODORYAR_PUBLIC_BASE_URL" == "https://service-yar.ir" ]] ||
-             [[ "$SODORYAR_PUBLIC_BASE_URL" == "https://khat-yar.ir" ]]; then
-            echo "::error::Expected the fixed Sodoryar HTTPS origin."
-            exit 1
-          fi
-          curl --fail --location --silent --show-error --retry 4 --retry-delay 3 --max-time 30 \
-            -H 'Cache-Control: no-cache' \
-            "${SODORYAR_PUBLIC_BASE_URL}/sodoryar-version.json?deploy=${GITHUB_SHA}" \
-            -o /tmp/sodoryar-deployed-version.json
-          php -r '
-            $info=json_decode((string)file_get_contents("/tmp/sodoryar-deployed-version.json"),true);
-            if(!is_array($info) || ($info["commit"]??"") !== getenv("GITHUB_SHA")) {
-              fwrite(STDERR,"Deployed version does not match the triggering commit.\n");
-              exit(1);
-            }
-            echo "Deployed application commit verified.\n";
-          '
-
-      - name: Verify public invoice stylesheet matches deployed commit
-        env:
-          SODORYAR_PUBLIC_BASE_URL: https://taxiranico.ir
-
-        run: |
-          set -euo pipefail
-          # Verify only an explicitly assigned independent HTTPS origin.
-          if [[ ! "$SODORYAR_PUBLIC_BASE_URL" =~ ^https://[a-zA-Z0-9][a-zA-Z0-9.-]*(:443)?$ ]] ||
-             [[ "$SODORYAR_PUBLIC_BASE_URL" == "https://service-yar.ir" ]] ||
-             [[ "$SODORYAR_PUBLIC_BASE_URL" == "https://khat-yar.ir" ]]; then
-            echo "::error::Expected the fixed Sodoryar HTTPS origin."
-            exit 1
-          fi
-          expected="$(sha256sum public/assets/invoice-redesign.css | cut -d' ' -f1)"
-          # A unique URL and no-cache headers bypass stale browser/CDN copies.
-          curl --fail --location --silent --show-error --retry 4 --retry-delay 3 --max-time 30 \
-            -H 'Cache-Control: no-cache' \
-            "${SODORYAR_PUBLIC_BASE_URL}/assets/invoice-redesign.css?deploy=${GITHUB_SHA}" \
-            -o /tmp/sodoryar-invoice-live.css
-          actual="$(sha256sum /tmp/sodoryar-invoice-live.css | cut -d' ' -f1)"
-          if [ "$expected" != "$actual" ]; then
-            echo "::error::Hosted domain is serving a different invoice-redesign.css. Verify FTP remote directory, domain document root and caches."
-            echo "Expected SHA256: $expected"
-            echo "Live SHA256: $actual"
-            exit 1
-          fi
-          echo "Hosted CSS matches this exact commit ($expected)."
-
-      - name: Verify global UI stylesheet and script are served from the deployed commit
-        env:
-          SODORYAR_PUBLIC_BASE_URL: https://taxiranico.ir
-
-        run: |
-          set -euo pipefail
-          # Verify only an explicitly assigned independent HTTPS origin.
-          if [[ ! "$SODORYAR_PUBLIC_BASE_URL" =~ ^https://[a-zA-Z0-9][a-zA-Z0-9.-]*(:443)?$ ]] ||
-             [[ "$SODORYAR_PUBLIC_BASE_URL" == "https://service-yar.ir" ]] ||
-             [[ "$SODORYAR_PUBLIC_BASE_URL" == "https://khat-yar.ir" ]]; then
-            echo "::error::Expected the fixed Sodoryar HTTPS origin."
-            exit 1
-          fi
-          for file in ux-unified.css iam-ux.css print-engine.css login-experience.css workspace-refresh.css login-ui.js app.js company-management.css company-management.js invoice-manager-workspace.css invoice-manager-workspace.js table-experience.js report-progress.js expenses.css expenses.js; do
-            local_file="public/assets/$file"
-            expected="$(sha256sum "$local_file" | cut -d' ' -f1)"
-            curl --fail --location --silent --show-error --retry 4 --retry-delay 3 --max-time 30 \
-              -H 'Cache-Control: no-cache' \
-              "${SODORYAR_PUBLIC_BASE_URL}/assets/$file?deploy=${GITHUB_SHA}" \
-              -o "/tmp/sodoryar-live-$file"
-            actual="$(sha256sum "/tmp/sodoryar-live-$file" | cut -d' ' -f1)"
-            if [ "$expected" != "$actual" ]; then
-              echo "::error::Live $file does not match the deployed commit."
-              exit 1
-            fi
-            echo "Verified deployed $file ($expected)"
-          done
-
-      - name: Verify live anonymous PHP session and CSRF stability
-        run: |
-          set -euo pipefail
-          origin="https://taxiranico.ir"
-          jar="$RUNNER_TEMP/sodoryar-session-cookie.txt"
-          first="$RUNNER_TEMP/sodoryar-login-first.html"
-          second="$RUNNER_TEMP/sodoryar-login-second.html"
-          curl --fail --silent --show-error --max-time 30 --cookie-jar "$jar" "$origin/?page=login" -o "$first"
-          curl --fail --silent --show-error --max-time 30 --cookie "$jar" "$origin/?page=login" -o "$second"
-          first_token="$(grep -oE 'name="csrf" value="[a-f0-9]{64}"' "$first" | head -n 1)"
-          second_token="$(grep -oE 'name="csrf" value="[a-f0-9]{64}"' "$second" | head -n 1)"
-          if [[ -z "$first_token" || "$first_token" != "$second_token" ]]; then
-            echo "::error::Anonymous PHP session did not persist the same CSRF token across requests."
-            exit 1
-          fi
-          if ! grep -Fq 'assets/login-experience.css?v=' "$first"; then
-            echo "::error::Live login HTML is missing the new dedicated stylesheet; PHP page or deployed index.php is stale."
-            exit 1
-          fi
-          if ! grep -Fq 'class="login-layout"' "$first"; then
-            echo "::error::Live login HTML is missing the expected branded layout."
-            exit 1
-          fi
-          if ! grep -q 'sodoryar_session' "$jar"; then
-            echo "::error::Login did not set Sodoryar session cookie."
-            exit 1
-          fi
-          curl --fail --silent --show-error --max-time 30 "$origin/favicon.svg" -o /dev/null
-          curl --fail --silent --show-error --max-time 30 "$origin/favicon.ico" -o /dev/null
-          echo 'Live login session, CSRF consistency and favicon passed.'
-
-      - name: Verify private application files cannot be served publicly
-        run: |
-          set -euo pipefail
-          origin="https://taxiranico.ir"
-          for private_path in "_private/.env.example" "_private/src/bootstrap.php" "_private/src/expense_pdf.php" "_private/vendor/autoload.php" "_private/.sodoryar-instance"; do
-            status="$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code}' "$origin/$private_path")"
-            case "$status" in
-              403|404|410) echo "Private-path access blocked: $private_path (HTTP $status)" ;;
-              *) echo "::error::Private application path unexpectedly responded with HTTP $status: $private_path"; exit 1 ;;
-            esac
-          done
-
-      - name: Deployment notes
-        run: |
-          echo 'Contents of public/ uploaded directly to the FTP account root.'
-          echo 'Protected PHP source uploaded to _private/src alongside index.php.'
-          echo 'Copy _private/.env.example to _private/.env on the host and set DB_PASS manually.'
- --parallel=2 deploy-payload/public "$FTP_REMOTE_DIR"
-          # Stage and atomically rename the complete front controller last.
-          put deploy-payload/public/index.php -o "index.php.sodoryar-next"
-          mv "index.php.sodoryar-next" "index.php"
-          bye
-          EOF
 
       - name: Verify deployed private PHP files match the triggering commit
         env:
