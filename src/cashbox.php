@@ -72,7 +72,7 @@ function cashbox_expected_cash(int $tenant,int $shift): int {
     // A confirmed refund belongs to the shift in which cash was actually returned.
     $value=query("SELECT s.opening_cash
         + COALESCE((SELECT SUM(p.amount) FROM invoice_payments p WHERE p.company_id=s.company_id
-            AND p.cash_shift_id=s.id AND p.voided_at IS NULL AND p.payment_method='cash'"."),0)
+            AND p.cash_shift_id=s.id AND p.voided_at IS NULL AND p.payment_method='cash'),0)
         + COALESCE((SELECT SUM(CASE WHEN a.direction='in' THEN CAST(a.amount AS DECIMAL(65,0)) ELSE -CAST(a.amount AS DECIMAL(65,0)) END)
             FROM cash_shift_adjustments a WHERE a.company_id=s.company_id AND a.shift_id=s.id),0)
         FROM cash_shifts s WHERE s.company_id=? AND s.id=?",[$tenant,$shift])->fetchColumn();
