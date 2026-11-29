@@ -30,11 +30,18 @@ function report_branch_sql(int $tenant,string $column,mixed $requested=null): st
  * their original issuer, without granting access to another user's documents
  * or to a different tenant. Other financial reports keep their own scope.
  */
-function invoice_listing_branch_sql(int $tenant,string $column='i.branch_id'): string {
-    $sql=report_branch_sql($tenant,$column);
-    if ($sql==='' || $sql===' AND 1=0' || $column!=='i.branch_id') return $sql;
+function invoice_listing_branch_sql(int $tenant,string $column='i.branch_id',mixed $requested=''): string {
+    if (!in_array($column,['i.branch_id','invoices.branch_id'],true)) {
+        throw new LogicException('Unsupported invoice branch scope');
+    }
+    $sql=report_branch_sql($tenant,$column,$requested);
+    // Selecting a specific branch may never match old NULL branch documents.
+    // An unrestricted manager already sees every invoice in their company.
+    if ($requested!=='' && $requested!==null) return $sql;
+    if ($sql==='' || $sql===' AND 1=0')return $sql;
     if (!str_starts_with($sql,' AND ')) throw new LogicException('Unexpected invoice branch scope');
-    return ' AND (('.substr($sql,5).') OR (i.branch_id IS NULL AND i.user_id='.(int)user()['id'].'))';
+    $alias=$column==='i.branch_id'?'i':'invoices';
+    return ' AND (('.substr($sql,5).') OR ('.$column.' IS NULL AND '.$alias.'.user_id='.(int)user()['id'].'))';
 }
 
 function render_branch_report_select(int $tenant,mixed $selected=''): void {
