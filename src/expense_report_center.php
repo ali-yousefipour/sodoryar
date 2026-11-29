@@ -206,7 +206,7 @@ function render_expense_report_center(int $tenant): void {
     $branches=branch_choices($tenant,(int)user()['id']);$categories=query('SELECT id,name FROM expense_categories WHERE company_id=? ORDER BY name',[$tenant])->fetchAll();
     $users=query('SELECT id,full_name FROM users WHERE company_id=?'.(!expense_manager()?' AND id='.(int)user()['id']:'').' ORDER BY full_name',[$tenant])->fetchAll();
     ?>
-    <section class="card"><div class="heading"><h1>گزارش‌های تخصصی هزینه‌ها</h1><a href="?page=expenses">ثبت و مدیریت هزینه</a></div>
+    <section class="card expense-report-workspace"><div class="heading"><h1>گزارش‌های تخصصی هزینه‌ها</h1><a href="?page=expenses">ثبت و مدیریت هزینه</a></div>
     <form method="get" class="form-grid" data-expense-report-form><input type="hidden" name="page" value="expense_reports">
     <label>نوع گزارش<select name="report"><?php foreach(expense_report_catalog() as $key=>$name):?><option value="<?=e($key)?>" <?=$filter['report']===$key?'selected':''?>><?=e($name)?></option><?php endforeach;?></select></label>
     <label>از تاریخ<input name="from" inputmode="numeric" data-jalali-text value="<?=e(fa_digits((string)$filter['from']))?>" placeholder="۱۴۰۵/۰۹/۰۱"></label><label>تا تاریخ<input name="to" inputmode="numeric" data-jalali-text value="<?=e(fa_digits((string)$filter['to']))?>" placeholder="۱۴۰۵/۰۹/۳۰"></label>
@@ -219,12 +219,12 @@ function render_expense_report_center(int $tenant): void {
     <label>مرتب‌سازی<select name="sort"><?php foreach($allColumns as $key=>$name):?><option value="<?=e($key)?>" <?=$filter['sort']===$key?'selected':''?>><?=e($name)?></option><?php endforeach;?></select></label><label>ترتیب<select name="direction"><option value="desc" <?=$filter['direction']==='desc'?'selected':''?>>نزولی</option><option value="asc" <?=$filter['direction']==='asc'?'selected':''?>>صعودی</option></select></label>
     <label>ردیف در صفحه<select name="size"><?php foreach([25,50,100] as $size):?><option value="<?=e($size)?>" <?=$filter['size']===$size?'selected':''?>><?=fa_digits($size)?></option><?php endforeach;?></select></label>
     <fieldset class="expense-report-columns"><legend>ستون‌های خروجی</legend><?php foreach($allColumns as $key=>$name):?><label><input type="checkbox" name="columns[]" value="<?=e($key)?>" <?=isset($columns[$key])?'checked':''?>><?=e($name)?></label><?php endforeach;?></fieldset>
-    <button>نمایش گزارش</button><?php if(can('expenses.export')):?><button name="export" value="xlsx">دریافت XLSX</button><button name="export" value="pdf">دریافت PDF</button><?php endif;?><a href="<?=e($printUrl)?>" target="_blank" rel="noopener">چاپ تمام نتایج</a></form></section>
+    <div class="expense-report-actions"><button type="submit">نمایش گزارش</button><?php if(can('expenses.export')):?><button type="submit" name="export" value="xlsx" class="secondary">دریافت XLSX</button><button type="submit" name="export" value="pdf" class="secondary">دریافت PDF</button><?php endif;?><a class="button-link secondary" href="<?=e($printUrl)?>" target="_blank" rel="noopener">چاپ تمام نتایج</a></div></form></section>
     <section class="card expense-report-print"><h2><?=e($context['title'])?></h2><p><?=e($context['company'].' | '.$context['branch'].' | '.$context['period'])?></p>
     <p>تعداد نتایج: <?=fa_digits(count($rows))?>؛ صفحه <?=fa_digits($page)?> از <?=fa_digits($pages)?>. جمع پایین جدول، کل نتایج فیلترشده را پوشش می‌دهد.</p>
     <?php if(in_array($filter['report'],['comparison','performance'],true)):?><p>فروش معتبر منهای هزینه جاری ثبت‌شده، سود خالص حسابداری نیست. دارایی، موجودی و پیش‌پرداخت در هزینه جاری منظور نشده‌اند.</p><?php endif;?>
     <?php if(in_array($filter['report'],['movements','returns','settlement_returns'],true)):?><p>ورود وجه با مبلغ منفی و خروج وجه با مبلغ مثبت نمایش داده می‌شود. بازپرداخت کارکنان هزینه جدید نیست. مانده بانکی از این گزارش استنباط نمی‌شود.</p><?php endif;?>
-    <div class="table-wrap"><?=expense_center_table($visible,$columns,$totals)?></div>
+    <div class="table-wrap expense-report-results" role="region" tabindex="0" aria-label="جدول گزارش هزینه‌ها؛ برای مشاهده ستون‌های بیشتر افقی پیمایش کنید"><?=expense_center_table($visible,$columns,$totals)?></div>
     <nav aria-label="صفحه‌بندی گزارش هزینه"><?php foreach(array_unique([1,max(1,$page-1),$page,min($pages,$page+1),$pages]) as $number):$url=$_GET;$url['report_page']=$number;unset($url['export']);?><a href="?<?=e(http_build_query($url))?>" <?=$number===$page?'aria-current="page"':''?>><?=fa_digits($number)?></a> <?php endforeach;?></nav></section>
     <?php if(isset($_GET['print'])):?><span data-expense-auto-print hidden></span><?php endif;
 }
