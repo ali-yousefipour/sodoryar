@@ -14,21 +14,26 @@ document.addEventListener('DOMContentLoaded',()=>{
   const groupButtons=sections.filter(section=>section.matches('[data-nav-group]'));
   const groupState=new Map();
   const groupLinks=group=>links.filter(link=>link.dataset.navCategory===group);
-  // Versioned state discards legacy "open every group" preferences.
-  const storageKey='sodoryar-nav-groups-v3';
-  let saved={};
-  try{saved=JSON.parse(sessionStorage.getItem(storageKey)||'{}')||{};}catch{}
+  // A single, explicitly selected accordion group follows page navigation.
+  // Ignore legacy v3 maps: they could restore *every* category open on the dashboard.
+  const storageKey='sodoryar-nav-accordion-v4';
+  let savedGroup='';
+  try{savedGroup=sessionStorage.getItem(storageKey)||'';}catch{}
+  if(!groupButtons.some(button=>button.dataset.navGroup===savedGroup))savedGroup='';
   groupButtons.forEach(button=>{
     const group=button.dataset.navGroup;
-    // Default is closed even when a page inside this group is active.
-    // Only deliberate user expansion should survive navigation.
-    groupState.set(group,saved[group]===true);
+    // All groups start folded unless this exact category was opened manually.
+    groupState.set(group,group===savedGroup);
     button.addEventListener('click',()=>{
-      // Searching expands matching items temporarily. A deliberate disclosure
-      // click clears that search so the requested fold state actually applies.
+      // Searching opens matches only temporarily; clicking a group clears the
+      // search and restores a single deterministic accordion state.
       if(search.value.trim())search.value='';
-      groupState.set(group,!groupState.get(group));
-      try{sessionStorage.setItem(storageKey,JSON.stringify(Object.fromEntries(groupState)));}catch{}
+      const expand=!groupState.get(group);
+      groupState.forEach((_,key)=>groupState.set(key,expand&&key===group));
+      try{
+        if(expand)sessionStorage.setItem(storageKey,group);
+        else sessionStorage.removeItem(storageKey);
+      }catch{}
       refresh();
     });
   });
