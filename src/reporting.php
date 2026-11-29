@@ -275,6 +275,29 @@ function financial_control_exceptions(int $tenant,array $filter,int $limit=100):
         $legacy=query("SELECT i.invoice_number,p.id,p.amount FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id JOIN invoice_voids v ON v.invoice_id=i.id AND v.company_id=i.company_id WHERE p.company_id=? AND p.voided_at IS NULL AND v.voided_at>=? AND v.voided_at<?".$paymentScope.$refundCheck." ORDER BY p.id DESC LIMIT ".(int)$limit,[$tenant,$dateFrom.' 00:00:00',$toExclusive.' 00:00:00'])->fetchAll();
         foreach($legacy as $row)$issues[]=['kind'=>'ابطال بدون سند استرداد','invoice'=>$row['invoice_number'],'detail'=>'رسید '.fa_digits((string)$row['id']).' — '.money_toman($row['amount'])];
     }
+    // Verify the physical cash movement backing each recorded refund independently.
+    // A voided sale may have a valid refund: it must not be excluded by $active.
+    if(invoice_void_refunds_ready() && function_exists('cashbox_ready') && cashbox_ready()){
+        $refundIssues=query("SELECT i.invoice_number,rf.id,rf.amount,rf.cash_shift_id,
+               rf.cash_adjustment_id,a.id adjustment_id
+            FROM invoice_void_refunds rf
+            JOIN invoices i ON i.id=rf.invoice_id AND i.company_id=rf.company_id
+            LEFT JOIN cash_shift_adjustments a ON a.id=rf.cash_adjustment_id
+                AND a.company_id=rf.company_id AND a.shift_id=rf.cash_shift_id
+                AND a.direction='out'
+            WHERE rf.company_id=? AND rf.method='cash'
+                AND rf.refunded_at>=? AND rf.refunded_at<?
+                AND (rf.cash_shift_id IS NULL OR rf.cash_adjustment_id IS NULL
+                     OR a.id IS NULL OR a.amount<>rf.amount)".$scope."
+            ORDER BY rf.id DESC LIMIT ".(int)$limit,
+            [$tenant,$dateFrom.' 00:00:00',$toExclusive.' 00:00:00'])->fetchAll();
+        foreach($refundIssues as $row){
+            $issues[]=['kind'=>'استرداد نقدی بدون خروج وجه معتبر',
+                'invoice'=>$row['invoice_number'],
+                'detail'=>'استرداد '.fa_digits((string)$row['id']).' — '.money_toman($row['amount'])
+                    .'؛ ارتباط سند استرداد با گردش صندوق ناقص یا مغایر است.'];
+        }
+    }
     if(function_exists('branches_ready')&&branches_ready()){
         // Cashbox tables may not exist on installations awaiting migration 018.
         // Never reference absent tables: still audit missing POS terminals.
