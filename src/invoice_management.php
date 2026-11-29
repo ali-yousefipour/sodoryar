@@ -107,7 +107,7 @@ function invoice_management_data(int $tenant,array $f,bool $exportAll=false): ar
     $limit=$exportAll?10000:$f['size'];
     $rows=query('SELECT i.id,i.invoice_number,i.invoice_date,i.created_at,i.total_amount,i.payment_type,'.
         ' c.first_name,c.last_name,c.national_code,c.mobile,COALESCE(u.full_name,\'—\') operator_name,'.
-        ' ('.$paidExpr.') paid_amount,('.$cashCount.') cash_count,('.$posCount.') pos_count,'.
+        ' ('.$paidExpr.') paid_amount,('.$cashAmount.') cash_amount,('.$posAmount.') pos_amount,('.$cashCount.') cash_count,('.$posCount.') pos_count,'.
         ' ('.$voidExpr.') is_void,'.
         ' (SELECT GROUP_CONCAT(DISTINCT it.service_title ORDER BY it.service_title SEPARATOR 0xD88C20) FROM invoice_items it WHERE it.company_id=i.company_id AND it.invoice_id=i.id) services'.
         $source.' ORDER BY '.$order.' LIMIT '.(int)$limit.' OFFSET '.(int)$offset,$params)->fetchAll();
@@ -303,6 +303,17 @@ function render_invoice_management(int $tenant): void {
     $weekStart=(new DateTimeImmutable($today))->modify('-6 days')->format('Y-m-d');
     [$jy,$jm]=gregorian_to_jalali((int)substr($today,0,4),(int)substr($today,5,2),(int)substr($today,8,2));
     $monthStart=jalali_to_gregorian_date(sprintf('%04d/%02d/01',$jy,$jm));
+    echo '<nav class="manager-payment-shortcuts" aria-label="فیلتر سریع روش پرداخت"><span>نمایش بر اساس روش دریافت</span>';
+    foreach([
+        ['همه فاکتورها',''],
+        ['فقط نقدی','cash'],
+        ['فقط کارتخوان','pos'],
+        ['پرداخت ترکیبی','mixed']
+    ] as [$methodLabel,$methodValue]){
+        $selected=$f['method']===$methodValue;
+        echo '<a class="button-link '.($selected?'manager-shortcut-active':'secondary').'" href="'.e($url(['method'=>$methodValue,'p'=>1])).'"'.($selected?' aria-current="true"':'').'>'.e($methodLabel).'</a>';
+    }
+    echo '</nav>';
     echo '<nav class="manager-quick-filters" aria-label="فیلتر سریع تاریخ">';
     foreach([
         ['امروز',['date_from'=>$today,'date_to'=>$today,'p'=>1]],
@@ -316,11 +327,11 @@ function render_invoice_management(int $tenant): void {
     echo '<label>شماره، نام، کد ملی یا همراه<input type="search" name="q" value="'.e($f['q']).'" placeholder="جستجو در فاکتورها"></label>';
     echo '<label>عنوان خدمت<input type="search" name="service" value="'.e($f['service']).'" placeholder="بخشی از شرح خدمت"></label>';
     echo '<label>مبلغ دقیق (تومان)<input type="text" inputmode="numeric" data-money-input data-currency="تومان" name="amount" value="'.e($f['amount']).'" placeholder="مبلغ فاکتور"></label>';
+    echo '<label class="manager-payment-method-field">روش دریافت / پرداخت<select name="method" aria-label="فیلتر روش دریافت"><option value=""'.($f['method']===''?' selected':'').'>همه روش‌ها</option><option value="cash"'.($f['method']==='cash'?' selected':'').'>دریافت نقدی</option><option value="pos"'.($f['method']==='pos'?' selected':'').'>دریافت کارتخوان</option><option value="mixed"'.($f['method']==='mixed'?' selected':'').'>ترکیبی</option></select></label>';
     foreach(['date_from'=>'از تاریخ شمسی','date_to'=>'تا تاریخ شمسی'] as $field=>$label) {
         echo '<label>'.e($label).'<span class="jalali-field"><input type="hidden" name="'.$field.'" data-jalali-iso value="'.e($f[$field]).'"><button type="button" class="secondary jalali-picker-button" data-jalali-open>انتخاب تاریخ</button><button type="button" class="secondary" data-jalali-clear>پاک کردن</button></span></label>';
     }
     foreach ([
-        'method'=>['روش پرداخت'=>[''=>'همه','cash'=>'نقدی','pos'=>'کارتخوان','mixed'=>'ترکیبی']],
         'status'=>['وضعیت سند'=>[''=>'همه','valid'=>'معتبر','void'=>'ابطال‌شده']],
         'settlement'=>['تسویه'=>[''=>'همه','paid'=>'تسویه‌شده','due'=>'دارای مانده']],
     ] as $key=>$definition) {
@@ -361,7 +372,7 @@ function render_invoice_management(int $tenant): void {
         echo '</div><div class="filter-actions"><button type="button" class="secondary" data-columns-all>انتخاب همه</button><button type="button" class="secondary" data-columns-reset>پیش‌فرض</button><button type="submit">دریافت Excel نتایج فیلترشده</button></div><p class="muted">کد ملی و شماره همراه در فایل به‌صورت متن نگهداری می‌شوند.</p></form></details>';
     }
     echo '<section class="card manager-results"><div class="heading"><h2>فهرست اسناد</h2><span>'.money($sum['invoice_count']).' نتیجه</span></div>';
-    echo '<div class="table-wrap" tabindex="0" role="region" aria-label="فهرست اسناد؛ برای مشاهده ستون‌ها افقی جابه‌جا کنید"><table data-pagination="server"><thead><tr><th>ردیف</th><th>شماره فاکتور</th><th>تاریخ</th><th>مشتری</th><th>خدمات</th><th>مبلغ</th><th>دریافتی</th><th>مانده</th><th>روش پرداخت</th><th>صادرکننده</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>';
+    echo '<div class="table-wrap" tabindex="0" role="region" aria-label="فهرست اسناد؛ برای مشاهده ستون‌ها افقی جابه‌جا کنید"><table data-pagination="server"><thead><tr><th>ردیف</th><th>شماره فاکتور</th><th>تاریخ</th><th>مشتری</th><th>خدمات</th><th>مبلغ</th><th>دریافتی</th><th>نقد دریافتی</th><th>کارتخوان دریافتی</th><th>مانده</th><th>روش پرداخت</th><th>صادرکننده</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>';
     // Prefetch visible receipts in one tenant-scoped query; avoid one SQL query per editor row.
     $paymentsByInvoice=[];
     if (can('invoices.payment_edit') && invoice_payment_ledger_ready() && $rows) {
@@ -380,13 +391,14 @@ function render_invoice_management(int $tenant): void {
         $status=$void?'باطل‌شده':($paid>$total?'بستانکار':($paid===$total?'تسویه‌شده':'دارای مانده'));
         echo '<tr><td>'.fa_digits((string)(($f['page']-1)*$f['size']+$i+1)).'</td><td>'.e(display_financial_reference($row['invoice_number'])).'</td><td>'.e(jalali_datetime($row['invoice_date']?:$row['created_at'],true)).'</td>'.
             '<td>'.e($row['first_name'].' '.$row['last_name']).'<small class="manager-secondary">'.e(fa_digits((string)$row['national_code'])).'</small></td>'.
-            '<td class="manager-service">'.e((string)$row['services']).'</td><td>'.money_toman($total).'</td><td>'.money_toman($paid).'</td><td>'.money_toman(max(0,$total-$paid)).'</td>'.
+            '<td class="manager-service">'.e((string)$row['services']).'</td><td>'.money_toman($total).'</td><td>'.money_toman($paid).'</td>'.
+            '<td class="manager-cash-amount">'.money_toman($row['cash_amount']).'</td><td>'.money_toman($row['pos_amount']).'</td><td>'.money_toman(max(0,$total-$paid)).'</td>'.
             '<td>'.e($methods).'</td><td>'.e($row['operator_name']).'</td><td><span class="status-chip '.($void?'status-muted':($paid>=$total?'status-good':'status-warning')).'">'.e($status).'</span></td>'.
             '<td><div class="management-actions"><a class="button-link secondary small" href="?page=invoice_manager&amp;detail='.(int)$row['id'].'">جزئیات</a>'.(can('invoices.print')?'<a class="button-link small" target="_blank" rel="noopener" href="?page=receipt&amp;id='.(int)$row['id'].'&amp;auto_print=1">چاپ</a>':'').'';
         if (!$void) render_invoice_edit_dialog($tenant,$row,$paymentsByInvoice[(int)$row['id']]??[]);
         echo '</div></td></tr>';
     }
-    if(!$rows) echo '<tr><td colspan="12">فاکتوری با این فیلترها پیدا نشد.</td></tr>';
+    if(!$rows) echo '<tr><td colspan="14">فاکتوری با این فیلترها پیدا نشد.</td></tr>';
     echo '</tbody></table></div><nav class="manager-pagination" aria-label="صفحه‌بندی فاکتورها">';
     $pageCount=$data['page_count'];$current=$f['page'];
     if($current>1)echo '<a class="button-link secondary" href="'.e($url(['p'=>$current-1])).'">صفحه قبل</a>';
