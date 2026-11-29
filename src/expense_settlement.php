@@ -58,8 +58,10 @@ function expense_void(int $id,string $reason): void {
         if($settled!==$returned)throw new RuntimeException('ابتدا مانده تسویه کارمند باید با سند برگشت واقعی دریافت شود.');
         // An administrative cancellation is not evidence that funds were physically returned.
         if($x['approval_status']==='approved'){
-            $paid=(int)query("SELECT COALESCE(SUM(amount),0) FROM expense_payments WHERE company_id=? AND expense_id=? AND posted_at IS NOT NULL AND method IN ('cash','bank')",[$tenant,$id])->fetchColumn();
-            $refunded=expense_returns_ready()?(int)query('SELECT COALESCE(SUM(amount),0) FROM expense_returns WHERE company_id=? AND expense_id=? AND payment_id IS NOT NULL',[$tenant,$id])->fetchColumn():0;
+            // SUM(DECIMAL) may exceed PHP_INT_MAX: reject rather than truncating an
+            // amount and accidentally authorizing cancellation with unpaid returns.
+            $paid=invoice_checked_total(query("SELECT COALESCE(SUM(amount),0) FROM expense_payments WHERE company_id=? AND expense_id=? AND posted_at IS NOT NULL AND method IN ('cash','bank')",[$tenant,$id])->fetchColumn());
+            $refunded=expense_returns_ready()?invoice_checked_total(query('SELECT COALESCE(SUM(amount),0) FROM expense_returns WHERE company_id=? AND expense_id=? AND payment_id IS NOT NULL',[$tenant,$id])->fetchColumn()):0;
             if($paid!==$refunded)throw new RuntimeException('ابتدا مانده پرداخت نقدی یا بانکی باید با سند برگشت واقعی دریافت شود.');
         }
         if($x['approval_status']==='approved'){
