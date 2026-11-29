@@ -714,7 +714,7 @@ def main() -> None:
         manager_a.locator("[data-wizard-next]").click()
         manager_a.locator('[data-print="1"]').click()
         manager_a.wait_for_url(lambda url: "page=receipt" in url, timeout=15000)
-        cash_invoice_id = re.search(r'[?&]id=(\\d+)', manager_a.url)
+        cash_invoice_id = re.search(r'[?&]id=([0-9]+)', manager_a.url)
         assert cash_invoice_id, f"Cash-only invoice was not persisted: {manager_a.url}"
         cash_id = cash_invoice_id.group(1)
         expect(manager_a.locator(".receipt")).to_contain_text("نقدی")
