@@ -126,7 +126,7 @@ function export_invoice_management(int $tenant): never {
     $headMap=[
         'row'=>'ردیف','number'=>'شماره فاکتور','date'=>'تاریخ شمسی','customer'=>'مشتری',
         'national'=>'کد ملی','mobile'=>'موبایل','services'=>'شرح خدمات',
-        'amount'=>'مبلغ فاکتور (تومان)','paid'=>'دریافتی (تومان)',
+        'amount'=>'مبلغ فاکتور (تومان)','paid'=>'دریافتی (تومان)','cash_amount'=>'نقد دریافتی (تومان)','pos_amount'=>'کارتخوان دریافتی (تومان)',
         'remaining'=>'مانده (تومان)','method'=>'روش پرداخت','operator'=>'صادرکننده','status'=>'وضعیت'
     ];
     $columnsRaw=$_GET['columns']??'';
@@ -152,14 +152,14 @@ function export_invoice_management(int $tenant): never {
             'customer'=>$item['first_name'].' '.$item['last_name'],
             'national'=>fa_digits((string)$item['national_code']),
             'mobile'=>fa_digits((string)$item['mobile']),'services'=>(string)$item['services'],
-            'amount'=>$amount,'paid'=>$paid,'remaining'=>max(0,$amount-$paid),
+            'amount'=>$amount,'paid'=>$paid,'cash_amount'=>(int)$item['cash_amount'],'pos_amount'=>(int)$item['pos_amount'],'remaining'=>max(0,$amount-$paid),
             'method'=>$method,'operator'=>$item['operator_name'],
             'status'=>$void?'باطل‌شده':($paid>$amount?'بستانکار':($paid===$amount?'تسویه‌شده':'دارای مانده'))
         ];
         $rows[]=array_map(static fn($key)=>$record[$key],$selected);
     }
     $numericColumns=[];
-    foreach($selected as $index=>$column) if (in_array($column,['row','amount','paid','remaining'],true)) $numericColumns[]=$index;
+    foreach($selected as $index=>$column) if (in_array($column,['row','amount','paid','cash_amount','pos_amount','remaining'],true)) $numericColumns[]=$index;
     export_excel_xlsx('sodoryar-invoice-management',$heads,$rows,$numericColumns);
 }
 
@@ -414,7 +414,7 @@ function render_invoice_management(int $tenant): void {
         $exportHeaders=[
             'row'=>'ردیف','number'=>'شماره فاکتور','date'=>'تاریخ شمسی','customer'=>'مشتری',
             'national'=>'کد ملی','mobile'=>'تلفن همراه','services'=>'شرح خدمات',
-            'amount'=>'مبلغ فاکتور','paid'=>'مبلغ دریافت‌شده',
+            'amount'=>'مبلغ فاکتور','paid'=>'مبلغ دریافت‌شده','cash_amount'=>'دریافت نقدی','pos_amount'=>'دریافت کارتخوان',
             'remaining'=>'مانده','method'=>'روش پرداخت','operator'=>'صادرکننده','status'=>'وضعیت'
         ];
         echo '<details class="card manager-export-config"><summary>تنظیم و دریافت Excel فاکتورها</summary><form method="get" data-manager-export-form data-tenant="'.(int)$tenant.'">';
