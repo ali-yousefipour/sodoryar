@@ -16,7 +16,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   const groupLinks=group=>links.filter(link=>link.dataset.navCategory===group);
   // A single, explicitly selected accordion group follows page navigation.
   // Ignore legacy v3 maps: they could restore *every* category open on the dashboard.
-  const storageKey='sodoryar-nav-accordion-v4';
+  const storageKey='sodoryar-nav-accordion-v4:'+(shell?.dataset.sidebarOwner||'anonymous');
   let savedGroup='';
   try{savedGroup=sessionStorage.getItem(storageKey)||'';}catch{}
   if(!groupButtons.some(button=>button.dataset.navGroup===savedGroup))savedGroup='';
@@ -162,8 +162,19 @@ document.addEventListener('DOMContentLoaded',()=>{
   const collapseButton=document.querySelector('[data-sidebar-collapse]');
   const collapsedSearchButton=document.querySelector('[data-sidebar-search-expand]');
   const desktopSidebar=window.matchMedia('(min-width: 901px)');
-  // Prefer the authenticated user's tenant-scoped settings over shared browser state.
-  let sidebarCollapsed=false;
+  // Read a user-and-company-scoped session snapshot synchronously to prevent
+  // dashboard and inner pages from disagreeing while async preferences load.
+  // User choices take precedence over stale in-flight server reads.
+  const sidebarStorageKey='sodoryar-sidebar-width-v2:'+(shell?.dataset.sidebarOwner||'anonymous');
+  const cachedSidebarCollapsed=()=>{
+    try{
+      const stored=sessionStorage.getItem(sidebarStorageKey);
+      if(stored==='1')return true;
+      if(stored==='0')return false;
+    }catch{}
+    return null;
+  };
+  let sidebarCollapsed=cachedSidebarCollapsed()??false;
   const setSidebarCollapsed=(collapsed,{persist=true}={})=>{
     sidebarCollapsed=Boolean(collapsed);
     if(sidebarCollapsed&&desktopSidebar.matches){
@@ -179,7 +190,10 @@ document.addEventListener('DOMContentLoaded',()=>{
       const icon=collapseButton.querySelector('use');
       if(icon)icon.setAttribute('href','#'+(sidebarCollapsed?'panel-expand':'panel-collapse'));
     }
-    if(persist)window.sodoryarPrefs?.save('sidebar_collapsed',sidebarCollapsed);
+    if(persist){
+      try{sessionStorage.setItem(sidebarStorageKey,sidebarCollapsed?'1':'0');}catch{}
+      window.sodoryarPrefs?.save('sidebar_collapsed',sidebarCollapsed);
+    }
   };
   collapseButton?.addEventListener('click',()=>setSidebarCollapsed(!sidebarCollapsed));
   collapsedSearchButton?.addEventListener('click',()=>{
@@ -189,6 +203,8 @@ document.addEventListener('DOMContentLoaded',()=>{
   watchMedia(desktopSidebar,()=>setSidebarCollapsed(sidebarCollapsed,{persist:false}));
   setSidebarCollapsed(sidebarCollapsed,{persist:false});
   window.sodoryarPrefs?.get().then(preferences=>{
+    // An explicit in-session choice must never be undone by a delayed GET.
+    if(cachedSidebarCollapsed()!==null)return;
     if(typeof preferences.sidebar_collapsed==='boolean')
       setSidebarCollapsed(preferences.sidebar_collapsed,{persist:false});
   });
