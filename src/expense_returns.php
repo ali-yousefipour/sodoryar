@@ -33,8 +33,11 @@ function expense_return(int $id,array $input): void {
         $row=query('SELECT * FROM '.$table.' WHERE company_id=? AND expense_id=? AND id=? FOR UPDATE',[$tenant,$id,$target])->fetch();
         if(!$row||!in_array($row['method'],['cash','bank'],true)||($kind==='payment'&&$row['posted_at']===null))throw new RuntimeException('پرداخت قطعی قابل برگشت نیست.');
         if(query('SELECT id FROM expense_returns WHERE company_id=? AND '.$column.'=? AND reference=?',[$tenant,$target,$reference])->fetch())throw new RuntimeException('این رسید برگشت قبلاً ثبت شده است.');
-        $returned=(int)query('SELECT COALESCE(SUM(amount),0) FROM expense_returns WHERE company_id=? AND '.$column.'=?',[$tenant,$target])->fetchColumn();
-        if($amount>(int)$row['amount']-$returned)throw new RuntimeException('مبلغ برگشت بیشتر از مانده پرداخت است.');
+        // Keep DECIMAL totals exact: a PHP (int) cast would silently saturate on overflow.
+        $returned=invoice_checked_total(query('SELECT COALESCE(SUM(amount),0) FROM expense_returns WHERE company_id=? AND '.$column.'=?',[$tenant,$target])->fetchColumn());
+        $original=invoice_checked_total($row['amount']);
+        if($returned>$original)throw new RuntimeException('مجموع برگشت‌های قبلی از مبلغ پرداخت اولیه بیشتر است.');
+        if($amount>$original-$returned)throw new RuntimeException('مبلغ برگشت بیشتر از مانده پرداخت است.');
         $date=date('Y-m-d');accounting_assert_write_open($tenant,$date);
         $adjustment=null;$account=null;
         if($row['method']==='cash'){
@@ -69,8 +72,12 @@ function render_expense_returns(int $tenant,array $x): void {
         foreach(['payment'=>'expense_payments','settlement'=>'expense_settlements'] as $kind=>$table){
             $condition=$kind==='payment'?" AND posted_at IS NOT NULL AND method IN ('cash','bank')":'';
             foreach(query('SELECT * FROM '.$table.' WHERE company_id=? AND expense_id=?'.$condition.' ORDER BY id',[$tenant,$id])->fetchAll() as $target){
-                $returned=0;foreach($returns as $r)if((int)$r[$kind.'_id']===(int)$target['id'])$returned+=(int)$r['amount'];
-                $remaining=(int)$target['amount']-$returned;if($remaining<=0)continue;
+                $returned=0;
+                foreach($returns as $r)if((int)$r[$kind.'_id']===(int)$target['id'])
+                    $returned=invoice_checked_sum($returned,invoice_checked_total($r['amount']));
+                $original=invoice_checked_total($target['amount']);
+                if($returned>$original)throw new RuntimeException('مجموع برگشت‌ها از پرداخت اولیه بیشتر است.');
+                $remaining=$original-$returned;if($remaining<=0)continue;
                 ?>
                 <details><summary>دریافت برگشت <?=$kind==='settlement'?'تسویه':'پرداخت'?> <?=fa_digits($target['id'])?> — مانده <?=money_toman($remaining)?></summary>
                 <p>سند اولیه حفظ می‌شود. مبلغ دریافتی، مانده قابل برگشت را کاهش می‌دهد. برگشت تسویه، بدهی شرکت به کارمند را دوباره برقرار می‌کند.</p>
