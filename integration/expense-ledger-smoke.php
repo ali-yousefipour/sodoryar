@@ -428,11 +428,22 @@ $changedMethodId=insert_fixture('INSERT INTO invoices(company_id,invoice_number,
 query("INSERT INTO invoice_payments(company_id,invoice_id,payment_method,amount,paid_at,created_by,branch_id) VALUES(?,?,'pos',450,NOW(),?,?)",[$companyA,$changedMethodId,$userA,$branch]);
 $changedFilter=report_filters_default();$changedFilter['invoice_number']='CI-CASH-CHANGED-POS';$changedFilter['payment_type']='cash';
 $changedReport=invoice_report($companyA,$changedFilter);
-integration_assert((int)$changedReport['summary']['qty']===1,'Original cash document missing after POS receipt correction');
-integration_assert((int)$changedReport['summary']['cash_paid']===0,'Original method fabricated cash collection');
+integration_assert((int)$changedReport['summary']['qty']===0,'Corrected POS receipt must not be counted as cash in financial reports');
+$changedFilter['payment_type']='pos';
+$changedPosReport=invoice_report($companyA,$changedFilter);
+integration_assert((int)$changedPosReport['summary']['qty']===1,'Corrected POS document missing from effective payment report');
+integration_assert((int)$changedPosReport['summary']['pos_paid']===450,'POS correction did not flow to effective receipts');
 $changedManager=invoice_management_data($companyA,invoice_management_filters(['q'=>'CI-CASH-CHANGED-POS','method'=>'cash']));
-integration_assert((int)$changedManager['summary']['cash_document_total']===450,'Historical cash document amount missing from independent sales total');
-integration_assert((int)$changedManager['summary']['cash_total']===0,'Historical cash document total leaked into cash collections');
+integration_assert((int)$changedManager['summary']['invoice_count']===0,'Corrected POS receipt must not inflate cash document totals');
+$changedManagerPos=invoice_management_data($companyA,invoice_management_filters(['q'=>'CI-CASH-CHANGED-POS','method'=>'pos']));
+integration_assert((int)$changedManagerPos['summary']['invoice_count']===1
+    && (int)$changedManagerPos['summary']['cash_total']===0
+    && (int)$changedManagerPos['summary']['pos_total']===450,
+    'Corrected POS receipt must appear exactly once in effective POS report');
+$changedHistory=invoice_management_data($companyA,invoice_management_filters(['q'=>'CI-CASH-CHANGED-POS']));
+integration_assert(count($changedHistory['rows'])===1
+    && $changedHistory['rows'][0]['payment_type']==='cash',
+    'Original cash document history must remain visible without being counted as cash receipts');
 $cashOnlyAmount=invoice_management_filters(['q'=>'CI-CASH-VISIBLE','amount'=>'999999','method'=>'cash']);
 ob_start();render_invoice_cash_receipts($companyA,$cashOnlyAmount);$noMatch=(string)ob_get_clean();
 integration_assert(!str_contains($noMatch,'CI-CASH-VISIBLE'),'Cash receipt tab ignored exact invoice amount filter');
