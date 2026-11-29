@@ -373,6 +373,19 @@ def main() -> None:
             "Follow-up receipt did not fully settle invoice"
         )
         manager_a.goto(f"{ORIGIN}/?page=invoice_manager")
+        # The manager uses horizontal table scrolling, not document overflow.
+        for width in (320, 390, 768, 1440):
+            manager_a.set_viewport_size({"width": width, "height": 844})
+            assert manager_a.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), (
+                f"Invoice manager page overflows at {width}px"
+            )
+            table_region=manager_a.locator(".manager-results .table-wrap").first
+            expect(table_region).to_have_attribute("tabindex", "0")
+            assert table_region.evaluate("(el) => el.getBoundingClientRect().width <= innerWidth + 2"), (
+                f"Invoice manager table wrapper escapes viewport at {width}px"
+            )
+            expect(manager_a.locator(".manager-view-tabs")).to_be_visible()
+        manager_a.set_viewport_size({"width": 1440, "height": 844})
         # Manager page reuses the same date+payment editor instead of adding a date dialog.
         manager_editor=manager_a.locator(
             f'[data-dialog-open="invoiceEditor{partial_id.group(1)}"]'
