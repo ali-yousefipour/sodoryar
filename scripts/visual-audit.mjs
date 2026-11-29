@@ -89,9 +89,16 @@ if (!state) {
               try {
                 await opener.scrollIntoViewIfNeeded();
                 await opener.click({timeout:2000});
-                const dialog=page.locator('dialog').filter({has:page.locator('form')})
-                  .or(page.locator('dialog')).filter({visible:true}).first();
+                const dialog=page.locator('dialog[open]').first();
                 if(await dialog.count()) {
+                  const dm=await dialog.evaluate(el=>({
+                    width:el.clientWidth,scrollWidth:el.scrollWidth,
+                    height:el.clientHeight,scrollHeight:el.scrollHeight,
+                    title:el.querySelector('h1,h2,h3')?.textContent?.trim()||''
+                  }));
+                  record({browser:browserName,size:size.width,section,
+                    status:dm.scrollWidth>dm.width+2?'dialog-overflow':'dialog-captured',
+                    dialogId:id,...dm});
                   await page.screenshot({path:resolve(out,name+'-dialog-'+i+'.png'),
                     animations:'disabled'});
                   await dialog.evaluate(el=>el.close());
@@ -119,7 +126,7 @@ if (!state) {
   await writeFile(resolve(out,'findings.json'),JSON.stringify({
     generatedAt:new Date().toISOString(),base,findings
   },null,2));
-  const blocked=findings.filter(f=>f.status!=='captured');
+  const blocked=findings.filter(f=>!['captured','dialog-captured'].includes(f.status));
   console.log(JSON.stringify({checks:findings.length,issues:blocked.length,
     report:resolve(out,'findings.json')}));
   if(blocked.length)process.exitCode=1;
