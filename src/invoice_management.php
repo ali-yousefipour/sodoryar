@@ -55,18 +55,18 @@ function invoice_management_data(int $tenant,array $f,bool $exportAll=false): ar
         ? ' LEFT JOIN (SELECT company_id,invoice_id, SUM('.invoice_net_payment_sql().') paid, SUM(payment_method=\'cash\') cash_count,SUM(payment_method=\'pos\') pos_count, SUM(CASE WHEN payment_method=\'cash\' THEN '.invoice_net_payment_sql().' ELSE 0 END) cash_amount,SUM(CASE WHEN payment_method=\'pos\' THEN '.invoice_net_payment_sql().' ELSE 0 END) pos_amount,COUNT(*) payment_count FROM invoice_payments WHERE company_id='.(int)$tenant.' AND voided_at IS NULL GROUP BY company_id,invoice_id) pay ON pay.company_id=i.company_id AND pay.invoice_id=i.id'
         : '';
     $paidExpr=$hasLedger?'COALESCE(pay.paid,0)':'i.total_amount';
-    $cashCount=$hasLedger?'COALESCE(pay.cash_count,0)':"IF(i.payment_type='cash',1,0)";
-    $posCount=$hasLedger?'COALESCE(pay.pos_count,0)':"IF(i.payment_type='pos',1,0)";
+    $cashCount=$hasLedger?"CASE WHEN COALESCE(pay.payment_count,0)=0 AND i.payment_type='cash' THEN 1 ELSE COALESCE(pay.cash_count,0) END":"IF(i.payment_type='cash',1,0)";
+    $posCount=$hasLedger?"CASE WHEN COALESCE(pay.payment_count,0)=0 AND i.payment_type='pos' THEN 1 ELSE COALESCE(pay.pos_count,0) END":"IF(i.payment_type='pos',1,0)";
     $cashAmount=$hasLedger?'COALESCE(pay.cash_amount,0)':"IF(i.payment_type='cash',i.total_amount,0)";
     $posAmount=$hasLedger?'COALESCE(pay.pos_amount,0)':"IF(i.payment_type='pos',i.total_amount,0)";
     $voidJoin=$hasVoids?' LEFT JOIN invoice_voids v ON v.company_id=i.company_id AND v.invoice_id=i.id':'';
     $voidExpr=$hasVoids?'v.invoice_id IS NOT NULL':'FALSE';
-    $source=' FROM invoices i JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id'.
+    $source=' FROM invoices i LEFT JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id'.
         ' LEFT JOIN users u ON u.id=i.user_id AND (u.company_id=i.company_id OR u.role=\'superadmin\')'.
         $paymentJoin.$voidJoin.
         ' WHERE i.company_id=?';
     $params=[$tenant];
-    $source.=report_branch_sql($tenant,'i.branch_id');
+    $source.=invoice_listing_branch_sql($tenant,'i.branch_id');
     if (document_scope()==='own') { $source.=' AND i.user_id=?'; $params[]=(int)user()['id']; }
     if ($f['q']!=='') {
         $source.=' AND (i.invoice_number LIKE ? OR c.national_code LIKE ? OR c.mobile LIKE ? OR c.first_name LIKE ? OR c.last_name LIKE ? OR CONCAT(c.first_name,\' \',c.last_name) LIKE ?)';
