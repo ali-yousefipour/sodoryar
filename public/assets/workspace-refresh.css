@@ -155,3 +155,12 @@
  .sy-user-tools .permission-list{grid-template-columns:1fr}
  .app-shell .content .sy-subscription{padding:12px}
 }
+
+/* Stable native SVG sprite + fully functional collapsed menu groups. */
+#siteSidebar .sidebar-icon-sprite{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;opacity:0}
+#siteSidebar .nav-icon{display:inline-block;flex:0 0 auto;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none;vector-effect:non-scaling-stroke}
+#siteSidebar .nav-group-toggle{cursor:pointer;min-height:39px;align-items:center;justify-content:space-between;touch-action:manipulation}
+#siteSidebar .nav-group-toggle[aria-expanded=false] .nav-group-chevron{transform:rotate(90deg)}
+#siteSidebar .nav-group-toggle[aria-expanded=true] .nav-group-chevron{transform:rotate(0deg)}
+#siteSidebar #primaryNav .nav-link[hidden],#siteSidebar #primaryNav .nav-group-toggle[hidden]{display:none!important}
+#siteSidebar .nav-group-toggle:focus-visible{outline:2px solid #e6d0ff;outline-offset:2px}
