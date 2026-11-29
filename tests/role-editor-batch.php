@@ -20,4 +20,14 @@ if (substr_count($section, '<details class="permission-group"') !== 2
     || substr_count($section, '</div></details><?php endforeach; ?></div></fieldset>') !== 2) {
     throw new RuntimeException('Company role permission groups must remain accessible collapsible sections in both forms.');
 }
+$css=(string)file_get_contents(__DIR__.'/../public/assets/iam-ux.css');
+foreach([
+    '.role-editor>summary{box-sizing:border-box;min-height:48px',
+    '.role-editor .form-grid>*{min-width:0}',
+    '.role-editor .permission-matrix .choice',
+    '@media(max-width:640px)',
+    '.role-editor>summary:focus-visible',
+] as $rule){
+    if(!str_contains($css,$rule))throw new RuntimeException('Role management responsive UI contract missing: '.$rule);
+}
 echo "Role editor batch grant query contract passed\n";
