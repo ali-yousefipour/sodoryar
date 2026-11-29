@@ -5,6 +5,17 @@
   const sources = JSON.parse($('expenseSources').textContent), fmt = new Intl.NumberFormat('fa-IR');
   const sections = [...form.querySelectorAll('[data-exp-step]')];
   let step = 0, itemIndex = 0, paymentIndex = 0, submitting = false;
+  const error = $('expenseWizardError'), stepStatus = $('expenseStep'), opener = $('expenseOpen');
+  function showError(message) {
+    if (!error) return;
+    error.textContent = message;
+    error.hidden = !message;
+    if (message) error.focus({preventScroll: true});
+  }
+  function closeDialog() {
+    dialog.close();
+    opener?.focus();
+  }
   const digits = value => String(value).replace(/[۰-۹]/g, c => String(c.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 1632));
   function amount(value) {
     const text = digits(value).trim().replace(/[٬،]/g, ',');
@@ -24,7 +35,12 @@
   }
   function remove(row) {
     const button = document.createElement('button'); button.type = 'button'; button.textContent = 'حذف';
-    button.addEventListener('click', () => { row.remove(); calculate(); }); row.append(button);
+    button.addEventListener('click', () => {
+      const parent = row.parentElement, next = row.nextElementSibling || row.previousElementSibling;
+      row.remove(); calculate();
+      if (next instanceof HTMLElement) next.querySelector('input,select,button')?.focus();
+      else parent?.nextElementSibling?.focus();
+    }); row.append(button);
   }
   function item(seed = null) {
     const row = document.createElement('div'); row.className = 'form-grid'; row.dataset.item = '1';
@@ -69,9 +85,15 @@
     for (const input of form.querySelectorAll('[data-amount]')) paid += amount(input.value);
     $('expenseTotal').textContent = fmt.format(total); $('expensePaid').textContent = fmt.format(paid); return [total, paid];
   }
-  function show(index) {
-    step = index; sections.forEach((section, i) => section.hidden = i !== index);
-    $('expenseStep').textContent = ['۱. اطلاعات هزینه', '۲. اقلام خرید', '۳. روش پرداخت', '۴. بررسی نهایی'][index];
+  function show(index, focus = true) {
+    step = index;
+    showError('');
+    sections.forEach((section, i) => {
+      section.hidden = i !== index;
+      section.setAttribute('aria-hidden', i === index ? 'false' : 'true');
+    });
+    stepStatus.textContent = ['مرحله ۱ از ۴ — اطلاعات هزینه', 'مرحله ۲ از ۴ — اقلام خرید', 'مرحله ۳ از ۴ — روش پرداخت', 'مرحله ۴ از ۴ — بررسی نهایی'][index];
+    if (focus && dialog.open) stepStatus.focus({preventScroll:true});
     $('expenseBack').hidden = index === 0; $('expenseNext').hidden = index === 3;
     for (const id of ['expenseSave', 'expensePrint', 'expenseDraft']) if ($(id)) $(id).hidden = index !== 3;
     if (index === 3) {
@@ -89,13 +111,16 @@
   function validate() {
     for (const input of sections[step].querySelectorAll('input,select,textarea')) if (!input.reportValidity()) return false;
     const [total, paid] = calculate();
-    if (step === 0 && form.elements.receipt?.files[0]?.size > 5242880) { alert('حجم پیوست نباید بیشتر از ۵ مگابایت باشد.'); return false; }
-    if (step === 1 && (total <= 0n || !form.querySelector('[data-item]') || [...form.querySelectorAll('[data-item]')].some(row => !amount(row.querySelector('[data-qty]').value) || !amount(row.querySelector('[data-price]').value)))) { alert('جمع نهایی، تعداد و قیمت همه اقلام باید مثبت باشد.'); return false; }
-    if (step === 2 && (paid !== total || [...form.querySelectorAll('[data-amount]')].some(input => !amount(input.value)))) { alert('جمع پرداخت‌ها باید دقیقاً برابر جمع هزینه باشد.'); return false; }
+    if (step === 0 && form.elements.receipt?.files[0]?.size > 5242880) { showError('حجم پیوست نباید بیشتر از ۵ مگابایت باشد.'); return false; }
+    if (step === 1 && (total <= 0n || !form.querySelector('[data-item]') || [...form.querySelectorAll('[data-item]')].some(row => !amount(row.querySelector('[data-qty]').value) || !amount(row.querySelector('[data-price]').value)))) { showError('جمع نهایی، تعداد و قیمت همه اقلام باید مثبت باشد.'); return false; }
+    if (step === 2 && (paid !== total || [...form.querySelectorAll('[data-amount]')].some(input => !amount(input.value)))) { showError('جمع پرداخت‌ها باید دقیقاً برابر جمع هزینه باشد.'); return false; }
     return true;
   }
-  $('expenseOpen')?.addEventListener('click', () => { dialog.showModal(); show(0); });
-  $('expenseCancel').onclick = () => dialog.close(); $('expenseBack').onclick = () => show(step - 1);
+  opener?.addEventListener('click', () => { dialog.showModal(); show(0); });
+  $('expenseCancel').onclick = closeDialog;
+  dialog.querySelector('[data-expense-close]')?.addEventListener('click', closeDialog);
+  dialog.addEventListener('close', () => { if (opener && !dialog.contains(document.activeElement)) opener.focus(); });
+  $('expenseBack').onclick = () => show(step - 1);
   $('expenseNext').onclick = () => {
     if (!validate()) return;
     if (step === 1 && form.querySelectorAll('[data-amount]').length === 1 && !amount(form.querySelector('[data-amount]').value)) form.querySelector('[data-amount]').value = fmt.format(calculate()[0]);
@@ -114,5 +139,5 @@
     sources.draft.items.forEach(item); sources.draft.payments.forEach(payment);
     if (!sources.draft.payments.length) payment(); dialog.showModal();
   } else { item(); payment(); }
-  show(0);
+  show(0, false);
 })();
