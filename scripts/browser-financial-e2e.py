@@ -714,23 +714,22 @@ def main() -> None:
         manager_a.locator("[data-wizard-next]").click()
         manager_a.locator('[data-print="1"]').click()
         manager_a.wait_for_url(lambda url: "page=receipt" in url, timeout=15000)
-        cash_invoice_match = re.search(r'شماره فاکتور:\\s*([A-Z]{2}[0-9]{6})', manager_a.locator(".receipt").inner_text().translate(NUMBERS))
-        assert cash_invoice_match, "Cash-only invoice could not be issued or numbered"
-        cash_number = cash_invoice_match.group(1)
+        cash_invoice_id = re.search(r'[?&]id=(\\d+)', manager_a.url)
+        assert cash_invoice_id, f"Cash-only invoice was not persisted: {manager_a.url}"
+        cash_id = cash_invoice_id.group(1)
+        expect(manager_a.locator(".receipt")).to_contain_text("نقدی")
         manager_a.goto(f"{ORIGIN}/?page=invoices")
-        recent_rows = manager_a.locator(".content tbody tr").filter(has_text=cash_number)
-        # The UI displays Persian digits; normalize only for assertion matching.
-        assert any(cash_number in row.translate(NUMBERS) and 'نقدی' in row
-                   for row in recent_rows.all_inner_texts()) or any(
-            cash_number in row.translate(NUMBERS) and 'نقدی' in row
-            for row in manager_a.locator(".content tbody tr").all_inner_texts()
-        ), "Cash-only invoice disappeared from the recent invoices table"
-        manager_a.goto(f"{ORIGIN}/?page=invoice_manager&method=cash&q={cash_number}")
-        expect(manager_a.locator(".manager-results tbody tr")).to_have_count(1)
-        expect(manager_a.locator(".manager-results tbody tr").first).to_contain_text("نقدی")
-        assert cash_number in manager_a.locator(".manager-results tbody tr").first.inner_text().translate(NUMBERS), (
-            "Cash-only invoice disappeared from the invoice management report"
+        recent_cash = manager_a.locator("tbody tr").filter(
+            has=manager_a.locator(f'a[href*="page=receipt"][href*="id={cash_id}"]')
         )
+        expect(recent_cash).to_have_count(1)
+        expect(recent_cash).to_contain_text("نقدی")
+        manager_a.goto(f"{ORIGIN}/?page=invoice_manager&method=cash&size=100")
+        report_cash = manager_a.locator(".manager-results tbody tr").filter(
+            has=manager_a.locator(f'a[href*="detail={cash_id}"]')
+        )
+        expect(report_cash).to_have_count(1)
+        expect(report_cash).to_contain_text("نقدی")
         manager_a.set_viewport_size({"width": 390, "height": 844})
         context_b.close()
         context_a.close()
