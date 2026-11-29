@@ -31,4 +31,19 @@ foreach (['.settings-workspace','.settings-index','.settings-panel','.settings-s
 if (!str_contains($workflow,'login-experience.css workspace-refresh.css login-ui.js app.js')) {
     throw new RuntimeException('Live workspace stylesheet must be hash-verified during deploy.');
 }
+foreach ([
+    '.settings-savebar{position:sticky;bottom:0',
+    'env(safe-area-inset-bottom)',
+    '.sy-user-create,.sy-user-tools{box-sizing:border-box',
+    '.sy-roster .table-wrap:focus-visible',
+    '.sy-user-create .dialog-actions',
+] as $rule) {
+    if (!str_contains($css,$rule)) throw new RuntimeException('Missing mobile administration UX rule: '.$rule);
+}
+foreach ([
+    'class="table-wrap" role="region" tabindex="0" aria-label="فهرست کاربران',
+    'id="syCreateUser" aria-labelledby="syCreateUserTitle" dir="rtl"',
+] as $markup) {
+    if (!str_contains($index,$markup)) throw new RuntimeException('User administration keyboard/RTL contract missing: '.$markup);
+}
 echo "Navigation, settings form, responsive workspace and publication contracts passed\n";
