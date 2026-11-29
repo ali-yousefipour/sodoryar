@@ -72,3 +72,19 @@
 @media(max-width:980px){.manager-workspace .manager-filters .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}.manager-overview .manager-summary{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
 @media(max-width:620px){.manager-workspace{gap:10px}.manager-workspace .manager-heading{padding:13px}.manager-workspace .manager-heading h1{font-size:18px}.manager-header-actions{width:100%}.manager-header-actions>*{flex:1 1 auto}.manager-overview .manager-summary{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important}.manager-overview .manager-summary .stat{min-height:81px!important;padding:10px!important}.manager-overview .manager-summary .stat b{font-size:17px!important}.manager-filter-shell{padding:12px 10px}.manager-workspace .manager-filters .form-grid{grid-template-columns:minmax(0,1fr)!important}.manager-payment-shortcuts>span{width:100%}.manager-workspace .manager-payment-shortcuts .button-link{flex:1 1 42%}.manager-workspace .manager-quick-filters .button-link{flex:1 1 auto}.manager-filter-hint{max-width:100%}.manager-view-tabs{padding:4px;gap:3px}.manager-view-tab{font-size:10.5px;line-height:1.5;padding:8px 4px;min-height:48px}.manager-tab-panel>.card,.manager-tab-panel>.manager-results{padding:12px!important}.manager-workspace .manager-results .table-wrap{max-height:62vh}}
 @media(prefers-reduced-motion:reduce){.manager-view-tab{transition:none}}
+
+/* Responsive finance manager: touch targets, readable tabs and bounded tables. */
+.manager-workspace .manager-results .table-wrap{max-width:100%;overscroll-behavior-inline:contain;scrollbar-gutter:stable;}
+.manager-workspace .manager-results .table-wrap:focus-visible{outline:3px solid #8660c1;outline-offset:2px}
+.manager-workspace .manager-results :is(td,th) :is(a,button):focus-visible{outline:3px solid #8660c1;outline-offset:2px}
+@media(max-width:620px){
+ .manager-workspace .manager-view-tabs{min-width:0}
+ .manager-workspace .manager-view-tab{font-size:12px;line-height:1.5;min-height:44px;overflow-wrap:anywhere}
+ .manager-workspace .manager-filters :is(input:not([type=hidden]),select){height:44px!important;min-height:44px!important}
+ .manager-workspace .manager-filters .jalali-field :is(.jalali-picker-button,[data-jalali-clear]){min-height:44px!important}
+ .manager-workspace .manager-filters .filter-actions>*{min-height:44px}
+ .manager-workspace .manager-payment-shortcuts .button-link,.manager-workspace .manager-quick-filters .button-link{min-height:44px;padding:9px 12px}
+ .manager-workspace .manager-results .management-actions :is(button,.button-link){min-height:44px!important;padding:8px 11px!important;font-size:12px!important}
+ .manager-workspace .manager-results .table-wrap{scrollbar-gutter:auto}
+}
+@media(prefers-reduced-motion:reduce){.manager-workspace :is(button,a){transition:none!important}}
