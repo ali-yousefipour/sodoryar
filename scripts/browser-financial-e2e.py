@@ -139,6 +139,46 @@ def main() -> None:
             "Navigation icons still depend on external SVG fragment loading"
         )
 
+        # Regression: stale v3 preferences previously expanded every dashboard group.
+        manager_a.evaluate("""() => sessionStorage.setItem(
+          'sodoryar-nav-groups-v3',
+          JSON.stringify(Object.fromEntries(
+            [...document.querySelectorAll('#primaryNav [data-nav-group]')]
+              .map(group => [group.dataset.navGroup, true])
+          ))
+        )""")
+        manager_a.goto(f"{ORIGIN}/?page=dashboard")
+        assert manager_a.locator('#primaryNav [data-nav-group][aria-expanded="true"]').count() == 0, (
+            "Legacy all-open sidebar settings must not expand dashboard"
+        )
+        manager_a.set_viewport_size({"width": 1440, "height": 844})
+        first_group=manager_a.locator('#primaryNav [data-nav-group]').first
+        second_group=manager_a.locator('#primaryNav [data-nav-group]').nth(1)
+        first_name=first_group.get_attribute("data-nav-group")
+        second_name=second_group.get_attribute("data-nav-group")
+        first_group.click()
+        expect(first_group).to_have_attribute("aria-expanded", "true")
+        assert manager_a.locator('#primaryNav [data-nav-group][aria-expanded="true"]').count() == 1
+        manager_a.goto(f"{ORIGIN}/?page=services")
+        expect(manager_a.locator(f'#primaryNav [data-nav-group="{first_name}"]')).to_have_attribute("aria-expanded", "true")
+        assert manager_a.locator('#primaryNav [data-nav-group][aria-expanded="true"]').count() == 1, (
+            "Navigating away from dashboard must not expand another sidebar category"
+        )
+        manager_a.goto(f"{ORIGIN}/?page=dashboard")
+        second_group=manager_a.locator(f'#primaryNav [data-nav-group="{second_name}"]')
+        second_group.click()
+        expect(second_group).to_have_attribute("aria-expanded", "true")
+        assert manager_a.locator('#primaryNav [data-nav-group][aria-expanded="true"]').count() == 1, (
+            "Opening another category must close the previous one"
+        )
+        second_group.click()
+        assert manager_a.locator('#primaryNav [data-nav-group][aria-expanded="true"]').count() == 0
+        manager_a.goto(f"{ORIGIN}/?page=reports")
+        assert manager_a.locator('#primaryNav [data-nav-group][aria-expanded="true"]').count() == 0, (
+            "Manual collapse must survive cross-page navigation"
+        )
+        manager_a.set_viewport_size({"width": 390, "height": 844})
+
         # POS settings: exercise only the UI, never submit a payment or create a device.
         pos_response=manager_a.goto(f"{ORIGIN}/?page=pos")
         assert pos_response is not None and pos_response.status == 200, "POS management route failed"
