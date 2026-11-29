@@ -640,7 +640,10 @@ def main() -> None:
         expect(settings_form.locator('button[type="submit"]')).to_be_visible()
         assert manager_a.locator(".settings-savebar").evaluate(
             "(el) => getComputedStyle(el).position"
-        ) == "static", "Mobile settings save bar obscures editable fields"
+        ) == "sticky", "Mobile settings save bar must remain accessible while scrolling"
+        assert manager_a.locator(".settings-savebar button").evaluate(
+            "(el) => el.getBoundingClientRect().bottom <= innerHeight + 2"
+        ), "Mobile settings save button must remain within the viewport"
         manager_a.screenshot(path=str(OUTPUT / "settings-mobile.png"), full_page=True)
         # Exercise branch editing and recoverable archiving only in the guarded disposable site.
         manager_a.goto(f"{ORIGIN}/?page=branches")
