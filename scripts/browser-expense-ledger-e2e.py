@@ -28,6 +28,13 @@ def main():
         page.on('console', lambda msg: errors.append(msg.text) if msg.type == 'error' and 'Content Security Policy' in msg.text else None)
         page.set_viewport_size({'width': 1440, 'height': 844})
         page.goto(f'{ORIGIN}/?page=expenses')
+        # The default sidebar state is folded. Open the containing group before
+        # asserting that the expense navigation destination becomes visible.
+        expenses_group = page.locator('#primaryNav [data-nav-group="عملیات روزانه"]')
+        expect(expenses_group).to_have_attribute('aria-expanded', 'false')
+        expect(page.get_by_role('link', name='هزینه‌ها', exact=True)).to_be_hidden()
+        expenses_group.click()
+        expect(expenses_group).to_have_attribute('aria-expanded', 'true')
         expect(page.get_by_role('link', name='هزینه‌ها', exact=True)).to_be_visible()
         page.locator('#expenseOpen').click()
         for width in (320, 390, 768, 1440):
