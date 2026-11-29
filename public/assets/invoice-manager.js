@@ -32,7 +32,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   });
   form.querySelector('[data-columns-reset]')?.addEventListener('click',()=>{
     items().sort((a,b)=>{
-      const order=['row','number','date','customer','national','mobile','services','amount','paid','remaining','method','operator','status'];
+      const order=['row','number','date','customer','national','mobile','services','amount','paid','cash_amount','pos_amount','remaining','method','operator','status'];
       return order.indexOf(a.dataset.exportColumn)-order.indexOf(b.dataset.exportColumn);
     }).forEach(el=>{el.querySelector('input').checked=true;grid.append(el);});
     save();
@@ -55,7 +55,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   const table=section?.querySelector('.table-wrap table');
   if(!table)return;
   const headings=[...table.querySelectorAll('thead th')];
-  const key='sodoryar.invoice-manager.table-columns.v1';
+  const key='sodoryar.invoice-manager.table-columns.v2';
   const control=document.createElement('details');
   control.className='manager-table-columns';
   const summary=document.createElement('summary');summary.textContent='تنظیم ستون‌های جدول';
@@ -77,7 +77,10 @@ document.addEventListener('DOMContentLoaded',()=>{
   headings.forEach((th,index)=>{
     const label=document.createElement('label');
     const checkbox=document.createElement('input');checkbox.type='checkbox';
-    checkbox.checked=Array.isArray(saved)&&typeof saved[index]==='boolean'?saved[index]:true;
+    // Streamlined first view: primary financial columns stay visible, optional
+    // row number and issuer can be enabled via "تنظیم ستون‌های جدول".
+    const defaultVisible=![0,11].includes(index);
+    checkbox.checked=Array.isArray(saved)&&typeof saved[index]==='boolean'?saved[index]:defaultVisible;
     checkbox.addEventListener('change',apply);
     store.push(checkbox);label.append(checkbox,document.createTextNode(' '+th.textContent.trim()));fields.append(label);
   });

@@ -12,7 +12,10 @@ if(!str_contains($management,'data-manager-workspace')
    ||!str_contains($management,'manager-advanced-filters')
    ||!str_contains($management,'manager-legacy-audit')
    ||!str_contains($management,"i.payment_type=\\'cash\\'")
-   ||!str_contains($management,'manager-filter-primary')) {
+   ||!str_contains($management,'manager-filter-primary')
+   ||!str_contains($index,'recent_method')
+   ||!str_contains($index,'invoice-recent-filters')
+   ||!str_contains($index,'recent_page')) {
     throw new RuntimeException('The invoice manager must use clear compact tabs with old cash sales visibility.');
 }
 if(!str_contains($css,'@media(max-width:620px)')

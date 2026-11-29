@@ -724,6 +724,13 @@ def main() -> None:
         )
         expect(recent_cash).to_have_count(1)
         expect(recent_cash).to_contain_text("نقدی")
+        # Cash-only history must also be discoverable in the issuance screen,
+        # independently of the unfiltered "recent" page size.
+        manager_a.goto(f"{ORIGIN}/?page=invoices&recent_method=cash")
+        expect(manager_a.locator(".invoice-recent-filters [aria-current='page']")).to_contain_text("نقدی")
+        expect(manager_a.locator("tbody tr").filter(
+            has=manager_a.locator(f'a[href*="page=receipt"][href*="id={cash_id}"]')
+        )).to_have_count(1)
         manager_a.goto(f"{ORIGIN}/?page=invoice_manager&method=cash&size=100")
         report_cash = manager_a.locator(".manager-results tbody tr").filter(
             has=manager_a.locator(f'a[href*="detail={cash_id}"]')
@@ -736,13 +743,27 @@ def main() -> None:
         expect(manager_a.locator(".manager-results thead")).to_contain_text("نقد دریافتی")
         expect(manager_a.locator(".manager-results thead")).to_contain_text("کارتخوان دریافتی")
         cash_ledger=manager_a.locator("#managerCashReceipts")
+        expect(cash_ledger).to_be_hidden()
+        expect(manager_a.locator('[data-manager-panel="documents"]')).to_be_visible()
+        expect(manager_a.locator('[data-manager-panel="trend"]')).to_be_hidden()
+        manager_a.locator('[data-manager-tab="cash"]').click()
+        expect(manager_a.locator('[data-manager-panel="documents"]')).to_be_hidden()
         expect(cash_ledger).to_be_visible()
         expect(cash_ledger).to_contain_text("ریز دریافت‌های نقدی واقعی")
         expect(cash_ledger).to_contain_text("جمع دریافتی نقدی")
         expect(cash_ledger.locator("tbody tr").filter(
             has=manager_a.locator(f'a[href*="detail={cash_id}"]')
         )).to_have_count(1)
+        manager_a.locator('[data-manager-tab="trend"]').click()
+        expect(manager_a.locator(".manager-trend")).to_be_visible()
+        expect(cash_ledger).to_be_hidden()
+        manager_a.locator('[data-manager-tab="documents"]').click()
+        expect(manager_a.locator(".manager-results")).to_be_visible()
         manager_a.set_viewport_size({"width": 390, "height": 844})
+        expect(manager_a.locator(".manager-view-tabs")).to_be_visible()
+        assert manager_a.locator(".manager-view-tabs").bounding_box()["width"] <= 390, (
+            "Invoice manager tab bar overflows mobile screen"
+        )
         context_b.close()
         context_a.close()
         browser.close()

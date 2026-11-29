@@ -290,3 +290,13 @@ dialog.app-dialog.invoice-editor-compact[open]{display:flex}
 .manager-cash-ledger td{font-size:12px}
 .manager-results td.manager-cash-amount{font-weight:750;color:#287254;font-variant-numeric:tabular-nums}
 @media(max-width:650px){.manager-payment-shortcuts{padding:10px;gap:6px}.manager-payment-shortcuts>span{flex-basis:100%}.manager-payment-shortcuts .button-link{flex:1 1 43%;padding-inline:10px}.manager-cash-ledger{padding:13px}.manager-cash-heading{align-items:flex-start}.manager-cash-summary{width:100%}.manager-cash-summary span{flex:1 1 180px;justify-content:space-between}}
+
+/* Legacy cash invoices remain discoverable beyond the short recent list. */
+.invoice-recent-filters{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0 0 12px;padding:9px 12px;background:#f8f6fc;border:1px solid #e5e0ef;border-radius:11px}
+.invoice-recent-filters>span:first-child{color:#675b79;font-size:11px;font-weight:760}
+.invoice-recent-filters .button-link{font-size:11px;min-height:34px;padding:5px 10px;border-radius:9px;white-space:normal}
+.invoice-recent-filters .invoice-recent-current{color:#fff;background:#60459b;border-color:#60459b}
+.invoice-recent-count{color:#817887;font-size:10.5px;margin-inline-start:auto}
+.invoice-recent-pagination{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;padding:12px 4px 2px;font-size:11px;color:#665d7b}
+.invoice-recent-pagination a{min-height:34px;padding:6px 12px;font-size:11px;border-radius:9px}
+@media(max-width:650px){.invoice-recent-filters{padding:8px}.invoice-recent-filters>span:first-child{flex-basis:100%}.invoice-recent-filters .button-link{flex:1 1 42%}.invoice-recent-count{flex-basis:100%;text-align:center}}
