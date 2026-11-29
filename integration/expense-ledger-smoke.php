@@ -268,6 +268,20 @@ try {
         'The approved historical cash settlement was changed by refund posting.');
     integration_assert(cashbox_expected_cash($companyA,$payoutShift)===400,'Confirmed refund did not debit payout shift');
     integration_assert((int)query('SELECT COUNT(*) FROM invoice_void_refunds WHERE company_id=? AND invoice_id=?',[$companyA,$refundInvoice])->fetchColumn()===1,'Refund record absent');
+    $refundAdjustmentId=(int)query('SELECT cash_adjustment_id FROM invoice_void_refunds WHERE company_id=? AND invoice_id=?',[$companyA,$refundInvoice])->fetchColumn();
+    $cashAuditFilter=report_filters_default();
+    $cashAuditFilter['date_from']=date('Y-m-d');
+    $cashAuditFilter['date_to']=date('Y-m-d');
+    $unmodifiedCashAudit=financial_control_exceptions($companyA,$cashAuditFilter,100);
+    integration_assert(!array_filter($unmodifiedCashAudit,static fn($issue)=>$issue['kind']==='استرداد نقدی بدون خروج وجه معتبر'
+        && $issue['invoice']==='CI-REFUND-VOID'),
+        'A valid cash refund was incorrectly reported as an unmatched cash outflow.');
+    query('UPDATE cash_shift_adjustments SET amount=amount+1 WHERE id=? AND company_id=?',[$refundAdjustmentId,$companyA]);
+    $tamperedCashAudit=financial_control_exceptions($companyA,$cashAuditFilter,100);
+    integration_assert((bool)array_filter($tamperedCashAudit,static fn($issue)=>$issue['kind']==='استرداد نقدی بدون خروج وجه معتبر'
+        && $issue['invoice']==='CI-REFUND-VOID'),
+        'Cash refund amount mismatch escaped financial control report.');
+    query('UPDATE cash_shift_adjustments SET amount=amount-1 WHERE id=? AND company_id=?',[$refundAdjustmentId,$companyA]);
     $refundFilter=report_filters_default();$refundFilter['invoice_number']='CI-REFUND-VOID';
     integration_assert((int)invoice_report($companyA,$refundFilter)['summary']['total']===0,'Voided invoice still in sales');
     integration_assert((int)invoice_payment_report($companyA,$refundFilter)['summary']['cash_paid']===0,'Voided invoice still in valid receipts');
