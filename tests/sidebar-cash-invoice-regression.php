@@ -21,8 +21,11 @@ if(!str_contains($index,'sidebar-icon-sprite')
     || !str_contains($index,"readfile(__DIR__ . '/assets/sidebar-icons.svg')")
     || !str_contains($index,'aria-expanded="false"')
     || str_contains($index,'assets/sidebar-icons.svg#')
-    || !str_contains($script,"sodoryar-nav-groups-v3")
-    || !str_contains($script,"groupState.set(group,saved[group]===true)")
+    || !str_contains($script,"sodoryar-nav-accordion-v4")
+    || !str_contains($script,"groupState.forEach((_,key)=>groupState.set(key,expand&&key===group))")
+    || !str_contains($script,"sodoryar-sidebar-width-v2")
+    || !str_contains($script,"cachedSidebarCollapsed()!==null")
+    || !str_contains($index,'data-sidebar-owner=')
     || !str_contains($css,'#siteSidebar .sidebar-icon-sprite')) {
     throw new RuntimeException('Sidebar disclosure and local icon contracts are incomplete.');
 }
