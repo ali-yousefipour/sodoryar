@@ -57,3 +57,34 @@ WHERE p.payment_method='pos' AND p.voided_at IS NULL
 GROUP BY p.company_id,p.terminal_id,DATE(p.paid_at),p.tracking_number
 HAVING COUNT(*)>1
 ORDER BY p.company_id,payment_day DESC;
+
+-- E. Historical settlement drift: original shift cash must not change upon invoice cancellation.
+-- Compare the recorded expected cash at closing against the current physical ledger.
+SELECT 'closed_shift_balance_drift' AS issue_type,s.company_id,s.id AS shift_id,
+       s.status,s.expected_cash AS closing_expected,
+       (s.opening_cash
+        +COALESCE((SELECT SUM(p.amount) FROM invoice_payments p
+                   WHERE p.company_id=s.company_id AND p.cash_shift_id=s.id
+                     AND p.voided_at IS NULL AND p.payment_method='cash'),0)
+        +COALESCE((SELECT SUM(CASE WHEN a.direction='in' THEN a.amount ELSE -a.amount END)
+                   FROM cash_shift_adjustments a
+                   WHERE a.company_id=s.company_id AND a.shift_id=s.id),0)
+       ) AS recomputed_expected
+FROM cash_shifts s
+WHERE s.expected_cash IS NOT NULL AND s.status<>'open'
+HAVING closing_expected<>recomputed_expected
+ORDER BY s.company_id,s.id;
+
+-- F. Confirmed cash refund must have a matching outgoing physical cash adjustment.
+SELECT 'cash_refund_adjustment_mismatch' AS issue_type,rf.company_id,
+       rf.invoice_id,rf.id AS refund_id,rf.payment_id,
+       rf.amount AS refund_amount,a.amount AS adjustment_amount,
+       rf.cash_shift_id,rf.cash_adjustment_id
+FROM invoice_void_refunds rf
+LEFT JOIN cash_shift_adjustments a ON a.company_id=rf.company_id
+    AND a.id=rf.cash_adjustment_id AND a.shift_id=rf.cash_shift_id
+    AND a.direction='out'
+WHERE rf.method='cash' AND
+    (rf.cash_shift_id IS NULL OR rf.cash_adjustment_id IS NULL
+     OR a.id IS NULL OR a.amount<>rf.amount)
+ORDER BY rf.company_id,rf.invoice_id,rf.id;
