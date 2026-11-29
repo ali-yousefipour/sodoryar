@@ -385,7 +385,8 @@ def main() -> None:
                 f"Invoice manager table wrapper escapes viewport at {width}px"
             )
             expect(manager_a.locator(".manager-view-tabs")).to_be_visible()
-        manager_a.set_viewport_size({"width": 1440, "height": 844})
+        # Restore the baseline mobile viewport used by later sidebar interaction checks.
+        manager_a.set_viewport_size({"width": 390, "height": 844})
         # Manager page reuses the same date+payment editor instead of adding a date dialog.
         manager_editor=manager_a.locator(
             f'[data-dialog-open="invoiceEditor{partial_id.group(1)}"]'
