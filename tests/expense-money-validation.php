@@ -27,4 +27,22 @@ foreach([
 }
 foreach(['expenses.view','expenses.create','expenses.export'] as $permission)
     if(!operator_permission_assignable($permission))throw new RuntimeException('Expense permission cannot be delegated independently');
+// The expense return/void paths must fail closed on DECIMAL values that do not
+// fit PHP integers. Truncating (int) SUM(amount) can silently approve a refund.
+if(invoice_checked_total((string)PHP_INT_MAX)!==PHP_INT_MAX)
+    throw new RuntimeException('Maximum exact expense balance was rejected.');
+$overflow=(string)PHP_INT_MAX.'0';
+$rejected=false;
+try{invoice_checked_total($overflow);}catch(RuntimeException $ex){$rejected=true;}
+if(!$rejected)throw new RuntimeException('Oversized DECIMAL expense balance silently converted.');
+$rejected=false;
+try{invoice_checked_sum(PHP_INT_MAX,1);}catch(RuntimeException $ex){$rejected=true;}
+if(!$rejected)throw new RuntimeException('Accumulated expense returns silently overflowed.');
+$returnSource=(string)file_get_contents(dirname(__DIR__).'/src/expense_returns.php');
+$voidSource=(string)file_get_contents(dirname(__DIR__).'/src/expense_settlement.php');
+if(!str_contains($returnSource,'$returned=invoice_checked_total(query(')
+    ||!str_contains($returnSource,'$returned=invoice_checked_sum($returned,invoice_checked_total(')
+    ||!str_contains($voidSource,'$paid=invoice_checked_total(query(')
+    ||!str_contains($voidSource,'$refunded=expense_returns_ready()?invoice_checked_total(query('))
+    throw new RuntimeException('Expense refund/void money precision guards were removed.');
 echo "PASS: expense exact Persian/Arabic amounts, invalid inputs, overflow and independent grants\n";
