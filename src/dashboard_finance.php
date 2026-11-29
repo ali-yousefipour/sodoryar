@@ -7,8 +7,11 @@ function dashboard_financial_snapshot(int $tenant): array {
     $day=new DateTimeImmutable('today',new DateTimeZone('Asia/Tehran'));
     $today=$day->format('Y-m-d');
     $tomorrow=$day->modify('+1 day')->format('Y-m-d');
+    [$jy,$jm]=gregorian_to_jalali((int)$day->format('Y'),(int)$day->format('n'),(int)$day->format('j'));
+    $monthStart=jalali_to_gregorian_date(sprintf('%04d/%02d/01',$jy,$jm));
     $empty=[
         'receipts_today'=>0,'cash_today'=>0,'pos_today'=>0,
+        'receipts_month'=>0,'cash_month'=>0,'pos_month'=>0,
         'due_total'=>0,'credit_total'=>0,'unsettled_count'=>0,
         'open_cashboxes'=>0,'pending_cashboxes'=>0,'unreviewed_issues'=>0,
         'ledger_ready'=>invoice_payment_ledger_ready()
@@ -19,12 +22,18 @@ function dashboard_financial_snapshot(int $tenant): array {
     $receiptScope=(document_scope()==='own'?' AND p.created_by='.(int)user()['id']:'').report_branch_sql($tenant,'p.branch_id',$_GET['branch_id']??'');
     $activeInvoice=database_table_exists('invoice_voids')?
        ' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.invoice_id=i.id AND v.company_id=i.company_id)':'';
-    $receipt=query('SELECT COALESCE(SUM(CASE WHEN p.payment_method=\'cash\' THEN p.amount ELSE 0 END),0) cash_total,
-        COALESCE(SUM(CASE WHEN p.payment_method=\'pos\' THEN p.amount ELSE 0 END),0) pos_total
+    // Monthly window uses the Solar Hijri calendar; collections belong to the
+    // actual receipt day, not the invoice's issuance day. Net amounts account
+    // for real refunds without inventing receipts for pre-ledger documents.
+    $receipt=query('SELECT
+        COALESCE(SUM(CASE WHEN p.payment_method=\'cash\' AND p.paid_at>=? THEN '.invoice_net_payment_sql('p').' ELSE 0 END),0) cash_today,
+        COALESCE(SUM(CASE WHEN p.payment_method=\'pos\' AND p.paid_at>=? THEN '.invoice_net_payment_sql('p').' ELSE 0 END),0) pos_today,
+        COALESCE(SUM(CASE WHEN p.payment_method=\'cash\' THEN '.invoice_net_payment_sql('p').' ELSE 0 END),0) cash_month,
+        COALESCE(SUM(CASE WHEN p.payment_method=\'pos\' THEN '.invoice_net_payment_sql('p').' ELSE 0 END),0) pos_month
         FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id
         WHERE p.company_id=? AND p.voided_at IS NULL
         AND p.paid_at>=? AND p.paid_at<?'.$receiptScope.$activeInvoice,
-        [$tenant,$today.' 00:00:00',$tomorrow.' 00:00:00'])->fetch();
+        [$today.' 00:00:00',$today.' 00:00:00',$tenant,$monthStart.' 00:00:00',$tomorrow.' 00:00:00'])->fetch();
     $due=query('SELECT
         COALESCE(SUM(GREATEST(i.total_amount-COALESCE(pay.paid,0),0)),0) total_due,
          COALESCE(SUM(GREATEST(COALESCE(pay.paid,0)-i.total_amount,0)),0) total_credit,
@@ -35,9 +44,11 @@ function dashboard_financial_snapshot(int $tenant): array {
         ON pay.company_id=i.company_id AND pay.invoice_id=i.id
         WHERE i.company_id=?'.$scope.$activeInvoice,[$tenant,$tenant])->fetch();
     // Both methods are final receipts on successful posting; no bank approval state.
-    $empty['cash_today']=invoice_checked_total($receipt['cash_total']);
-    $empty['pos_today']=invoice_checked_total($receipt['pos_total']);
+    foreach (['cash_today','pos_today','cash_month','pos_month'] as $key) {
+        $empty[$key]=invoice_checked_total($receipt[$key]);
+    }
     $empty['receipts_today']=invoice_checked_sum($empty['cash_today'],$empty['pos_today']);
+    $empty['receipts_month']=invoice_checked_sum($empty['cash_month'],$empty['pos_month']);
     $empty['due_total']=invoice_checked_total($due['total_due']);
     $empty['credit_total']=invoice_checked_total($due['total_credit']);
     $empty['unsettled_count']=(int)$due['unsettled'];
@@ -84,12 +95,13 @@ function dashboard_detail(int $tenant,string $key,string $today,string $monthSta
         if(str_starts_with($key,'today_')){$sql.=" AND $invoiceDate=?";$params[]=$today;}
         elseif(str_starts_with($key,'month_')){$sql.=" AND $invoiceDate BETWEEN ? AND ?";$params[]=$monthStart;$params[]=$today;}
         foreach(query($sql.' ORDER BY i.id DESC',$params)->fetchAll() as $r)$rows[]=[display_financial_reference($r['invoice_number']),jalali_datetime($r['invoice_day']),$r['customer'],money($r['total_amount'])];
-    }elseif(in_array($key,['receipts_today','cash_today','pos_today'],true)){
+    }elseif(in_array($key,['receipts_today','cash_today','pos_today','receipts_month','cash_month','pos_month'],true)){
         if(!invoice_payment_ledger_ready())return [[],[]];
         $headers=['شماره فاکتور','زمان وصول','تاکسیران','روش','شماره پیگیری','مبلغ (تومان)'];
         $sql="SELECT i.invoice_number,p.paid_at,$person customer,p.payment_method,p.tracking_number,p.amount FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id".$customer."WHERE p.company_id=? AND p.voided_at IS NULL AND p.paid_at>=? AND p.paid_at<?".$receiptScope.$valid;
-        $params=[$tenant,$today.' 00:00:00',$next.' 00:00:00'];
-        if($key!=='receipts_today'){$sql.=' AND p.payment_method=?';$params[]=$key==='cash_today'?'cash':'pos';}
+        $isMonth=str_ends_with($key,'_month');
+        $params=[$tenant,($isMonth?$monthStart:$today).' 00:00:00',$next.' 00:00:00'];
+        if(!str_starts_with($key,'receipts_')){$sql.=' AND p.payment_method=?';$params[]=str_starts_with($key,'cash_')?'cash':'pos';}
         foreach(query($sql.' ORDER BY p.paid_at DESC,p.id DESC',$params)->fetchAll() as $r)$rows[]=[display_financial_reference($r['invoice_number']),jalali_datetime($r['paid_at'],true),$r['customer'],$r['payment_method']==='cash'?'نقدی':'کارتخوان',display_financial_reference($r['tracking_number']??''),money($r['amount'])];
     }elseif(in_array($key,['due_total','credit_total','unsettled_count'],true)){
         if(!invoice_payment_ledger_ready())return [[],[]];
