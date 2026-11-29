@@ -177,6 +177,23 @@ def main() -> None:
         assert manager_a.locator('#primaryNav [data-nav-group][aria-expanded="true"]').count() == 0, (
             "Manual collapse must survive cross-page navigation"
         )
+        # Desktop sidebar width (not just accordion state) must remain identical
+        # on dashboard and inner pages, even during async preference retrieval.
+        shell=manager_a.locator(".app-shell")
+        assert shell.get_attribute("data-sidebar-owner"), "Sidebar persistence must be user scoped"
+        collapse=manager_a.locator("[data-sidebar-collapse]")
+        expect(collapse).to_be_visible()
+        collapse.click()
+        expect(shell).to_have_class(re.compile("sidebar-is-collapsed"))
+        expect(collapse).to_have_attribute("aria-expanded", "false")
+        manager_a.goto(f"{ORIGIN}/?page=dashboard")
+        expect(manager_a.locator(".app-shell")).to_have_class(re.compile("sidebar-is-collapsed"))
+        manager_a.goto(f"{ORIGIN}/?page=reports")
+        expect(manager_a.locator(".app-shell")).to_have_class(re.compile("sidebar-is-collapsed"))
+        manager_a.locator("[data-sidebar-collapse]").click()
+        expect(manager_a.locator(".app-shell")).not_to_have_class(re.compile("sidebar-is-collapsed"))
+        manager_a.goto(f"{ORIGIN}/?page=dashboard")
+        expect(manager_a.locator(".app-shell")).not_to_have_class(re.compile("sidebar-is-collapsed"))
         manager_a.set_viewport_size({"width": 390, "height": 844})
 
         # POS settings: exercise only the UI, never submit a payment or create a device.
