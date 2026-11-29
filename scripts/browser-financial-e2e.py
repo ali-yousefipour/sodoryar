@@ -132,6 +132,9 @@ def main() -> None:
         assert manager_a.locator('#primaryNav .nav-link:visible').count() == 0, (
             "Folded sidebar is still showing links"
         )
+        assert manager_a.locator('#primaryNav [data-nav-group].has-active-page').count() == 1, (
+            "The active dashboard section must be identifiable even while folded"
+        )
         assert manager_a.locator('#siteSidebar .sidebar-icon-sprite symbol').count() >= 20, (
             "Sidebar SVG symbols are not embedded"
         )
@@ -160,6 +163,9 @@ def main() -> None:
         expect(first_group).to_have_attribute("aria-expanded", "true")
         assert manager_a.locator('#primaryNav [data-nav-group][aria-expanded="true"]').count() == 1
         manager_a.goto(f"{ORIGIN}/?page=services")
+        assert manager_a.locator('#primaryNav [data-nav-group].has-active-page').count() == 1, (
+            "Opening an inner route must mark its active sidebar category"
+        )
         expect(manager_a.locator(f'#primaryNav [data-nav-group="{first_name}"]')).to_have_attribute("aria-expanded", "true")
         assert manager_a.locator('#primaryNav [data-nav-group][aria-expanded="true"]').count() == 1, (
             "Navigating away from dashboard must not expand another sidebar category"
