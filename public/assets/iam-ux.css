@@ -137,3 +137,22 @@
  .pos-devices-table{scrollbar-gutter:auto}
 }
 @media(prefers-reduced-motion:reduce){.pos-edit-dialog *{scroll-behavior:auto!important;transition:none!important}}
+
+/* Role management: readable disclosure controls and dependable touch targets. */
+.role-editor{min-width:0;overflow-wrap:anywhere}
+.role-editor>summary{box-sizing:border-box;min-height:48px;display:flex;align-items:center;gap:8px;padding:9px 6px;cursor:pointer}
+.role-editor>summary:focus-visible{outline:3px solid #8166bd;outline-offset:2px}
+.role-editor .form-grid>*{min-width:0}
+.role-editor :is(input:not([type=checkbox]),select,textarea){box-sizing:border-box;max-width:100%;min-width:0;min-height:44px}
+.role-editor :is(button,.management-actions button){min-height:44px}
+.role-editor .permission-matrix .choice,.permission-matrix .permission-group .choice{min-height:44px;display:flex;align-items:center;gap:9px;overflow-wrap:anywhere}
+.role-editor .permission-matrix .choice input,.permission-matrix .permission-group .choice input{flex:none}
+.permission-matrix .permission-groups{min-width:0}
+.permission-matrix details.permission-group>summary{min-height:44px}
+@media(max-width:640px){
+ .role-editor .form-grid{grid-template-columns:minmax(0,1fr)}
+ .role-editor .management-actions{display:flex;flex-wrap:wrap;gap:8px}
+ .role-editor .management-actions>*{flex:1 1 130px}
+ .role-editor .permission-matrix{padding:10px}
+ .role-editor .permission-matrix .permission-groups{grid-template-columns:minmax(0,1fr)}
+}
