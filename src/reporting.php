@@ -25,6 +25,18 @@ function report_branch_sql(int $tenant,string $column,mixed $requested=null): st
     if (in_array(user()['role'],['company_admin','superadmin'],true)) return '';
     return $ids?' AND '.$column.' IN ('.implode(',',$ids).')':' AND 1=0';
 }
+/**
+ * Invoice listing only: preserve visibility of legacy unassigned invoices for
+ * their original issuer, without granting access to another user's documents
+ * or to a different tenant. Other financial reports keep their own scope.
+ */
+function invoice_listing_branch_sql(int $tenant,string $column='i.branch_id'): string {
+    $sql=report_branch_sql($tenant,$column);
+    if ($sql==='' || $sql===' AND 1=0' || $column!=='i.branch_id') return $sql;
+    if (!str_starts_with($sql,' AND ')) throw new LogicException('Unexpected invoice branch scope');
+    return ' AND (('.substr($sql,5).') OR (i.branch_id IS NULL AND i.user_id='.(int)user()['id'].'))';
+}
+
 function render_branch_report_select(int $tenant,mixed $selected=''): void {
     if (!function_exists('branches_ready') || !branches_ready()) return;
     echo '<label>شعبه<select name="branch_id"><option value="">تمام شعب مجاز</option>';
