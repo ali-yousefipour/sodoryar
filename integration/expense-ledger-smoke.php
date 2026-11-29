@@ -394,3 +394,30 @@ integration_assert(!str_contains($cashMarkup,'CI-CASH-FOREIGN'),'Cash ledger lea
 echo "PASS: independent cash receipts ledger, refund-aware amounts and invoice method filter.\n";
 echo "PASS: daily and Solar Hijri monthly cash sales, net collections and receipt/sales separation.\n";
 echo "PASS: real cash and legacy cash invoices appear in tenant-scoped management/recent queries.\n";
+
+/* Additional end-to-end SQL regressions: historical POS, split cash/POS, and
+ * void accounting stay separate from cash receipts without schema backfills. */
+$posLegacyId=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,NULL)',[$companyA,'CI-POS-LEGACY',$customerA,$userA,330,'pos',$cashDay]);
+$splitId=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',[$companyA,'CI-SPLIT-CASH-POS',$customerA,$userA,400,'cash',$cashDay,$branch]);
+query("INSERT INTO invoice_payments(company_id,invoice_id,payment_method,amount,paid_at,created_by,branch_id) VALUES(?,?,'cash',100,NOW(),?,?)",[$companyA,$splitId,$userA,$branch]);
+query("INSERT INTO invoice_payments(company_id,invoice_id,payment_method,amount,paid_at,created_by,branch_id) VALUES(?,?,'pos',300,NOW(),?,?)",[$companyA,$splitId,$userA,$branch]);
+$oldPosReport=invoice_management_data($companyA,invoice_management_filters(['method'=>'pos','size'=>'100']));
+$oldPosRows=array_column($oldPosReport['rows'],null,'invoice_number');
+integration_assert(isset($oldPosRows['CI-POS-LEGACY']),'Historical POS without receipt is missing from POS-filtered reports');
+integration_assert((int)$oldPosRows['CI-POS-LEGACY']['pos_amount']===0,'Historical POS without receipt fabricated collected funds');
+$splitReport=invoice_management_data($companyA,invoice_management_filters(['method'=>'mixed','size'=>'100']));
+$splitRows=array_column($splitReport['rows'],null,'invoice_number');
+integration_assert(isset($splitRows['CI-SPLIT-CASH-POS']),'Mixed cash and POS invoice is missing from split-payment report');
+integration_assert((int)$splitRows['CI-SPLIT-CASH-POS']['cash_amount']===100,'Mixed invoice cash side is incorrect');
+integration_assert((int)$splitRows['CI-SPLIT-CASH-POS']['pos_amount']===300,'Mixed invoice POS side is incorrect');
+integration_assert((int)$splitRows['CI-SPLIT-CASH-POS']['paid_amount']===400,'Mixed invoice receipt total is duplicated');
+$voidFixture=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',[$companyA,'CI-CASH-VOID',$customerA,$userA,500,'cash',$cashDay,$branch]);
+query('INSERT INTO invoice_voids(invoice_id,company_id,voided_by,reason) VALUES(?,?,?,?)',[$voidFixture,$companyA,$userA,'CI cash void without receipt']);
+$voidFilter=invoice_management_filters(['method'=>'cash','status'=>'void','size'=>'100']);
+$voidReport=invoice_management_data($companyA,$voidFilter);
+$voidRows=array_column($voidReport['rows'],null,'invoice_number');
+integration_assert(isset($voidRows['CI-CASH-VOID']),'Voided cash invoice disappeared from audit list');
+integration_assert((int)$voidReport['summary']['invoiced']===0,'Voided cash invoices must not contribute to valid sales');
+integration_assert((int)$voidReport['summary']['cash_total']===0,'Voided cash invoices must not contribute to collected cash');
+integration_assert(!isset($splitRows['CI-CASH-FOREIGN']),'Mixed report leaked another company invoice');
+echo "PASS: legacy POS, actual split cash/POS, void exclusion and cross-tenant financial reporting.\n";

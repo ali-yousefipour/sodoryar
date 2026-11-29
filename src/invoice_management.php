@@ -85,7 +85,7 @@ function invoice_management_data(int $tenant,array $f,bool $exportAll=false): ar
     if ($f['settlement']==='paid') $source.=' AND ('.$paidExpr.')>=i.total_amount';
     if ($f['settlement']==='due') $source.=' AND ('.$paidExpr.')<i.total_amount';
     if ($f['method']==='cash') $source.=' AND (('.$cashCount.')>0 OR i.payment_type=\'cash\')';
-    if ($f['method']==='pos') $source.=' AND ('.$posCount.')>0';
+    if ($f['method']==='pos') $source.=' AND (('.$posCount.')>0 OR i.payment_type=\'pos\')';
     if ($f['method']==='mixed') $source.=' AND ('.$cashCount.')>0 AND ('.$posCount.')>0';
     // Financial KPIs exclude voided invoices but retain filtered table counts.
     $summary=query('SELECT COUNT(*) invoice_count,'.
@@ -143,7 +143,7 @@ function export_invoice_management(int $tenant): never {
     $rows=[];
     foreach($result['rows'] as $i=>$item) {
         $cash=(int)$item['cash_count'];$pos=(int)$item['pos_count'];
-        $method=$cash>0 && $pos>0?'ترکیبی':($pos>0?'کارتخوان':'نقدی');
+        $method=invoice_management_method_label($item);
         $amount=(int)$item['total_amount'];$paid=(int)$item['paid_amount'];
         $void=(bool)$item['is_void'];
         $record=[
@@ -315,6 +315,17 @@ function render_invoice_cash_receipts(int $tenant,array $f): void {
     echo '</section>';
 }
 
+/** Historical payment method must be distinguishable from the actual receipt channel. */
+function invoice_management_method_label(array $invoice): string {
+    $cash=(int)($invoice['cash_count']??0);
+    $pos=(int)($invoice['pos_count']??0);
+    $label=$cash>0 && $pos>0?'ترکیبی':($pos>0?'کارتخوان':'نقدی');
+    $original=(string)($invoice['payment_type']??'');
+    if($cash===0 && $pos>0 && $original==='cash')return $label.' (ثبت اولیه نقدی)';
+    if($pos===0 && $cash>0 && $original==='pos')return $label.' (ثبت اولیه کارتخوان)';
+    return $label;
+}
+
 function render_invoice_management(int $tenant): void {
     if(isset($_GET['detail'])){render_invoice_manager_detail($tenant,(int)$_GET['detail']);return;}
     require_permission('invoices.view');
@@ -450,7 +461,7 @@ function render_invoice_management(int $tenant): void {
     }
     foreach($rows as $i=>$row){
         $paid=(int)$row['paid_amount'];$total=(int)$row['total_amount'];$void=(bool)$row['is_void'];
-        $methods=(int)$row['cash_count']>0 && (int)$row['pos_count']>0?'ترکیبی':((int)$row['pos_count']>0?'کارتخوان':'نقدی');
+        $methods=invoice_management_method_label($row);
         $status=$void?'باطل‌شده':($paid>$total?'بستانکار':($paid===$total?'تسویه‌شده':'دارای مانده'));
         echo '<tr><td>'.fa_digits((string)(($f['page']-1)*$f['size']+$i+1)).'</td><td>'.e(display_financial_reference($row['invoice_number'])).'</td><td>'.e(jalali_datetime($row['invoice_date']?:$row['created_at'],true)).'</td>'.
             '<td>'.e($row['first_name'].' '.$row['last_name']).'<small class="manager-secondary">'.e(fa_digits((string)$row['national_code'])).'</small></td>'.
