@@ -30,7 +30,7 @@ function expense_settle(int $id,array $input): void {
     try{
         query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
         $old=query('SELECT * FROM expense_settlements WHERE company_id=? AND request_key=?',[$tenant,$key])->fetch();
-        if($old){if((int)$old['expense_id']!==$id||(int)$old['amount']!==$amount||$old['method']!==$method||(int)($old['account_id']??$old['cash_shift_id'])!==$source)throw new RuntimeException('درخواست تکراری مغایر است.');db()->commit();return;}
+        if($old){if((int)$old['expense_id']!==$id||invoice_checked_total($old['amount'])!==$amount||$old['method']!==$method||(int)($old['account_id']??$old['cash_shift_id'])!==$source)throw new RuntimeException('درخواست تکراری مغایر است.');db()->commit();return;}
         $x=query('SELECT * FROM expenses WHERE company_id=? AND id=? FOR UPDATE',[$tenant,$id])->fetch();
         if(!$x||$x['approval_status']!=='approved'||$amount>expense_employee_due($tenant,$id))throw new RuntimeException('مانده قابل تسویه کافی نیست.');
         branch_require($tenant,$actor,(int)$x['branch_id']);
@@ -53,8 +53,8 @@ function expense_void(int $id,string $reason): void {
         if(!$x||!in_array($x['approval_status'],['approved','pending','rejected','draft'],true))throw new RuntimeException('سند قابل ابطال نیست.');
         branch_require($tenant,$actor,(int)$x['branch_id']);
         accounting_assert_write_open($tenant,$x['expense_date']);accounting_assert_write_open($tenant,date('Y-m-d'));
-        $settled=(string)query('SELECT COALESCE(SUM(amount),0) FROM expense_settlements WHERE company_id=? AND expense_id=?',[$tenant,$id])->fetchColumn();
-        $returned=expense_returns_ready()?(string)query('SELECT COALESCE(SUM(amount),0) FROM expense_returns WHERE company_id=? AND expense_id=? AND settlement_id IS NOT NULL',[$tenant,$id])->fetchColumn():'0';
+        $settled=invoice_checked_total(query('SELECT COALESCE(SUM(amount),0) FROM expense_settlements WHERE company_id=? AND expense_id=?',[$tenant,$id])->fetchColumn());
+        $returned=expense_returns_ready()?invoice_checked_total(query('SELECT COALESCE(SUM(amount),0) FROM expense_returns WHERE company_id=? AND expense_id=? AND settlement_id IS NOT NULL',[$tenant,$id])->fetchColumn()):0;
         if($settled!==$returned)throw new RuntimeException('ابتدا مانده تسویه کارمند باید با سند برگشت واقعی دریافت شود.');
         // An administrative cancellation is not evidence that funds were physically returned.
         if($x['approval_status']==='approved'){
