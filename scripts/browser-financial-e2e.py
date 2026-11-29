@@ -700,6 +700,37 @@ def main() -> None:
             assert manager_a.evaluate("document.documentElement.scrollWidth") <= width + 2, (
                 f"Invoice receipt overflows {width}px viewport"
             )
+        # A new single-payment cash invoice must be visible in BOTH listings.
+        # Run this last to avoid changing the earlier invoice count assertions.
+        manager_a.goto(f"{ORIGIN}/?page=invoices")
+        manager_a.locator("#invoiceWizardOpen").click()
+        manager_a.locator("#invoiceDriverNational").fill("1234567890")
+        expect(manager_a.locator("#invoiceDriverStatus")).to_contain_text("CI Driver", timeout=12000)
+        manager_a.locator("[data-wizard-next]").click()
+        manager_a.locator('[data-service-option][data-service-title="CI E2E Service A"] input').check()
+        manager_a.locator("[data-wizard-next]").click()
+        manager_a.locator('[data-payment-mode="cash"]').click()
+        expect(manager_a.locator("[data-payment-paid]")).to_contain_text("۴۵٬۰۰۰")
+        manager_a.locator("[data-wizard-next]").click()
+        manager_a.locator('[data-print="1"]').click()
+        manager_a.wait_for_url(lambda url: "page=receipt" in url, timeout=15000)
+        cash_invoice_match = re.search(r'شماره فاکتور:\\s*([A-Z]{2}[0-9]{6})', manager_a.locator(".receipt").inner_text().translate(NUMBERS))
+        assert cash_invoice_match, "Cash-only invoice could not be issued or numbered"
+        cash_number = cash_invoice_match.group(1)
+        manager_a.goto(f"{ORIGIN}/?page=invoices")
+        recent_rows = manager_a.locator(".content tbody tr").filter(has_text=cash_number)
+        # The UI displays Persian digits; normalize only for assertion matching.
+        assert any(cash_number in row.translate(NUMBERS) and 'نقدی' in row
+                   for row in recent_rows.all_inner_texts()) or any(
+            cash_number in row.translate(NUMBERS) and 'نقدی' in row
+            for row in manager_a.locator(".content tbody tr").all_inner_texts()
+        ), "Cash-only invoice disappeared from the recent invoices table"
+        manager_a.goto(f"{ORIGIN}/?page=invoice_manager&method=cash&q={cash_number}")
+        expect(manager_a.locator(".manager-results tbody tr")).to_have_count(1)
+        expect(manager_a.locator(".manager-results tbody tr").first).to_contain_text("نقدی")
+        assert cash_number in manager_a.locator(".manager-results tbody tr").first.inner_text().translate(NUMBERS), (
+            "Cash-only invoice disappeared from the invoice management report"
+        )
         manager_a.set_viewport_size({"width": 390, "height": 844})
         context_b.close()
         context_a.close()
