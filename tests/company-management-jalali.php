@@ -33,4 +33,19 @@ if(!str_contains($script,'data-subscription-start')||
    !str_contains($script,"periodEnd(start?.value")) {
     throw new RuntimeException('Jalali term preview and field interaction missing.');
 }
+$style=(string)file_get_contents(__DIR__.'/../public/assets/company-management.css');
+foreach([
+    '.company-dialog-footer{position:sticky;bottom:0',
+    'env(safe-area-inset-bottom)',
+    '.company-console .company-manage-dialog{box-sizing:border-box',
+    '.company-console .company-table:focus-visible',
+    '@media(max-width:720px)'
+] as $required){
+    if(!str_contains($style,$required))throw new RuntimeException('Company dialog/mobile UI contract missing: '.$required);
+}
+if(substr_count($html,'class="table-wrap company-table" tabindex="0" role="region"')!==2
+    ||!str_contains($html,'aria-label="جدول اشتراک شرکت‌ها')
+    ||!str_contains($html,'aria-label="جدول مدیریت شرکت‌ها')){
+    throw new RuntimeException('Company tables need accessible keyboard-scrolling region labels.');
+}
 echo "Companies UI, Jalali picker and subscription term contracts passed.\n";
