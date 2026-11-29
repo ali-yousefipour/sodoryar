@@ -347,8 +347,14 @@ document.addEventListener('DOMContentLoaded',()=>{
         const haystack=foldUser([option.textContent,option.dataset.username,option.dataset.nationalCode].join(' '));
         option.hidden=words.length>0&&!words.every(word=>haystack.includes(word))&&option.value!==selectedId;
       });
-      // Rebuild the select from the visible options, since some browsers ignore hidden <option>.
-      allUsers.forEach(option=>{if(option.hidden)option.remove();else editUser.append(option);});
+      // Rebuild in the original order. Appending only still-connected options
+      // on every keystroke moved matches to the end and changed keyboard order.
+      // Keep the current selection visible so edit fields never jump to another user.
+      const visible=allUsers.filter(option=>!option.hidden);
+      editUser.replaceChildren(...visible);
+      if(selectedId&&visible.some(option=>option.value===selectedId)){
+        editUser.value=selectedId;
+      }
     };
     userSearch?.addEventListener('input',filterUsers);
     userSearch?.addEventListener('keydown',event=>{
