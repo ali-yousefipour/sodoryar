@@ -40,9 +40,11 @@ try{invoice_checked_sum(PHP_INT_MAX,1);}catch(RuntimeException $ex){$rejected=tr
 if(!$rejected)throw new RuntimeException('Accumulated expense returns silently overflowed.');
 $returnSource=(string)file_get_contents(dirname(__DIR__).'/src/expense_returns.php');
 $voidSource=(string)file_get_contents(dirname(__DIR__).'/src/expense_settlement.php');
+$expenseSource=(string)file_get_contents(dirname(__DIR__).'/src/expenses.php');
 if(!str_contains($returnSource,'$returned=invoice_checked_total(query(')
     ||!str_contains($returnSource,'$returned=invoice_checked_sum($returned,invoice_checked_total(')
     ||!str_contains($voidSource,'$paid=invoice_checked_total(query(')
-    ||!str_contains($voidSource,'$refunded=expense_returns_ready()?invoice_checked_total(query('))
+    ||!str_contains($voidSource,'$refunded=expense_returns_ready()?invoice_checked_total(query(')
+    ||!str_contains($expenseSource, "if(invoice_checked_total(\$p['amount'])>cashbox_expected_cash("))
     throw new RuntimeException('Expense refund/void money precision guards were removed.');
 echo "PASS: expense exact Persian/Arabic amounts, invalid inputs, overflow and independent grants\n";
