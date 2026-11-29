@@ -322,3 +322,22 @@ integration_assert(cashbox_expected_cash($companyA,$creditShift)===900,'Second p
 $dbReport=dashboard_financial_snapshot($companyA);
 integration_assert($dbReport['credit_total']===0,'Dashboard still counts refunded credit');
 echo "PASS: multiple partial credit refunds, exact net balance, idempotency and cash control.\n";
+
+/* Cash invoice visibility: ledger-backed, legacy branchless, and tenant isolation. */
+$_SESSION['user']=['id'=>$userA,'company_id'=>$companyA,'full_name'=>'CI manager','role'=>'company_admin'];
+$visibleCash=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',[$companyA,'CI-CASH-VISIBLE',$customerA,$userA,1700,'cash',date('Y-m-d'),$branch]);
+query("INSERT INTO invoice_payments(company_id,invoice_id,payment_method,amount,paid_at,created_by,branch_id) VALUES(?,?,'cash',1700,NOW(),?,?)",[$companyA,$visibleCash,$userA,$branch]);
+$legacyCash=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,NULL)',[$companyA,'CI-CASH-LEGACY',$customerA,$userA,900,'cash',date('Y-m-d')]);
+$foreignCash=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date) VALUES(?,?,?,?,?,?,?)',[$companyB,'CI-CASH-FOREIGN',$customerB,$userB,400,'cash',date('Y-m-d')]);
+$cashFilters=invoice_management_filters(['method'=>'cash','size'=>'100']);
+$cashReport=invoice_management_data($companyA,$cashFilters);
+$cashIndexed=[];
+foreach($cashReport['rows'] as $row) $cashIndexed[$row['invoice_number']]=$row;
+integration_assert(isset($cashIndexed['CI-CASH-VISIBLE']),'A valid cash invoice disappeared from cash-filtered management report');
+integration_assert((int)$cashIndexed['CI-CASH-VISIBLE']['paid_amount']===1700,'Cash receipt amount missing from management report');
+integration_assert(isset($cashIndexed['CI-CASH-LEGACY']),'A legacy cash invoice without payment rows or branch disappeared');
+integration_assert((int)$cashIndexed['CI-CASH-LEGACY']['cash_count']>0,'Legacy cash payment method is not classified correctly');
+integration_assert(!isset($cashIndexed['CI-CASH-FOREIGN']),'Cross-company cash invoice exposed to another tenant');
+$recentCash=query("SELECT i.id FROM invoices i LEFT JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id WHERE i.company_id=? AND i.id IN (?,?)",[$companyA,$visibleCash,$legacyCash])->fetchAll();
+integration_assert(count($recentCash)===2,'Cash invoices do not survive recent invoice listing joins');
+echo "PASS: real cash and legacy cash invoices appear in tenant-scoped management/recent queries.\n";
