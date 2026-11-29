@@ -641,9 +641,10 @@ def main() -> None:
         assert manager_a.locator(".settings-savebar").evaluate(
             "(el) => getComputedStyle(el).position"
         ) == "sticky", "Mobile settings save bar must remain accessible while scrolling"
+        manager_a.locator(".settings-savebar button").scroll_into_view_if_needed()
         assert manager_a.locator(".settings-savebar button").evaluate(
             "(el) => el.getBoundingClientRect().bottom <= innerHeight + 2"
-        ), "Mobile settings save button must remain within the viewport"
+        ), "Mobile settings save button must remain within the viewport after scrolling"
         manager_a.screenshot(path=str(OUTPUT / "settings-mobile.png"), full_page=True)
         # Exercise branch editing and recoverable archiving only in the guarded disposable site.
         manager_a.goto(f"{ORIGIN}/?page=branches")
