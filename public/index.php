@@ -1285,6 +1285,9 @@ render_dashboard_stat('month_total','فروش ماه جاری',$period['month_to
 render_dashboard_stat('receipts_today','کل دریافتی قطعی امروز',$financeNow['receipts_today'],'تومان؛ جمع نقدی و کارتخوان');
 render_dashboard_stat('cash_today','دریافت نقدی امروز',$financeNow['cash_today'],'تومان');
 render_dashboard_stat('pos_today','دریافت کارتخوان امروز',$financeNow['pos_today'],'تومان؛ ثبت قطعی در سامانه');
+render_dashboard_stat('receipts_month','کل دریافتی ماه جاری',$financeNow['receipts_month'],'تومان؛ بر اساس تاریخ واقعی دریافت');
+render_dashboard_stat('cash_month','دریافت نقدی ماه جاری',$financeNow['cash_month'],'تومان؛ دریافت ثبت‌شده');
+render_dashboard_stat('pos_month','دریافت کارتخوان ماه جاری',$financeNow['pos_month'],'تومان؛ دریافت ثبت‌شده');
 render_dashboard_stat('due_total','مانده کل مطالبات',$financeNow['due_total'],'تومان؛ اسناد معتبر');
 render_dashboard_stat('credit_total','بستانکاری مشتریان',$financeNow['credit_total'],'تومان؛ دریافت مازاد');
 render_dashboard_stat('unsettled_count','فاکتورهای تسویه‌نشده',$financeNow['unsettled_count']);
