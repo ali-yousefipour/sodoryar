@@ -178,6 +178,7 @@
   .expense-dialog,.expense-dialog * { animation-duration: .01ms!important; transition-duration: .01ms!important; scroll-behavior: auto!important; }
 }
 @media print {
-  #expenseDialog,.expense-wizard-actions { display: none!important; }
+  #expenseDialog, #mainContent form, #mainContent details,
+  #mainContent button, #mainContent a { display: none!important; }
   #mainContent .table-wrap { overflow: visible; }
 }
