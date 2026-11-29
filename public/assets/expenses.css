@@ -63,6 +63,7 @@
   padding: 20px 22px;
   flex: 1 1 auto;
 }
+.expense-dialog [data-exp-step].form-grid,
 .expense-dialog [data-exp-step] > .form-grid,
 .expense-dialog [data-item],
 .expense-dialog [data-payment] {
@@ -161,6 +162,7 @@
   .expense-dialog > form { max-height: 96dvh; }
   .expense-wizard-heading { padding: 12px 14px; }
   .expense-dialog [data-exp-step] { padding: 12px 14px; scrollbar-gutter: auto; }
+  .expense-dialog [data-exp-step].form-grid,
   .expense-dialog [data-exp-step] > .form-grid,
   .expense-dialog [data-item],
   .expense-dialog [data-payment] { grid-template-columns: minmax(0, 1fr); gap: 10px; }
