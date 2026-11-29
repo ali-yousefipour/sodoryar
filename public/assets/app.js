@@ -24,6 +24,9 @@ document.addEventListener('DOMContentLoaded',()=>{
     // Only deliberate user expansion should survive navigation.
     groupState.set(group,saved[group]===true);
     button.addEventListener('click',()=>{
+      // Searching expands matching items temporarily. A deliberate disclosure
+      // click clears that search so the requested fold state actually applies.
+      if(search.value.trim())search.value='';
       groupState.set(group,!groupState.get(group));
       try{sessionStorage.setItem(storageKey,JSON.stringify(Object.fromEntries(groupState)));}catch{}
       refresh();
