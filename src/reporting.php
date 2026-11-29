@@ -109,10 +109,10 @@ function report_filters(): array {
 }
 
 function invoice_report(int $tenant, array $filter, int $limit=200): array {
-    $sql='FROM invoices i JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id LEFT JOIN users u ON u.id=i.user_id AND (u.company_id=i.company_id OR u.role=\'superadmin\') WHERE i.company_id=?';
+    $sql='FROM invoices i LEFT JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id LEFT JOIN users u ON u.id=i.user_id AND (u.company_id=i.company_id OR u.role=\'superadmin\') WHERE i.company_id=?';
     if (database_table_exists('invoice_voids')) $sql.=' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.invoice_id=i.id AND v.company_id=i.company_id)';
     $params=[$tenant];
-    $sql.=report_branch_sql($tenant,'i.branch_id',$filter['branch_id']??'');
+    $sql.=($filter['branch_id']??'')!=='' ? report_branch_sql($tenant,'i.branch_id',$filter['branch_id']) : invoice_listing_branch_sql($tenant,'i.branch_id');
     if (document_scope()==='own') { $sql.=' AND i.user_id=?'; $params[]=(int)user()['id']; }
     if ($filter['date_from']!=='') { $sql.=' AND COALESCE(i.invoice_date, DATE(i.created_at))>=?'; $params[]=$filter['date_from']; }
     if ($filter['date_to']!=='') { $sql.=' AND COALESCE(i.invoice_date, DATE(i.created_at))<=?'; $params[]=$filter['date_to']; }
@@ -122,9 +122,16 @@ function invoice_report(int $tenant, array $filter, int $limit=200): array {
     [$resourceSql,$resourceParams]=report_payment_resources($filter,'pm');
     if ($filter['payment_type']!=='' || $resourceSql!=='') {
         if($ledger){
-            $sql.=' AND EXISTS (SELECT 1 FROM invoice_payments pm WHERE pm.company_id=i.company_id AND pm.invoice_id=i.id AND pm.voided_at IS NULL'.$resourceSql;
+            $sql.=' AND (EXISTS (SELECT 1 FROM invoice_payments pm WHERE pm.company_id=i.company_id AND pm.invoice_id=i.id AND pm.voided_at IS NULL'.$resourceSql;
             array_push($params,...$resourceParams);
             if($filter['payment_type']!==''){$sql.=' AND pm.payment_method=?';$params[]=$filter['payment_type'];}
+            $sql.=')';
+            if($resourceSql==='' && $filter['payment_type']!==''){
+                // A legacy invoice may have no rows in the new payment ledger.
+                // Fallback applies only to the invoice METHOD, never to collected cash.
+                $sql.=' OR (i.payment_type=? AND NOT EXISTS (SELECT 1 FROM invoice_payments missing WHERE missing.company_id=i.company_id AND missing.invoice_id=i.id))';
+                $params[]=$filter['payment_type'];
+            }
             $sql.=')';
         }else{
             if($resourceSql!=='')throw new RuntimeException('دفتر دریافت‌ها آماده نیست.');
@@ -137,7 +144,7 @@ function invoice_report(int $tenant, array $filter, int $limit=200): array {
     if ($ledger) {
         // Apply the exact invoice filters, including tenant and document scope, before payment aggregation.
         $sourceSql='SELECT i.id,i.company_id '.$sql;
-        $aggregateSql='SELECT COALESCE(SUM(CASE WHEN p.payment_method=\'cash\' THEN p.amount ELSE 0 END),0) cash_paid,COALESCE(SUM(CASE WHEN p.payment_method=\'pos\' THEN p.amount ELSE 0 END),0) pos_paid,COUNT(p.id) transaction_count FROM ('.$sourceSql.') matched JOIN invoice_payments p ON p.invoice_id=matched.id AND p.company_id=matched.company_id AND p.voided_at IS NULL';
+        $aggregateSql='SELECT COALESCE(SUM(CASE WHEN p.payment_method=\'cash\' THEN '.invoice_net_payment_sql('p').' ELSE 0 END),0) cash_paid,COALESCE(SUM(CASE WHEN p.payment_method=\'pos\' THEN '.invoice_net_payment_sql('p').' ELSE 0 END),0) pos_paid,COUNT(p.id) transaction_count FROM ('.$sourceSql.') matched JOIN invoice_payments p ON p.invoice_id=matched.id AND p.company_id=matched.company_id AND p.voided_at IS NULL';
         $aggregateParams=$params;
         [$paidResourceSql,$paidResourceParams]=report_payment_resources($filter);
         $aggregateSql.=$paidResourceSql;array_push($aggregateParams,...$paidResourceParams);
