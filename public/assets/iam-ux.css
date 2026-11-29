@@ -156,3 +156,25 @@
  .role-editor .permission-matrix{padding:10px}
  .role-editor .permission-matrix .permission-groups{grid-template-columns:minmax(0,1fr)}
 }
+
+/* Financial reports: compact responsive filters and accessible export actions. */
+.report-filter{min-width:0}
+.report-filter .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}
+.report-filter .form-grid>*{min-width:0}
+.report-filter .form-grid :is(label,select,input){box-sizing:border-box;min-width:0;max-width:100%}
+.report-filter .form-grid :is(input:not([type=hidden]),select){width:100%;min-height:44px}
+.report-filter .form-grid .jalali-field{box-sizing:border-box;min-width:0;max-width:100%;display:flex;align-items:center;gap:6px}
+.report-filter .form-grid .jalali-field [data-jalali-open]{min-height:44px;min-width:0;flex:1 1 auto;white-space:normal}
+.report-filter .form-grid .jalali-field [data-jalali-clear]{min-height:44px;min-width:44px;flex:0 0 44px}
+.report-filter .filter-actions{min-width:0;gap:9px}
+.report-filter .filter-actions :is(button,.button-link){box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:9px 15px;max-width:100%;text-align:center}
+.report-filter .filter-actions .report-progress{flex:1 1 100%;min-width:0;overflow-wrap:anywhere}
+.report-filter :is(input,select,button,.button-link):focus-visible{outline:3px solid #826bb9;outline-offset:2px}
+@media(max-width:620px){
+ .report-filter .form-grid{grid-template-columns:minmax(0,1fr);gap:10px}
+ .report-filter .filter-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .report-filter .filter-actions :is(button,.button-link){width:100%;min-width:0;font-size:12px}
+ .report-filter .filter-actions .report-progress{grid-column:1 / -1}
+}
+@media(max-width:350px){.report-filter .filter-actions{grid-template-columns:minmax(0,1fr)}}
+@media print{.report-filter .filter-actions{display:none!important}}
