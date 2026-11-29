@@ -337,6 +337,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   const editUser=document.getElementById('editUserSelect');
   if(editUser){
     const userSearch=document.getElementById('editUserSearch');
+    const placeholder=editUser.querySelector('option[value=""]');
     const allUsers=[...editUser.options].filter(option=>option.value!=='');
     const foldUser=text=>String(text??'').normalize('NFKC').replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).trim().toLocaleLowerCase('fa');
     const filterUsers=()=>{
@@ -351,9 +352,12 @@ document.addEventListener('DOMContentLoaded',()=>{
       // on every keystroke moved matches to the end and changed keyboard order.
       // Keep the current selection visible so edit fields never jump to another user.
       const visible=allUsers.filter(option=>!option.hidden);
-      editUser.replaceChildren(...visible);
+      editUser.replaceChildren(...(placeholder?[placeholder]:[]),...visible);
       if(selectedId&&visible.some(option=>option.value===selectedId)){
         editUser.value=selectedId;
+      } else {
+        editUser.value='';
+        // Search can return no matches; never silently select an unrelated user.
       }
     };
     userSearch?.addEventListener('input',filterUsers);
@@ -363,6 +367,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     });
     editUser.addEventListener('change',()=>{
     const choice=editUser.selectedOptions[0];
+    if(!choice)return;
     document.getElementById('editUserName').value=choice.dataset.fullName||'';
     document.getElementById('editUserUsername').value=choice.dataset.username||'';
     document.getElementById('editUserRole').value=choice.dataset.role||'operator';
@@ -372,7 +377,9 @@ document.addEventListener('DOMContentLoaded',()=>{
     document.getElementById('editUserActive').checked=choice.dataset.active==='1';
   });
     document.querySelectorAll('[data-edit-user-id]').forEach(button=>button.addEventListener('click',()=>{
-      if(userSearch){userSearch.value='';allUsers.forEach(option=>{option.hidden=false;if(!option.isConnected)editUser.append(option);});}
+      if(userSearch)userSearch.value='';
+      allUsers.forEach(option=>{option.hidden=false;});
+      editUser.replaceChildren(...(placeholder?[placeholder]:[]),...allUsers);
       editUser.value=button.dataset.editUserId;
       editUser.dispatchEvent(new Event('change'));
       document.getElementById('userEdit')?.showModal();
