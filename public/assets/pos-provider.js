@@ -1,5 +1,20 @@
 document.addEventListener('DOMContentLoaded',()=>{
   const root=document.querySelector('[data-pos-provider]');
+  document.querySelectorAll('.pos-edit-dialog').forEach(dialog=>{
+    const select=dialog.querySelector('select[name="brand"]');
+    const other=dialog.querySelector('[data-pos-edit-other]');
+    const input=other?.querySelector('input[name="brand_other"]');
+    if(!select||!other||!input)return;
+    const syncEdit=()=>{
+      const custom=select.value==='other';
+      other.hidden=!custom;
+      input.disabled=!custom;
+      input.required=custom;
+    };
+    select.addEventListener('change',syncEdit);
+    dialog.addEventListener('close',syncEdit);
+    syncEdit();
+  });
   if(!root)return;
   const search=root.querySelector('#posProviderSearch'),select=root.querySelector('#posProviderSelect'),other=root.querySelector('[data-pos-other]'),custom=other.querySelector('input'),status=root.querySelector('[data-pos-provider-status]');
   const normalize=s=>s.toLowerCase().replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/[\s\u200c\u200d\-]/g,'');
