@@ -80,7 +80,13 @@ function invoice_refund_for_void(int $tenant,int $invoiceId,array $input): void 
     if(!db()->inTransaction())throw new LogicException('Invoice refund requires transaction.');
     $rows=array_values(array_filter(invoice_payment_refundable_rows($tenant,$invoiceId),static fn($p)=>$p['refundable']>0));
     if(!$rows)return;
-    if(($input['refund_confirmed']??'')!=='1')throw new RuntimeException('استرداد واقعی تمام دریافت‌های باقیمانده باید تأیید شود.');
+    // Voiding the sale and returning money are separate financial events.
+    // Without an explicitly confirmed refund, preserve original receipts and
+    // leave the retained payment available for later reconciliation/credit.
+    if(($input['refund_confirmed']??'')!=='1'){
+        audit('invoice.void.without_refund',json_encode(['invoice_id'=>$invoiceId,'retained_receipt_count'=>count($rows)],JSON_THROW_ON_ERROR),$tenant);
+        return;
+    }
     $refs=$input['refund_reference']??[];
     if(!is_array($refs)||count($refs)!==count($rows))throw new RuntimeException('مرجع استرداد هر دریافت را وارد کنید.');
     foreach($rows as $row)invoice_refund_post($tenant,$invoiceId,$row,$row['refundable'],trim(ascii_digits((string)($refs[$row['id']]??''))));
@@ -224,7 +230,9 @@ function assert_unique_invoice_pos_receipt(int $tenant,array $row,?string $paidA
     $day=$day->setTime(0,0);
     $excluded=$excludeInvoice===null?'':' AND p.invoice_id<>'.(int)$excludeInvoice;
     $duplicate=query('SELECT p.id FROM invoice_payments p WHERE p.company_id=? AND p.payment_method=\'pos\'
-        AND p.tracking_number=? AND p.voided_at IS NULL AND p.terminal_id=? AND p.paid_at>=? AND p.paid_at<?'.$excluded.' LIMIT 1 FOR UPDATE',
+        AND p.tracking_number=? AND p.voided_at IS NULL AND p.terminal_id=?
+        AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=p.company_id AND v.invoice_id=p.invoice_id)
+        AND p.paid_at>=? AND p.paid_at<?'.$excluded.' LIMIT 1 FOR UPDATE',
         [$tenant,$row['tracking'],$terminal,$day->format('Y-m-d').' 00:00:00',$day->modify('+1 day')->format('Y-m-d').' 00:00:00'])->fetch();
     if ($duplicate) throw new RuntimeException('این فیش کارتخوان قبلاً در شرکت ثبت شده است؛ شماره پیگیری تکراری است.');
 }
