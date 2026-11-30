@@ -41,6 +41,18 @@ function driver_account_data(int $tenant,int $customerId,int $page=1): array {
         ORDER BY i.id DESC LIMIT 30 OFFSET '.(int)$offset,[$tenant,$customerId])->fetchAll();
     $balances=query('SELECT COALESCE(SUM(GREATEST(i.total_amount-'.$paidExpr.',0)),0) due,COALESCE(SUM(GREATEST('.$paidExpr.'-i.total_amount,0)),0) credit FROM invoices i'.$paymentJoin.' WHERE i.company_id=? AND i.customer_id=?'.$scope.$valid,[$tenant,$customerId])->fetch();
     $summary=array_merge($summary,$balances);
+    // Voiding a sale does not erase funds actually received. Treat amounts
+    // retained after cancellation as customer credit, not sales turnover.
+    $summary['void_retained']=0;
+    if($ledger && database_table_exists('invoice_voids')){
+        $retained=query('SELECT COALESCE(SUM('.invoice_net_payment_sql('p').'),0)
+            FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id
+            JOIN invoice_voids v ON v.company_id=i.company_id AND v.invoice_id=i.id
+            WHERE i.company_id=? AND i.customer_id=? AND p.voided_at IS NULL'.$scope,
+            [$tenant,$customerId])->fetchColumn();
+        $summary['void_retained']=invoice_checked_total($retained);
+        $summary['credit']=invoice_checked_sum(invoice_checked_total($summary['credit']),$summary['void_retained']);
+    }
     $history=[];
     if($ledger) {
         $history=query('SELECT p.id,p.amount,p.payment_method,p.paid_at,p.tracking_number,
