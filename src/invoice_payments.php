@@ -229,10 +229,12 @@ function assert_unique_invoice_pos_receipt(int $tenant,array $row,?string $paidA
     $day=new DateTimeImmutable($paidAt??'today',new DateTimeZone('Asia/Tehran'));
     $day=$day->setTime(0,0);
     $excluded=$excludeInvoice===null?'':' AND p.invoice_id<>'.(int)$excludeInvoice;
+    $activeInvoiceOnly=database_table_exists('invoice_voids')
+        ? ' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=p.company_id AND v.invoice_id=p.invoice_id)'
+        : '';
     $duplicate=query('SELECT p.id FROM invoice_payments p WHERE p.company_id=? AND p.payment_method=\'pos\'
-        AND p.tracking_number=? AND p.voided_at IS NULL AND p.terminal_id=?
-        AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=p.company_id AND v.invoice_id=p.invoice_id)
-        AND p.paid_at>=? AND p.paid_at<?'.$excluded.' LIMIT 1 FOR UPDATE',
+        AND p.tracking_number=? AND p.voided_at IS NULL AND p.terminal_id=?'
+        .$activeInvoiceOnly.' AND p.paid_at>=? AND p.paid_at<?'.$excluded.' LIMIT 1 FOR UPDATE',
         [$tenant,$row['tracking'],$terminal,$day->format('Y-m-d').' 00:00:00',$day->modify('+1 day')->format('Y-m-d').' 00:00:00'])->fetch();
     if ($duplicate) throw new RuntimeException('این فیش کارتخوان قبلاً در شرکت ثبت شده است؛ شماره پیگیری تکراری است.');
 }
