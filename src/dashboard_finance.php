@@ -32,7 +32,7 @@ function dashboard_financial_snapshot(int $tenant): array {
         COALESCE(SUM(CASE WHEN p.payment_method=\'pos\' THEN '.invoice_net_payment_sql('p').' ELSE 0 END),0) pos_month
         FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id
         WHERE p.company_id=? AND p.voided_at IS NULL
-        AND p.paid_at>=? AND p.paid_at<?'.$receiptScope.$activeInvoice,
+        AND p.paid_at>=? AND p.paid_at<?'.$receiptScope,
         [$today.' 00:00:00',$today.' 00:00:00',$tenant,$monthStart.' 00:00:00',$tomorrow.' 00:00:00'])->fetch();
     $due=query('SELECT
         COALESCE(SUM(GREATEST(i.total_amount-COALESCE(pay.paid,0),0)),0) total_due,
@@ -51,6 +51,16 @@ function dashboard_financial_snapshot(int $tenant): array {
     $empty['receipts_month']=invoice_checked_sum($empty['cash_month'],$empty['pos_month']);
     $empty['due_total']=invoice_checked_total($due['total_due']);
     $empty['credit_total']=invoice_checked_total($due['total_credit']);
+    // Invoices that were voided without an actual refund still leave money
+    // owed to the customer. Their net unrefunded receipts are customer credit.
+    if(database_table_exists('invoice_voids')){
+        $voidCredit=query('SELECT COALESCE(SUM('.invoice_net_payment_sql('p').'),0)
+            FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id
+            JOIN invoice_voids v ON v.company_id=i.company_id AND v.invoice_id=i.id
+            WHERE i.company_id=? AND p.voided_at IS NULL'.$scope,
+            [$tenant])->fetchColumn();
+        $empty['credit_total']=invoice_checked_sum($empty['credit_total'],invoice_checked_total($voidCredit));
+    }
     $empty['unsettled_count']=(int)$due['unsettled'];
     if(function_exists('cashbox_ready')&&cashbox_ready()){
         $operatorScope=document_scope()==='own'||!can('cashbox.manage')?
