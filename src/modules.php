@@ -255,6 +255,7 @@ function handle_module_post(string $page, string $action): void {
         if (!$id) throw new RuntimeException('شناسه فیش نامعتبر است.');
         db()->beginTransaction();
         try {
+            if($action==='restore')query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
             $bill=query('SELECT id,company_id,user_id,bill_id,payment_id,amount,paid_method,ref_code,response_code,deleted_at FROM bill_payments WHERE id=? AND company_id=? FOR UPDATE',[$id,$tenant])->fetch();
             if (!$bill) throw new RuntimeException('فیش متعلق به این شرکت پیدا نشد.');
             require_document_owner((int)$bill['user_id']);
@@ -264,6 +265,10 @@ function handle_module_post(string $page, string $action): void {
                 audit('bill.trash',json_encode(['record_id'=>$id,'bill_id'=>$bill['bill_id']],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
             } elseif ($action === 'restore') {
                 if ($bill['deleted_at'] === null) throw new RuntimeException('فیش در سطل زباله نیست.');
+                if(query("SELECT id FROM bill_payments WHERE company_id=? AND id<>? AND deleted_at IS NULL AND ((bill_id=? AND payment_id=?) OR (ref_code IS NOT NULL AND ref_code<>'' AND ref_code=?)) LIMIT 1 FOR UPDATE",
+                    [$tenant,$id,$bill['bill_id'],$bill['payment_id'],$bill['ref_code']])->fetch()){
+                    throw new RuntimeException('فیش جدید با این شناسه یا شماره پیگیری ثبت شده است؛ بازیابی فیش بایگانی‌شده مجاز نیست.');
+                }
                 query('UPDATE bill_payments SET deleted_at=NULL,deleted_by=NULL WHERE id=? AND company_id=?',[$id,$tenant]);
                 audit('bill.restore',json_encode(['record_id'=>$id],JSON_THROW_ON_ERROR));
             } else {
