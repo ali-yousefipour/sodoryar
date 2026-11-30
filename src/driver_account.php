@@ -77,7 +77,7 @@ function render_driver_account(int $tenant,int $customerId): void {
     echo '<div class="stats"><article class="stat"><span>تعداد فاکتور معتبر</span><b>'.fa_digits((string)$data['summary']['invoices']).'</b></article>'
       .'<article class="stat"><span>جمع خدمات و فاکتورها</span><b>'.money_toman($invoiced).'</b></article>'
       .'<article class="stat"><span>جمع وجوه دریافت‌شده</span><b>'.money_toman($paid).'</b></article>'
-      .'<article class="stat"><span>مانده مطالبات</span><b>' .money_toman($data['summary']['due']).'</b></article><article class="stat"><span>بستانکاری مشتری</span><b>'.money_toman($data['summary']['credit']).'</b></article></div>';
+      .'<article class="stat"><span>مانده مطالبات</span><b>' .money_toman($data['summary']['due']).'</b></article><article class="stat"><span>بستانکاری مشتری</span><b>'.money_toman($data['summary']['credit']).'</b><small>از این مبلغ، '.money_toman($data['summary']['void_retained']??0).' وجه دریافت‌شده فاکتورهای ابطالی هنوز مسترد نشده است.</small></article></div>';
     echo '<div class="card"><h2>مشخصات پرونده</h2><p>خط فعالیت: '.e($customer['line_area']?:'ثبت نشده')
       .' | کد خط: '.e($customer['line_code']?:'ثبت نشده').'</p>'
       .'<p>نشانی: '.e($customer['address']?:'ثبت نشده').'</p></div>';
