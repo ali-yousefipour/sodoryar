@@ -1539,10 +1539,12 @@ function render_invoice_edit_dialog(int $tenant,array $invoice,array $payments=[
 function render_invoice_void_refund_fields(array $payments): string {
     $payments=array_values(array_filter($payments,static fn($p)=>($p['refundable']??$p['amount'])>0));
     if(!$payments)return '';
-    if(!invoice_void_refunds_ready())return '<p class="alert error">استرداد نیازمند نصب مهاجرت ۰۳۲ است.</p>';
-    $html='<p>برای دریافت نقدی، مبلغ از صندوق فعال شعبه کسر می‌شود. استرداد کارتخوان باید خارج از سامانه واقعاً انجام شده باشد.</p>';
-    foreach($payments as $p)$html.='<label>مرجع استرداد رسید '.e(fa_digits((string)$p['id'])).' — '.money_toman($p['refundable']??$p['amount']).'<input name="refund_reference['.(int)$p['id'].']" maxlength="120" required></label>';
-    return $html.'<label class="choice"><input type="checkbox" name="refund_confirmed" value="1" required> استرداد واقعی تمام مبالغ را تأیید می‌کنم.</label>';
+    $html='<p class="muted">ابطال فاکتور مستقل از بازپرداخت وجه است. بدون انتخاب استرداد، دریافت‌های قبلی در سوابق مالی باقی می‌مانند و هیچ وجهی از صندوق کسر نمی‌شود.</p>';
+    if(!invoice_void_refunds_ready())return $html.'<p class="muted">امکان ثبت استرداد در این نسخه دیتابیس فعال نیست؛ ابطال بدون استرداد مجاز است.</p>';
+    $html.='<label class="choice"><input type="checkbox" name="refund_confirmed" value="1" data-void-refund-toggle> وجه این فاکتور واقعاً مسترد شده است (اختیاری)</label>';
+    $html.='<div data-void-refund-fields hidden><p class="muted">در صورت تأیید استرداد، برای هر دریافت مرجع جداگانه وارد کنید؛ استرداد نقدی از صندوق فعال شعبه کسر می‌شود.</p>';
+    foreach($payments as $p)$html.='<label>مرجع استرداد رسید '.e(fa_digits((string)$p['id'])).' — '.money_toman($p['refundable']??$p['amount']).'<input name="refund_reference['.(int)$p['id'].']" maxlength="120" data-void-refund-reference disabled></label>';
+    return $html.'</div>';
 }
 function render_invoices(int $tenant, int $limit): void {
     require_permission('invoices.view');
