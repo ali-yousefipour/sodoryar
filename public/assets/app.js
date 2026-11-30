@@ -689,6 +689,21 @@ document.addEventListener('DOMContentLoaded',()=>{
       },350);
     });
   });
+  // Refund is a separate, optional operation when voiding an invoice.
+  // Only enabled references participate in the POST when a real refund is confirmed.
+  document.querySelectorAll('[data-void-refund-toggle]').forEach(toggle=>{
+    const fields=toggle.closest('form')?.querySelector('[data-void-refund-fields]');
+    if(!fields)return;
+    const sync=()=>{
+      fields.hidden=!toggle.checked;
+      fields.querySelectorAll('[data-void-refund-reference]').forEach(input=>{
+        input.disabled=!toggle.checked;
+        input.required=toggle.checked;
+      });
+    };
+    toggle.addEventListener('change',sync);
+    sync();
+  });
   // Invoice-specific national-code autocomplete. Other driver screens retain exact lookup.
   const invoiceDriverInput=document.querySelector('#invoiceCreateForm [data-driver-autocomplete]');
   if(invoiceDriverInput){
@@ -813,11 +828,24 @@ document.addEventListener('DOMContentLoaded',()=>{
       const serial=++requestNumber;
       setStatus('در حال جستجوی رانندگان…','loading');
       try{
-        const response=await fetch('?page=driver_lookup&prefix='+encodeURIComponent(code),{
+        // Exact lookup avoids the autocomplete-prefix limit: a 10-digit code
+        // must be resolved against the shared global register directly.
+        const parameter=code.length===10?'national_code':'prefix';
+        const response=await fetch('?page=driver_lookup&'+parameter+'='+encodeURIComponent(code),{
           credentials:'same-origin',signal:controller.signal,headers:{Accept:'application/json'}
         });
         const data=await response.json();
         if(serial!==requestNumber||toAscii(invoiceDriverInput.value)!==code)return;
+        if(code.length===10 && response.ok && data.driver){
+          choose(data.driver);
+          return;
+        }
+        if(code.length===10 && response.status===404){
+          hideList();
+          if(lastPrompted!==code)openRegistration();
+          else setStatus('برای این کد ملی، مشخصات راننده جدید را تکمیل کنید.','missing');
+          return;
+        }
         if(!response.ok){
           hideList();
           setStatus(data.error||'جستجو ناموفق بود؛ دوباره تلاش کنید.','error');
