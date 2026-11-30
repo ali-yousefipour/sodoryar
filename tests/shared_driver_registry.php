@@ -4,7 +4,7 @@ declare(strict_types=1);
 $attached=[];
 $lastTenant=0;
 function ascii_digits(string $value): string {
-    return strtr($value,'۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','01234567890123456789');
+    return str_replace(['۰','۱','۲','۳','۴','۵','۶','۷','۸','۹','٠','١','٢','٣','٤','٥','٦','٧','٨','٩'],str_split('01234567890123456789'),$value);
 }
 function query(string $sql,array $args=[]): object {
     global $attached,$lastTenant;
