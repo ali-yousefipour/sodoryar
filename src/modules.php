@@ -228,7 +228,8 @@ function handle_module_post(string $page, string $action): void {
         db()->beginTransaction();
         try {
             query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
-            if (query('SELECT id FROM bill_payments WHERE company_id=? AND ((bill_id=? AND payment_id=?) OR (ref_code<>\'\' AND ref_code=?)) LIMIT 1 FOR UPDATE',
+            $activeOnly=bill_trash_ready()?' AND deleted_at IS NULL':'';
+            if (query('SELECT id FROM bill_payments WHERE company_id=? AND ((bill_id=? AND payment_id=?) OR (ref_code<>\'\' AND ref_code=?))'.$activeOnly.' LIMIT 1 FOR UPDATE',
                 [$tenant,$bill,$payment,$reference])->fetch()) {
                 throw new RuntimeException('این فیش قبلاً ثبت شده است؛ شناسه قبض و پرداخت یا شماره پیگیری تکراری است.');
             }
