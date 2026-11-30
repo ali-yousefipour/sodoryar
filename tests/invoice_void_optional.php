@@ -14,7 +14,7 @@ function db(): object {
         public function inTransaction(): bool { return true; }
     };
 }
-function database_table_exists(string $table): bool { return $table==='invoice_voids'; }
+function database_table_exists(string $table): bool { return in_array($table,['invoice_voids','invoice_payments'],true); }
 function invoice_checked_total(mixed $amount): int { return (int)$amount; }
 function audit(string $event, string $details, ?int $tenant=null): void {
     global $events;
