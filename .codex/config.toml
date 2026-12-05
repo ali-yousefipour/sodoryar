@@ -1,0 +1,4 @@
+# Source checks run through local PHP/Python/Node; keep the unused REPL MCP out
+# of this project's tool inventory. Re-enable explicitly for a task needing it.
+[mcp_servers.node_repl]
+enabled = false

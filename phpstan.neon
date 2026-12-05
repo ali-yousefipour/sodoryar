@@ -1,0 +1,10 @@
+includes:
+    - phpstan-baseline.neon
+
+parameters:
+    level: 1
+    phpVersion: 80400
+    paths:
+        - src
+        - public/index.php
+    tmpDir: .quality-reports/phpstan

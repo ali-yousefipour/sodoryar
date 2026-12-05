@@ -1,0 +1,9 @@
+[sqlfluff]
+dialect = mysql
+templater = raw
+rules = CV09
+max_line_length = 0
+large_file_skip_byte_limit = 0
+
+[sqlfluff:rules:convention.blocked_words]
+blocked_regex = (?i)\b(?:DROP\s+DATABASE|TRUNCATE\s+TABLE)\b

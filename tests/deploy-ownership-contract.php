@@ -27,7 +27,7 @@ if (substr_count($workflow, "vars.SODORYAR_FTP_REMOTE_DIR || '.'") !== 3
     || !str_contains($workflow, 'get "_private/.sodoryar-instance"')
     || substr_count($workflow, 'lftp --user "$FTP_USER" --password "$FTP_PASS"') < 2
     || str_contains($workflow, 'FTP_REMOTE_DIR: /')
-    || !str_contains($workflow, 'mirror -R --verbose --no-perms --parallel=2 deploy-payload/public "$FTP_REMOTE_DIR"')) {
+    || !str_contains($workflow, 'mirror -R --verbose --no-perms --exclude "^index[.]php" --parallel=2 deploy-payload/public "$FTP_REMOTE_DIR"')) {
     throw new RuntimeException('Dedicated Sodoryar FTP deployment must use only its jailed root and verified credentials.');
 }
 if (!str_contains($workflow, 'if [[ -f "$marker_file" ]]; then')
@@ -75,7 +75,8 @@ if ($verifyPrivate===false || $verifyPublic===false || !($upload<$verifyPrivate 
 }
 if (!str_contains($workflow, 'known_good_lock=')
     || !str_contains($workflow, 'reuse_vendor=1')
-    || !str_contains($workflow, 'put deploy-payload/public/index.php -o "index.php"')
+    || !str_contains($workflow, 'put deploy-payload/public/index.php -o "index.php.sodoryar-next"')
+    || !str_contains($workflow, 'mv "index.php.sodoryar-next" "index.php"')
     || !str_contains($workflow, 'mirror -R --verbose --no-perms --parallel=2 deploy-payload/_private/vendor')) {
     throw new RuntimeException('Production upload must reinstall the matching private runtime before publishing the public router.');
 }

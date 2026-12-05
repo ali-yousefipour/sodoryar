@@ -4,6 +4,12 @@
 /storage/pdf-cache/
 /storage/expense-attachments/
 /vendor/
+/.quality-reports/
+/tools/quality/vendor/
+/node_modules/
+/.php-cs-fixer.cache
+/.venv-quality/
+__pycache__/
 *.sql.gz
 /.idea/
 

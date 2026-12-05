@@ -1,0 +1,93 @@
+name: Development quality
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sodoryar-development-quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: mbstring, pdo_mysql, zip, gd
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install locked development tools and PDF runtime
+        run: |
+          mkdir -p .quality-reports
+          composer install --prefer-dist --no-interaction --no-scripts --no-progress > .quality-reports/composer-install.log 2>&1
+          composer install --working-dir=tools/quality --prefer-dist --no-interaction --no-scripts --no-progress > .quality-reports/php-tools-install.log 2>&1
+          npm ci --ignore-scripts --no-fund --no-audit > .quality-reports/npm-install.log 2>&1
+          python -m pip install --disable-pip-version-check -r tools/quality/requirements.txt > .quality-reports/python-install.log 2>&1
+      - name: Source, contracts, static analysis, formatting, SQL and skill validation
+        run: php scripts/check-quality > .quality-reports/quality-summary.log 2>&1
+      - name: Audit production and development dependencies
+        if: always()
+        run: |
+          status=0
+          composer audit --locked > .quality-reports/composer-audit.log 2>&1 || status=1
+          composer audit --locked --working-dir=tools/quality > .quality-reports/php-tools-audit.log 2>&1 || status=1
+          npm audit --audit-level=high > .quality-reports/npm-audit.log 2>&1 || status=1
+          exit "$status"
+      - name: Summarize failed checks
+        if: failure()
+        run: |
+          tail -n 50 .quality-reports/quality-summary.log || true
+          tail -n 12 .quality-reports/*audit.log || true
+      - name: Save quality reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: development-quality-reports
+          path: .quality-reports/*.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned PHP security scanner
+        run: python -m pip install --disable-pip-version-check semgrep==1.188.0
+      - name: Validate security rules against safe and unsafe examples
+        env:
+          SEMGREP_SEND_METRICS: "off"
+        run: semgrep --test --config .semgrep.yml tools/quality/fixtures/security.php
+      - name: Scan PHP request data flows without uploading source
+        env:
+          SEMGREP_SEND_METRICS: "off"
+        run: |
+          mkdir -p .quality-reports
+          semgrep scan --config .semgrep.yml --metrics=off --disable-version-check --json --output .quality-reports/security.json src public
+          python scripts/security-gate.py
+      - name: Save security report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: php-security-report
+          path: .quality-reports/security.json
+          retention-days: 7
+          if-no-files-found: ignore
