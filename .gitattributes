@@ -1,0 +1,23 @@
+# Keep development scripts/configs deterministic on Windows and Linux.
+/.gitattributes text eol=lf
+/.agents/** text eol=lf
+/.codex/** text eol=lf
+/.github/workflows/development-quality.yml text eol=lf
+/.php-cs-fixer.dist.php text eol=lf
+/.prettierrc.json text eol=lf
+/.semgrep.yml text eol=lf
+/.sqlfluff text eol=lf
+/AGENTS.md text eol=lf
+/docs/DEVELOPMENT.md text eol=lf
+/eslint.config.mjs text eol=lf
+/package*.json text eol=lf
+/phpstan*.neon text eol=lf
+/scripts/check-* text eol=lf
+/scripts/test-* text eol=lf
+/scripts/quality.php text eol=lf
+/scripts/deployment-scope.py text eol=lf
+/scripts/validate-skills.py text eol=lf
+/scripts/smoke-production.py text eol=lf
+/scripts/security-gate.py text eol=lf
+/tests/development-tools.py text eol=lf
+/tools/quality/** text eol=lf

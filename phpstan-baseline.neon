@@ -1,0 +1,13 @@
+parameters:
+	ignoreErrors:
+		-
+			message: '#^Variable \$reportFilter might not be defined\.$#'
+			identifier: variable.undefined
+			count: 7
+			path: public/index.php
+
+		-
+			message: '#^Variable \$newShift might not be defined\.$#'
+			identifier: variable.undefined
+			count: 1
+			path: src/invoice_payments.php

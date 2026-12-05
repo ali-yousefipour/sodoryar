@@ -1,0 +1,52 @@
+{
+  "reviewed": [
+    {
+      "line": 1570,
+      "count": 1,
+      "rule": "sodoryar-request-to-sql",
+      "sha256": "26f996381fcdf3d87631f04b88bb05d4c64c4f4ef26e3a8dec39252a8799f397",
+      "reason": "recent_method is restricted to empty, cash or pos before SQL concatenation; no arbitrary request string reaches SQL.",
+      "path": "public/index.php"
+    },
+    {
+      "line": 1574,
+      "count": 1,
+      "rule": "sodoryar-request-to-sql",
+      "sha256": "26f996381fcdf3d87631f04b88bb05d4c64c4f4ef26e3a8dec39252a8799f397",
+      "reason": "recent_method is restricted to empty, cash or pos before SQL concatenation; no arbitrary request string reaches SQL.",
+      "path": "public/index.php"
+    },
+    {
+      "line": 1590,
+      "count": 1,
+      "rule": "sodoryar-request-to-sql",
+      "sha256": "26f996381fcdf3d87631f04b88bb05d4c64c4f4ef26e3a8dec39252a8799f397",
+      "reason": "SQL IN placeholders are generated from the constant question-mark token; invoice IDs are bound separately.",
+      "path": "public/index.php"
+    },
+    {
+      "line": 73,
+      "count": 1,
+      "rule": "sodoryar-request-to-sql",
+      "sha256": "d1435dc12b4c6dd5965a63f2edee8b209dddef554a0c707a38ed202dfc7fd6fb",
+      "reason": "company_branch_fields returns only hard-coded column keys; user values are passed as bound parameters.",
+      "path": "src/company_resources.php"
+    },
+    {
+      "line": 11,
+      "count": 1,
+      "rule": "sodoryar-request-to-sql",
+      "sha256": "f8e131e2724c2a4fdeecdd1152b07c7fcf38bf198ce864bb9db154db187997c9",
+      "reason": "expense_center_where returns SQL using fixed allowlisted columns and placeholders separately from untrusted bound values; scanner merges tuple taint.",
+      "path": "src/expense_reports.php"
+    },
+    {
+      "line": 25,
+      "count": 1,
+      "rule": "sodoryar-request-to-sql",
+      "sha256": "f8e131e2724c2a4fdeecdd1152b07c7fcf38bf198ce864bb9db154db187997c9",
+      "reason": "expense_center_where returns SQL using fixed allowlisted columns and placeholders separately from untrusted bound values; scanner merges tuple taint.",
+      "path": "src/expense_reports.php"
+    }
+  ]
+}

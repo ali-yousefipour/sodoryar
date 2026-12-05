@@ -1,0 +1,14 @@
+{
+  "name": "sodoryar/development-tools",
+  "description": "Isolated development dependencies; never part of the production payload",
+  "type": "project",
+  "require-dev": {
+    "friendsofphp/php-cs-fixer": "^3.0",
+    "phpstan/phpstan": "^2.0"
+  },
+  "config": {
+    "allow-plugins": false,
+    "sort-packages": true,
+    "platform": { "php": "8.4.0" }
+  }
+}

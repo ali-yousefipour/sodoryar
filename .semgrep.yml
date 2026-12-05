@@ -1,0 +1,46 @@
+rules:
+  - id: sodoryar-request-to-sql
+    languages: [php]
+    severity: ERROR
+    message: Pass request data as bound parameters to query(), never as SQL.
+    mode: taint
+    options:
+      taint_assume_safe_numbers: true
+      taint_assume_safe_booleans: true
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET[$KEY]
+          - pattern: $_POST[$KEY]
+          - pattern: $_REQUEST[$KEY]
+          - pattern: $_COOKIE[$KEY]
+    # These builders allowlist SQL identifiers and validate/cast branch IDs.
+    # Do not sanitize normalizers or arbitrary helper calls returning user values.
+    pattern-sanitizers:
+      - pattern: report_branch_sql(...)
+      - pattern: invoice_listing_branch_sql(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: query($SQL, ...)
+              - pattern: $PDO->query($SQL, ...)
+              - pattern: $PDO->exec($SQL, ...)
+          - focus-metavariable: $SQL
+  - id: sodoryar-request-to-execution
+    languages: [php]
+    severity: ERROR
+    message: Untrusted request data must not reach code or command execution or unserialize.
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET[$KEY]
+          - pattern: $_POST[$KEY]
+          - pattern: $_REQUEST[$KEY]
+          - pattern: $_COOKIE[$KEY]
+    pattern-sinks:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: exec(...)
+          - pattern: shell_exec(...)
+          - pattern: system(...)
+          - pattern: passthru(...)
+          - pattern: unserialize(...)
