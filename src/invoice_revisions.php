@@ -26,6 +26,16 @@ function invoice_revision_reconcile_total(array $after,int $sum,mixed $requested
     $after[$last]['price']=$adjusted;
     return [$after,$desired];
 }
+/** Current receipt fingerprint guards against overwriting concurrent receipt edits. */
+function invoice_revision_payment_version(array $payments): string {
+    $rows=[];
+    foreach($payments as $p)$rows[]=[
+        (int)$p['id'],(string)$p['payment_method'],(string)$p['amount'],
+        (string)($p['terminal_id']??''),(string)($p['tracking_number']??''),
+        (string)($p['reference_number']??''),(string)$p['paid_at']
+    ];
+    return hash('sha256',json_encode($rows,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
+}
 /** An optional evidence upload is stored in the database, never in the web document root. */
 function invoice_revision_evidence_ready(): bool {
     static $ready=null;
@@ -105,7 +115,7 @@ function invoice_revision_save(int $tenant,int $invoiceId,array $input): void {
     $hasFile=is_array($file)&&($file['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE;
     if($hasFile&&!invoice_revision_evidence_ready())throw new RuntimeException('برای پیوست فایل مستند، مهاجرت ۰۳۶ باید نصب شود.');
     $fileHash=$hasFile?invoice_revision_upload_hash($file):'';
-    $hash=hash('sha256',json_encode([$invoiceId,$actor,$version,$date,$rows,(string)($input['total_amount']??''),$input['payments']??null,$override,$reason,$evidenceRef,$fileHash],JSON_THROW_ON_ERROR));
+    $hash=hash('sha256',json_encode([$invoiceId,$actor,$version,$date,$rows,(string)($input['total_amount']??''),$input['payments']??null,(string)($input['payment_version']??''),$override,$reason,$evidenceRef,$fileHash],JSON_THROW_ON_ERROR));
     db()->beginTransaction();
     try{
         query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
@@ -119,6 +129,12 @@ function invoice_revision_save(int $tenant,int $invoiceId,array $input): void {
         foreach(array_unique([$beforeDate,$date,date('Y-m-d')]) as $day)accounting_assert_write_open($tenant,$day);
         $before=invoice_revision_items($tenant,$invoiceId);
         if(!hash_equals(invoice_revision_version($invoice,$before),$version))throw new RuntimeException('فاکتور پس از باز شدن فرم تغییر کرده است؛ صفحه را تازه‌سازی کنید.');
+        if(isset($input['payments'])){
+            $receiptVersion=(string)($input['payment_version']??'');
+            if(!preg_match('/^[a-f0-9]{64}$/D',$receiptVersion) ||
+                !hash_equals(invoice_revision_payment_version(get_invoice_payment_rows($tenant,$invoiceId)),$receiptVersion))
+                throw new RuntimeException('دریافت‌های فاکتور پس از باز شدن فرم تغییر کرده‌اند؛ صفحه را تازه‌سازی کنید.');
+        }
         $after=[];$total=0;
         foreach($rows as $row){
             if(!is_array($row))throw new RuntimeException('ردیف اصلاحیه نامعتبر است.');
@@ -210,6 +226,7 @@ function render_invoice_revision_form(int $tenant,array $invoice,bool $embedded=
         .'<input type="hidden" name="invoice_id" value="'.$id.'">'
         .'<input type="hidden" name="version" value="'.e(invoice_revision_version($invoice,$items)).'">'
         .'<input type="hidden" name="request_key" value="'.bin2hex(random_bytes(32)).'">'
+        .'<input type="hidden" name="payment_version" value="'.e(invoice_revision_payment_version($payments)).'">'
         .'<input type="hidden" name="invoice_date" value="'.e($invoiceDate).'" data-invoice-date-value>';
     echo '<section class="invoice-edit-card invoice-edit-summary"><h3>مشخصات سند و تاکسیران</h3><div class="invoice-edit-overview">'
         .'<div><small>شماره فاکتور</small><strong>'.e((string)$invoice['invoice_number']).'</strong></div>'
