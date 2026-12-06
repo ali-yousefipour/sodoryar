@@ -57,6 +57,21 @@ function invoice_revision_save(int $tenant,int $invoiceId,array $input): void {
             $after[]=['service_id'=>$id,'service_title'=>$title,'price'=>$price];
         }
         if(!$after||$total<=0)throw new RuntimeException('حداقل یک آیتم معتبر لازم است.');
+        // Explicit invoice total edits must reconcile to their item ledger. Adjust
+        // the final item in the same revision, never create a hidden discrepancy.
+        $requestedTotal=trim((string)($input['total_amount']??''));
+        if($requestedTotal!==''){
+            $desired=invoice_payment_amount($requestedTotal);
+            if($desired!==$total){
+                $last=count($after)-1;
+                $adjusted=$after[$last]['price']+($desired-$total);
+                if($adjusted<=0)throw new RuntimeException('مبلغ کل از جمع سایر اقلام کمتر است؛ ابتدا مبلغ یا تعداد اقلام را اصلاح کنید.');
+                if($after[$last]['service_id']!==null&&!$override)
+                    throw new RuntimeException('تغییر مبلغ کل، تعرفه آخرین خدمت را تغییر می‌دهد؛ تأیید استثنای تعرفه الزامی است.');
+                $after[$last]['price']=$adjusted;
+                $total=$desired;
+            }
+        }
         $paid=invoice_payment_totals($tenant,$invoiceId,(int)$invoice['total_amount'])['paid'];
         // An overpayment becomes a customer credit, never a fictitious cash movement.
         query('INSERT INTO invoice_revisions(company_id,invoice_id,actor_id,request_key,request_hash,before_total,after_total,before_date,after_date,before_items,after_items,reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[$tenant,$invoiceId,$actor,$key,$hash,$invoice['total_amount'],$total,$beforeDate,$date,json_encode($before,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),json_encode($after,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$reason]);
@@ -78,11 +93,18 @@ function render_invoice_revision(int $tenant,array $invoice,bool $voided): void 
         echo '</tbody></table></div></section>';
     }
     if($voided||!can('invoices.payment_edit')||!can('finance.reconcile'))return;
+    render_invoice_revision_form($tenant,$invoice,false);
+}
+
+/** The same audited amount editor is used by detail pages and invoice modals. */
+function render_invoice_revision_form(int $tenant,array $invoice,bool $embedded=false): void {
+    if(!invoice_revisions_ready() || !invoice_payment_ledger_ready() || !can('invoices.payment_edit') || !can('finance.reconcile'))return;
+    $id=(int)$invoice['id'];
     $items=invoice_revision_items($tenant,$id);
     $options=query('SELECT id,title FROM services WHERE company_id=? AND is_active=1 ORDER BY title',[$tenant])->fetchAll();
-    echo '<section class="card" id="invoiceRevision"><h2>اصلاح مبلغ و اقلام فاکتور</h2><p>اصلاحیه دریافت‌های قبلی را تغییر نمی‌دهد. اختلاف مثبت مطالبات و دریافت مازاد بستانکاری مشتری است.</p><form method="post" class="stack">'.csrf_field().'<input type="hidden" name="action" value="revise_invoice"><input type="hidden" name="invoice_id" value="'.$id.'"><input type="hidden" name="version" value="'.e(invoice_revision_version($invoice,$items)).'"><input type="hidden" name="request_key" value="'.bin2hex(random_bytes(32)).'">';
+    echo '<section class="'.($embedded?'invoice-edit-section invoice-amount-editor':'card').'"'.($embedded?'':' id="invoiceRevision"').'><h2>اصلاح مبلغ و اقلام فاکتور</h2><p>اصلاحیه دریافت‌های قبلی را تغییر نمی‌دهد. اختلاف مثبت مطالبات و دریافت مازاد بستانکاری مشتری است.</p><form method="post" class="stack">'.csrf_field().'<input type="hidden" name="action" value="revise_invoice"><input type="hidden" name="invoice_id" value="'.$id.'"><input type="hidden" name="version" value="'.e(invoice_revision_version($invoice,$items)).'"><input type="hidden" name="request_key" value="'.bin2hex(random_bytes(32)).'">';
     echo '<label>تاریخ فاکتور<span class="jalali-field"><input type="hidden" data-jalali-iso name="invoice_date" value="'.e($invoice['invoice_date']?:substr($invoice['created_at'],0,10)).'"><button type="button" class="secondary" data-jalali-open>انتخاب تاریخ</button></span></label>';
-    echo '<div class="table-wrap"><table><thead><tr><th>خدمت</th><th>عنوان آیتم موردی</th><th>مبلغ (تومان)</th><th>حذف</th></tr></thead><tbody>';
+    echo '<label class="invoice-revision-total-label">مبلغ کل جدید فاکتور (تومان)<input type="text" name="total_amount" data-revision-total inputmode="numeric" required value="'.e((string)$invoice['total_amount']).'"></label><p class="muted" data-revision-preview>مبلغ کل با مجموع اقلام هماهنگ می‌شود؛ اختلاف به آخرین قلم اعمال خواهد شد. دریافت‌های قبلی بدون تغییر می‌مانند.</p><div class="table-wrap"><table><thead><tr><th>خدمت</th><th>عنوان آیتم موردی</th><th>مبلغ (تومان)</th><th>حذف</th></tr></thead><tbody>';
     $rows=array_merge($items,array_fill(0,5,['service_id'=>null,'service_title'=>'','price'=>'']));
     foreach($rows as $i=>$r){
         $name='items['.$i.']';
