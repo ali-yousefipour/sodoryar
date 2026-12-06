@@ -173,29 +173,108 @@ function render_invoice_revision(int $tenant,array $invoice,bool $voided): void 
 
 /** The same audited amount editor is used by detail pages and invoice modals. */
 function render_invoice_revision_form(int $tenant,array $invoice,bool $embedded=false): void {
-    if(!invoice_revisions_ready() || !invoice_payment_ledger_ready() || !can('invoices.payment_edit') || !can('finance.reconcile'))return;
+    if(!invoice_revisions_ready()||!invoice_payment_ledger_ready()
+       ||!can('invoices.payment_edit')||!can('finance.reconcile'))return;
     $id=(int)$invoice['id'];
     $items=invoice_revision_items($tenant,$id);
+    $customer=query('SELECT national_code,first_name,last_name,line_area FROM customers WHERE company_id=? AND id=?',
+        [$tenant,$invoice['customer_id']])->fetch();
+    $branch='';
+    if(function_exists('branches_ready')&&branches_ready()&&!empty($invoice['branch_id'])){
+        $branch=(string)query('SELECT name FROM branches WHERE company_id=? AND id=?',[$tenant,$invoice['branch_id']])->fetchColumn();
+    }
     static $serviceOptions=[];
     if(!isset($serviceOptions[$tenant]))
         $serviceOptions[$tenant]=query('SELECT id,title FROM services WHERE company_id=? AND is_active=1 ORDER BY title',[$tenant])->fetchAll();
     $options=$serviceOptions[$tenant];
-    echo '<section class="'.($embedded?'invoice-edit-section invoice-amount-editor':'card').'"'.($embedded?'':' id="invoiceRevision"').'><h2>اصلاح مبلغ و اقلام فاکتور</h2><p>مبلغ کل را مستقیماً تغییر دهید یا اقلام را اصلاح کنید. مبلغ دریافتی قبلی تغییر نمی‌کند و اختلاف به مانده یا بستانکاری منتقل می‌شود.</p><form method="post" class="stack" data-invoice-revision-form>'.csrf_field().'<input type="hidden" name="action" value="revise_invoice"><input type="hidden" name="invoice_id" value="'.$id.'"><input type="hidden" name="version" value="'.e(invoice_revision_version($invoice,$items)).'"><input type="hidden" name="request_key" value="'.bin2hex(random_bytes(32)).'">';
+    $payments=get_invoice_payment_rows($tenant,$id);
+    $paid=0;foreach($payments as $p)$paid=invoice_checked_sum($paid,invoice_checked_total($p['amount']));
+    $terminals=query('SELECT id,brand FROM pos_settings WHERE company_id=? ORDER BY brand,id',[$tenant])->fetchAll();
     $invoiceDate=(string)($invoice['invoice_date']?:substr($invoice['created_at'],0,10));
-    if($embedded){
-        echo '<input type="hidden" name="invoice_date" value="'.e($invoiceDate).'"><p class="muted">تاریخ سند: '.e(jalali_datetime($invoiceDate)).' — برای تغییر تاریخ از تب «تاریخ فاکتور» استفاده کنید.</p>';
-    }else{
-        echo '<label>تاریخ فاکتور<span class="jalali-field"><input type="hidden" data-jalali-iso name="invoice_date" value="'.e($invoiceDate).'"><button type="button" class="secondary" data-jalali-open>انتخاب تاریخ</button></span></label>';
+    echo '<section class="'.($embedded?'invoice-edit-section invoice-amount-editor invoice-document-editor':'card invoice-document-editor').'"'.($embedded?'':' id="invoiceRevision"').'>';
+    echo '<form method="post" enctype="multipart/form-data" class="stack" data-invoice-revision-form>'
+        .csrf_field().'<input type="hidden" name="action" value="revise_invoice">'
+        .'<input type="hidden" name="invoice_id" value="'.$id.'">'
+        .'<input type="hidden" name="version" value="'.e(invoice_revision_version($invoice,$items)).'">'
+        .'<input type="hidden" name="request_key" value="'.bin2hex(random_bytes(32)).'">'
+        .'<input type="hidden" name="invoice_date" value="'.e($invoiceDate).'" data-invoice-date-value>';
+    echo '<section class="invoice-edit-card invoice-edit-summary"><h3>مشخصات سند و تاکسیران</h3><div class="invoice-edit-overview">'
+        .'<div><small>شماره فاکتور</small><strong>'.e((string)$invoice['invoice_number']).'</strong></div>'
+        .'<div><small>تاکسیران</small><strong>'.e(trim((string)($customer['first_name']??'').' '.(string)($customer['last_name']??''))).'</strong></div>'
+        .'<div><small>کد ملی</small><strong>'.e(fa_digits((string)($customer['national_code']??''))).'</strong></div>'
+        .'<div><small>خط فعالیت</small><strong>'.e((string)($customer['line_area']??'—')).'</strong></div>'
+        .'<div><small>شعبه صادرکننده</small><strong>'.e($branch?:'ثبت نشده').'</strong></div>'
+        .'<div><small>تاریخ فعلی سند</small><strong>'.e(jalali_datetime($invoiceDate)).'</strong></div>'
+        .'</div><p class="muted">هویت تاکسیران و شعبه صادرکننده برای حفظ گردش مالی و سوابق دریافت در این اصلاحیه تغییر نمی‌کنند.</p></section>';
+    if(!$embedded){
+        echo '<section class="invoice-edit-card"><h3>تاریخ سند</h3>'
+            .'<div class="jalali-field"><input type="hidden" data-jalali-iso value="'.e($invoiceDate).'">'
+            .'<button type="button" class="secondary jalali-picker-button" data-jalali-open>انتخاب تاریخ فاکتور</button></div></section>';
     }
-    echo '<label class="invoice-revision-total-label">مبلغ کل جدید فاکتور (تومان)<input type="text" name="total_amount" data-revision-total data-money-input inputmode="numeric" autocomplete="off" required value="'.e((string)$invoice['total_amount']).'"></label><p class="muted" data-revision-preview role="status" aria-live="polite">در صورت اختلاف مبلغ کل و جمع اقلام، اختلاف به مبلغ آخرین قلم منتقل می‌شود؛ اصلاح تعرفه نیازمند تأیید استثناست.</p><div class="table-wrap"><table><thead><tr><th>خدمت</th><th>عنوان آیتم موردی</th><th>مبلغ (تومان)</th><th>حذف</th></tr></thead><tbody>';
-    $rows=array_merge($items,array_fill(0,$embedded?1:5,['service_id'=>null,'service_title'=>'','price'=>'']));
+    echo '<section class="invoice-edit-card"><div class="invoice-edit-card-heading"><div><h3>خدمات و اقلام فاکتور</h3><p class="muted">تمام ردیف‌های ثبت‌شده نمایش داده شده‌اند. مبلغ هر ردیف را اصلاح یا ردیف جدید اضافه کنید.</p></div></div>';
+    echo '<div class="invoice-edit-items" data-revision-items>';
+    $rows=array_merge($items,[['service_id'=>null,'service_title'=>'','price'=>'']]);
     foreach($rows as $i=>$r){
-        $name='items['.$i.']';
-        echo '<tr><td><select name="'.$name.'[service_id]"><option value="">موردی / بدون خدمت</option>';
-        $selected=(int)($r['service_id']??0);$known=false;
-        foreach($options as $o){$yes=(int)$o['id']===$selected;$known=$known||$yes;echo '<option value="'.(int)$o['id'].'"'.($yes?' selected':'').'>'.e($o['title']).'</option>';}
-        if($selected&&!$known)echo '<option value="'.$selected.'" selected>'.e($r['service_title']).' (غیرفعال)</option>';
-        echo '</select></td><td><input name="'.$name.'[title]" maxlength="200" value="'.e($selected?'':$r['service_title']).'"></td><td><input name="'.$name.'[price]" inputmode="numeric" data-money-input value="'.e((string)$r['price']).'"></td><td><input type="checkbox" name="'.$name.'[remove]" value="1" aria-label="حذف ردیف"></td></tr>';
+        $name='items['.$i.']';$selected=(int)($r['service_id']??0);
+        echo '<div class="invoice-edit-item" data-revision-row><span class="invoice-edit-row-number">'.e(fa_digits((string)($i+1))).'</span>'
+            .'<label>خدمت<select name="'.$name.'[service_id]" data-revision-service><option value="">آیتم موردی</option>';
+        $known=false;
+        foreach($options as $o){
+            $yes=(int)$o['id']===$selected;$known=$known||$yes;
+            echo '<option value="'.(int)$o['id'].'"'.($yes?' selected':'').'>'.e($o['title']).'</option>';
+        }
+        if($selected&&!$known)echo '<option value="'.$selected.'" selected>'.e((string)$r['service_title']).' (غیرفعال)</option>';
+        echo '</select></label>'
+            .'<label>شرح آیتم<input name="'.$name.'[title]" maxlength="200" value="'.e($selected?'':(string)$r['service_title']).'" placeholder="شرح خدمت یا هزینه موردی"></label>'
+            .'<label>مبلغ (تومان)<input name="'.$name.'[price]" inputmode="numeric" data-money-input value="'.e((string)$r['price']).'"></label>'
+            .'<label class="invoice-edit-remove"><input type="checkbox" name="'.$name.'[remove]" value="1"> حذف این ردیف</label></div>';
     }
-    echo '</tbody></table></div><label class="choice"><input type="checkbox" name="tariff_override" value="1"> در صورت اختلاف با تعرفه، استثنای تعرفه را با دلیل زیر تأیید می‌کنم.</label><label>دلیل اصلاحیه<textarea name="reason" required minlength="5" maxlength="500"></textarea></label><button type="submit" data-confirm="اصلاحیه ثبت شود؟">ثبت اصلاحیه مالی</button></form></section>';
+    echo '</div><button type="button" class="secondary small" data-revision-add-item>افزودن قلم جدید</button>';
+    echo '<label class="invoice-revision-total-label">مبلغ کل جدید فاکتور (تومان)'
+        .'<input type="text" name="total_amount" data-revision-total data-money-input inputmode="numeric" autocomplete="off" required value="'.e((string)$invoice['total_amount']).'"></label>'
+        .'<p class="muted" data-revision-preview role="status" aria-live="polite"></p>'
+        .'<label class="choice"><input type="checkbox" name="tariff_override" value="1">'
+        .' در صورت تفاوت با تعرفه رسمی، اصلاح مستند مبلغ خدمت را تأیید می‌کنم.</label></section>';
+    echo '<section class="invoice-edit-card"><h3>دریافت‌های ثبت‌شده</h3>'
+        .'<p class="muted">مبلغ و زمان دریافت واقعی ثابت می‌ماند. مشخصات کارتخوان و مرجع فیش را در صورت نیاز همین‌جا اصلاح کنید.</p>';
+    if(!$payments){
+        echo '<p class="muted">برای این سند دریافت مالی ثبت نشده است.</p>';
+    }else{
+        echo '<div class="invoice-edit-payments">';
+        foreach($payments as $i=>$p){
+            $name='payments['.$i.']';$method=(string)$p['payment_method'];
+            echo '<div class="invoice-edit-payment"><input type="hidden" name="'.$name.'[id]" value="'.(int)$p['id'].'">'
+                .'<label>روش دریافت<select name="'.$name.'[method]" data-revision-method>'
+                .'<option value="cash"'.($method==='cash'?' selected':'').'>نقدی</option>'
+                .'<option value="pos"'.($method==='pos'?' selected':'').'>کارتخوان</option></select></label>'
+                .'<label>مبلغ وصول‌شده (تومان)<input name="'.$name.'[amount]" data-money-input value="'.e((string)$p['amount']).'" readonly></label>'
+                .'<label>کارتخوان<select name="'.$name.'[terminal]" data-revision-terminal><option value="">بدون دستگاه</option>';
+            $hasTerminal=false;
+            foreach($terminals as $t){
+                $yes=(int)$t['id']===(int)($p['terminal_id']??0);
+                $hasTerminal=$hasTerminal||$yes;
+                echo '<option value="'.(int)$t['id'].'"'.($yes?' selected':'').'>'.e($t['brand']).' #'.e(fa_digits((string)$t['id'])).'</option>';
+            }
+            if(!empty($p['terminal_id'])&&!$hasTerminal)
+                echo '<option value="'.(int)$p['terminal_id'].'" selected>دستگاه قبلی #'.(int)$p['terminal_id'].'</option>';
+            echo '</select></label>'
+                .'<label>شماره پیگیری<input name="'.$name.'[tracking]" maxlength="120" value="'.e((string)($p['tracking_number']??'')).'"></label>'
+                .'<label>شماره مرجع<input name="'.$name.'[reference]" maxlength="120" value="'.e((string)($p['reference_number']??'')).'"></label>'
+                .'<small class="muted">تاریخ دریافت: '.e(jalali_datetime($p['paid_at'])).'</small></div>';
+        }
+        echo '</div>';
+    }
+    echo '<div class="invoice-edit-finance"><span>مبلغ قبلی: <strong>'.money_toman($invoice['total_amount']).'</strong></span>'
+        .'<span>مجموع دریافت واقعی: <strong>'.money_toman($paid).'</strong></span>'
+        .'<span data-revision-balance>مانده یا بستانکاری پس از اصلاح محاسبه می‌شود.</span></div></section>';
+    echo '<section class="invoice-edit-card"><h3>علت و مستند اصلاحیه</h3>'
+        .'<label>توضیح تغییرات <span aria-hidden="true">*</span><textarea name="reason" minlength="5" maxlength="500" required placeholder="دلیل اصلاح و اقلام تغییرکرده را توضیح دهید."></textarea></label>'
+        .'<label>شماره یا عنوان مستند <span aria-hidden="true">*</span><input name="evidence_reference" minlength="3" maxlength="200" required placeholder="مانند نامه شماره ۱۲۳ یا تأیید مدیر"></label>';
+    if(invoice_revision_evidence_ready()){
+        echo '<label>پیوست مستند (PDF یا تصویر، حداکثر ۵ مگابایت)<input type="file" name="revision_evidence" accept="application/pdf,image/jpeg,image/png"></label>';
+    }else{
+        echo '<p class="muted">شماره یا عنوان مستند ثبت و در لاگ مالی نگهداری می‌شود. برای پیوست فایل، مهاجرت ۰۳۶ باید نصب شود.</p>';
+    }
+    echo '</section><div class="invoice-edit-actions"><span class="muted">پس از ذخیره، نسخه قبل و بعد فاکتور و نام ثبت‌کننده در سوابق باقی می‌ماند.</span>'
+        .'<button type="submit">ذخیره اصلاحات با مستند</button></div></form></section>';
 }
