@@ -105,8 +105,11 @@ document.addEventListener('DOMContentLoaded',()=>{
         const card=method.closest('.invoice-edit-payment');
         const terminal=card?.querySelector('[data-revision-terminal]');
         const tracking=card?.querySelector('input[name$="[tracking]"]');
-        if(terminal)terminal.required=method.value==='pos';
-        if(tracking)tracking.required=method.value==='pos';
+        const changedMethod=method.value!==card?.dataset.originalMethod;
+        // A legacy POS receipt can lack a terminal/tracking number. Editing
+        // unrelated invoice lines must not force a historical receipt rewrite.
+        if(terminal)terminal.required=method.value==='pos'&&(changedMethod||card?.dataset.originalTerminal!=='0');
+        if(tracking)tracking.required=method.value==='pos'&&(changedMethod||!!card?.dataset.originalTracking);
       };
       method.addEventListener('change',update);
       update();
