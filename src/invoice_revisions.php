@@ -99,6 +99,8 @@ function invoice_revision_save(int $tenant,int $invoiceId,array $input): void {
     if(mb_strlen($evidenceRef)>200)throw new RuntimeException('مشخصات مستند بیش از حد طولانی است.');
     if(isset($input['evidence_reference'])&&mb_strlen($evidenceRef)<3)
         throw new RuntimeException('شماره یا توضیح مستند اصلاحیه را وارد کنید.');
+    $storedReason=$evidenceRef!==''?$reason.' | مستند: '.$evidenceRef:$reason;
+    if(mb_strlen($storedReason)>500)throw new RuntimeException('مجموع توضیح و عنوان مستند نباید از ۵۰۰ نویسه بیشتر باشد.');
     $file=$_FILES['revision_evidence']??null;
     $hasFile=is_array($file)&&($file['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE;
     if($hasFile&&!invoice_revision_evidence_ready())throw new RuntimeException('برای پیوست فایل مستند، مهاجرت ۰۳۶ باید نصب شود.');
@@ -144,7 +146,7 @@ function invoice_revision_save(int $tenant,int $invoiceId,array $input): void {
         $paymentChanges=invoice_revision_correct_receipts($tenant,$invoiceId,$input['payments']??null,$reason);
         $paid=invoice_payment_totals($tenant,$invoiceId,(int)$invoice['total_amount'])['paid'];
         // An overpayment becomes a customer credit, never a fictitious cash movement.
-        query('INSERT INTO invoice_revisions(company_id,invoice_id,actor_id,request_key,request_hash,before_total,after_total,before_date,after_date,before_items,after_items,reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[$tenant,$invoiceId,$actor,$key,$hash,$invoice['total_amount'],$total,$beforeDate,$date,json_encode($before,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),json_encode($after,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$reason]);
+        query('INSERT INTO invoice_revisions(company_id,invoice_id,actor_id,request_key,request_hash,before_total,after_total,before_date,after_date,before_items,after_items,reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[$tenant,$invoiceId,$actor,$key,$hash,$invoice['total_amount'],$total,$beforeDate,$date,json_encode($before,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),json_encode($after,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$storedReason]);
         $revisionId=(int)db()->lastInsertId();
         if($hasFile)invoice_revision_store_evidence($tenant,$invoiceId,$revisionId,$actor,$file,$fileHash);
         query('DELETE FROM invoice_items WHERE company_id=? AND invoice_id=?',[$tenant,$invoiceId]);
@@ -161,10 +163,21 @@ function invoice_revision_save(int $tenant,int $invoiceId,array $input): void {
 function render_invoice_revision(int $tenant,array $invoice,bool $voided): void {
     if(!invoice_revisions_ready())return;
     $id=(int)$invoice['id'];
-    $revisions=query('SELECT before_total,after_total,before_date,after_date,reason,created_at FROM invoice_revisions WHERE company_id=? AND invoice_id=? ORDER BY id DESC',[$tenant,$id])->fetchAll();
+    $revisions=query('SELECT r.id,r.before_total,r.after_total,r.before_date,r.after_date,r.reason,r.created_at,u.full_name actor
+        FROM invoice_revisions r LEFT JOIN users u ON u.id=r.actor_id AND u.company_id=r.company_id
+        WHERE r.company_id=? AND r.invoice_id=? ORDER BY r.id DESC',[$tenant,$id])->fetchAll();
     if($revisions){
-        echo '<section class="card"><h2>اصلاحیه‌های مالی فاکتور</h2><div class="table-wrap"><table><thead><tr><th>زمان</th><th>مبلغ قبلی</th><th>مبلغ اصلاح‌شده</th><th>دلیل</th></tr></thead><tbody>';
-        foreach($revisions as $r)echo '<tr><td>'.e(jalali_datetime($r['created_at'])).'</td><td>'.money_toman($r['before_total']).'</td><td>'.money_toman($r['after_total']).'</td><td>'.e($r['reason']).'</td></tr>';
+        echo '<section class="card"><h2>اصلاحیه‌های مالی فاکتور</h2><div class="table-wrap"><table><thead><tr><th>زمان</th><th>کاربر</th><th>مبلغ قبلی</th><th>مبلغ اصلاح‌شده</th><th>دلیل و مستند</th></tr></thead><tbody>';
+        $attachments=[];
+        if(invoice_revision_evidence_ready()){
+            $attachments=query('SELECT id,revision_id,file_name FROM invoice_revision_evidence WHERE company_id=? AND invoice_id=? ORDER BY id',[$tenant,$id])->fetchAll();
+            $attachments=array_column($attachments,null,'revision_id');
+        }
+        foreach($revisions as $r){
+            echo '<tr><td>'.e(jalali_datetime($r['created_at'])).'</td><td>'.e((string)($r['actor']??'—')).'</td><td>'.money_toman($r['before_total']).'</td><td>'.money_toman($r['after_total']).'</td><td>'.e($r['reason']);
+            if(isset($attachments[$r['id']]))echo ' <a href="?page=invoice_manager&amp;revision_evidence='.(int)$attachments[$r['id']]['id'].'">دریافت پیوست: '.e($attachments[$r['id']]['file_name']).'</a>';
+            echo '</td></tr>';
+        }
         echo '</tbody></table></div></section>';
     }
     if($voided||!can('invoices.payment_edit')||!can('finance.reconcile'))return;
@@ -192,7 +205,7 @@ function render_invoice_revision_form(int $tenant,array $invoice,bool $embedded=
     $terminals=query('SELECT id,brand FROM pos_settings WHERE company_id=? ORDER BY brand,id',[$tenant])->fetchAll();
     $invoiceDate=(string)($invoice['invoice_date']?:substr($invoice['created_at'],0,10));
     echo '<section class="'.($embedded?'invoice-edit-section invoice-amount-editor invoice-document-editor':'card invoice-document-editor').'"'.($embedded?'':' id="invoiceRevision"').'>';
-    echo '<form method="post" enctype="multipart/form-data" class="stack" data-invoice-revision-form>'
+    echo '<form method="post" enctype="multipart/form-data" class="stack" data-invoice-revision-form data-revision-paid="'.$paid.'">'
         .csrf_field().'<input type="hidden" name="action" value="revise_invoice">'
         .'<input type="hidden" name="invoice_id" value="'.$id.'">'
         .'<input type="hidden" name="version" value="'.e(invoice_revision_version($invoice,$items)).'">'
