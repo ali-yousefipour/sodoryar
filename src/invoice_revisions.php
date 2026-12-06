@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 function invoice_revisions_ready(): bool {
-    return (bool)query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='invoice_revisions'")->fetchColumn();
+    static $ready=null;
+    return $ready??=(bool)query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='invoice_revisions'")->fetchColumn();
 }
 function invoice_revision_items(int $tenant,int $invoiceId): array {
     return query('SELECT service_id,service_title,price FROM invoice_items WHERE company_id=? AND invoice_id=? ORDER BY id',[$tenant,$invoiceId])->fetchAll();
@@ -102,7 +103,10 @@ function render_invoice_revision_form(int $tenant,array $invoice,bool $embedded=
     if(!invoice_revisions_ready() || !invoice_payment_ledger_ready() || !can('invoices.payment_edit') || !can('finance.reconcile'))return;
     $id=(int)$invoice['id'];
     $items=invoice_revision_items($tenant,$id);
-    $options=query('SELECT id,title FROM services WHERE company_id=? AND is_active=1 ORDER BY title',[$tenant])->fetchAll();
+    static $serviceOptions=[];
+    if(!isset($serviceOptions[$tenant]))
+        $serviceOptions[$tenant]=query('SELECT id,title FROM services WHERE company_id=? AND is_active=1 ORDER BY title',[$tenant])->fetchAll();
+    $options=$serviceOptions[$tenant];
     echo '<section class="'.($embedded?'invoice-edit-section invoice-amount-editor':'card').'"'.($embedded?'':' id="invoiceRevision"').'><h2>اصلاح مبلغ و اقلام فاکتور</h2><p>مبلغ کل را مستقیماً تغییر دهید یا اقلام را اصلاح کنید. مبلغ دریافتی قبلی تغییر نمی‌کند و اختلاف به مانده یا بستانکاری منتقل می‌شود.</p><form method="post" class="stack" data-invoice-revision-form>'.csrf_field().'<input type="hidden" name="action" value="revise_invoice"><input type="hidden" name="invoice_id" value="'.$id.'"><input type="hidden" name="version" value="'.e(invoice_revision_version($invoice,$items)).'"><input type="hidden" name="request_key" value="'.bin2hex(random_bytes(32)).'">';
     echo '<label>تاریخ فاکتور<span class="jalali-field"><input type="hidden" data-jalali-iso name="invoice_date" value="'.e($invoice['invoice_date']?:substr($invoice['created_at'],0,10)).'"><button type="button" class="secondary" data-jalali-open>انتخاب تاریخ</button></span></label>';
     echo '<label class="invoice-revision-total-label">مبلغ کل جدید فاکتور (تومان)<input type="text" name="total_amount" data-revision-total inputmode="numeric" autocomplete="off" required value="'.e((string)$invoice['total_amount']).'"></label><p class="muted" data-revision-preview role="status" aria-live="polite">در صورت اختلاف مبلغ کل و جمع اقلام، اختلاف به مبلغ آخرین قلم منتقل می‌شود؛ اصلاح تعرفه نیازمند تأیید استثناست.</p><div class="table-wrap"><table><thead><tr><th>خدمت</th><th>عنوان آیتم موردی</th><th>مبلغ (تومان)</th><th>حذف</th></tr></thead><tbody>';
