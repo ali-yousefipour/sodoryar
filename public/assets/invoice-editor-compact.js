@@ -17,6 +17,12 @@ document.addEventListener('DOMContentLoaded',()=>{
       return BigInt(ascii.replace(/,/g,''));
     };
     const format=new Intl.NumberFormat('fa-IR');
+    // AJAX-inserted monetary fields miss the initial page-load formatter.
+    // Normalize their displayed values without changing posted numeric meaning.
+    form.querySelectorAll('input[data-money-input]').forEach(field=>{
+      const value=number(field.value);
+      if(value!==null)field.value=format.format(value);
+    });
     const override=form.querySelector('input[name="tariff_override"]');
     let explicitlyEdited=false;
     const refresh=(syncTotal=false)=>{
