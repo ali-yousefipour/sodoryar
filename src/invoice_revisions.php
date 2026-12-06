@@ -10,6 +10,21 @@ function invoice_revision_items(int $tenant,int $invoiceId): array {
 function invoice_revision_version(array $invoice,array $items): string {
     return hash('sha256',json_encode([(string)$invoice['total_amount'],(string)($invoice['invoice_date']?:substr($invoice['created_at'],0,10)),$items],JSON_THROW_ON_ERROR));
 }
+/** Reconcile a directly edited invoice total to the item ledger without touching receipts. */
+function invoice_revision_reconcile_total(array $after,int $sum,mixed $requested,bool $override): array {
+    $raw=trim((string)$requested);
+    if($raw==='')return [$after,$sum];
+    $desired=invoice_payment_amount($raw);
+    if($desired===$sum)return [$after,$sum];
+    if(!$after)throw new RuntimeException('حداقل یک قلم فاکتور الزامی است.');
+    $last=count($after)-1;
+    $adjusted=$after[$last]['price']+($desired-$sum);
+    if($adjusted<=0)throw new RuntimeException('مبلغ کل از جمع سایر اقلام کمتر است؛ ابتدا مبلغ یا تعداد اقلام را اصلاح کنید.');
+    if($after[$last]['service_id']!==null&&!$override)
+        throw new RuntimeException('تغییر مبلغ کل، تعرفه آخرین خدمت را تغییر می‌دهد؛ تأیید استثنای تعرفه الزامی است.');
+    $after[$last]['price']=$adjusted;
+    return [$after,$desired];
+}
 /** Correct an open-period sale without rewriting actual receipt movements. */
 function invoice_revision_save(int $tenant,int $invoiceId,array $input): void {
     require_permission('invoices.payment_edit');require_permission('finance.reconcile');
@@ -20,7 +35,7 @@ function invoice_revision_save(int $tenant,int $invoiceId,array $input): void {
     $rows=$input['items']??null;
     if(!$invoiceId||!$parsed||$parsed->format('Y-m-d')!==$date||$date>date('Y-m-d')||mb_strlen($reason)<5||mb_strlen($reason)>500||!preg_match('/^[a-f0-9]{64}$/D',$key)||!preg_match('/^[a-f0-9]{64}$/D',$version)||!is_array($rows)||!array_is_list($rows)||count($rows)>1000)throw new RuntimeException('اطلاعات اصلاحیه نامعتبر است.');
     $override=($input['tariff_override']??'')==='1';
-    $hash=hash('sha256',json_encode([$invoiceId,$actor,$version,$date,$rows,$override,$reason],JSON_THROW_ON_ERROR));
+    $hash=hash('sha256',json_encode([$invoiceId,$actor,$version,$date,$rows,(string)($input['total_amount']??''),$override,$reason],JSON_THROW_ON_ERROR));
     db()->beginTransaction();
     try{
         query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
@@ -57,21 +72,7 @@ function invoice_revision_save(int $tenant,int $invoiceId,array $input): void {
             $after[]=['service_id'=>$id,'service_title'=>$title,'price'=>$price];
         }
         if(!$after||$total<=0)throw new RuntimeException('حداقل یک آیتم معتبر لازم است.');
-        // Explicit invoice total edits must reconcile to their item ledger. Adjust
-        // the final item in the same revision, never create a hidden discrepancy.
-        $requestedTotal=trim((string)($input['total_amount']??''));
-        if($requestedTotal!==''){
-            $desired=invoice_payment_amount($requestedTotal);
-            if($desired!==$total){
-                $last=count($after)-1;
-                $adjusted=$after[$last]['price']+($desired-$total);
-                if($adjusted<=0)throw new RuntimeException('مبلغ کل از جمع سایر اقلام کمتر است؛ ابتدا مبلغ یا تعداد اقلام را اصلاح کنید.');
-                if($after[$last]['service_id']!==null&&!$override)
-                    throw new RuntimeException('تغییر مبلغ کل، تعرفه آخرین خدمت را تغییر می‌دهد؛ تأیید استثنای تعرفه الزامی است.');
-                $after[$last]['price']=$adjusted;
-                $total=$desired;
-            }
-        }
+        [$after,$total]=invoice_revision_reconcile_total($after,$total,$input['total_amount']??'',(bool)$override);
         $paid=invoice_payment_totals($tenant,$invoiceId,(int)$invoice['total_amount'])['paid'];
         // An overpayment becomes a customer credit, never a fictitious cash movement.
         query('INSERT INTO invoice_revisions(company_id,invoice_id,actor_id,request_key,request_hash,before_total,after_total,before_date,after_date,before_items,after_items,reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[$tenant,$invoiceId,$actor,$key,$hash,$invoice['total_amount'],$total,$beforeDate,$date,json_encode($before,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),json_encode($after,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$reason]);
