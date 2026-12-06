@@ -33,7 +33,7 @@ def select_invoice_branch(page):
     """Choose an explicitly allowed branch in a multi-branch invoice wizard."""
     branch=page.locator("#invoiceBranch")
     if branch.count() and not branch.input_value():
-        value=branch.locator('option[value!=""]').first.get_attribute("value")
+        value=branch.locator('option:not([value=""])').first.get_attribute("value")
         assert value, "No authorized branch available for invoice creation"
         branch.select_option(value)
 
