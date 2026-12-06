@@ -26,6 +26,65 @@ function invoice_revision_reconcile_total(array $after,int $sum,mixed $requested
     $after[$last]['price']=$adjusted;
     return [$after,$desired];
 }
+/** An optional evidence upload is stored in the database, never in the web document root. */
+function invoice_revision_evidence_ready(): bool {
+    static $ready=null;
+    return $ready??=(bool)query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='invoice_revision_evidence'")->fetchColumn();
+}
+function invoice_revision_upload_hash(array $file): string {
+    if(($file['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK)throw new RuntimeException('بارگذاری مستند با خطا مواجه شد.');
+    $size=(int)($file['size']??0);
+    $tmp=(string)($file['tmp_name']??'');
+    if($size<1||$size>5*1024*1024||!is_uploaded_file($tmp))throw new RuntimeException('فایل مستند باید معتبر و حداکثر ۵ مگابایت باشد.');
+    $type=(new finfo(FILEINFO_MIME_TYPE))->file($tmp);
+    if(!in_array($type,['application/pdf','image/jpeg','image/png'],true))throw new RuntimeException('مستند فقط با قالب PDF، JPG یا PNG پذیرفته می‌شود.');
+    return hash_file('sha256',$tmp);
+}
+function invoice_revision_store_evidence(int $tenant,int $invoiceId,int $revisionId,int $actor,array $file,string $sha): void {
+    $tmp=(string)$file['tmp_name'];
+    $mime=(new finfo(FILEINFO_MIME_TYPE))->file($tmp);
+    $name=trim((string)($file['name']??''));
+    $name=mb_substr(preg_replace('/[\\\\\/\x00-\x1f\x7f]+/u','-',basename($name))??'document',0,180);
+    if($name==='')$name='document';
+    $bytes=file_get_contents($tmp);
+    if($bytes===false||hash('sha256',$bytes)!==$sha)throw new RuntimeException('صحت فایل مستند تأیید نشد.');
+    query('INSERT INTO invoice_revision_evidence(company_id,invoice_id,revision_id,uploaded_by,file_name,mime_type,content_sha256,file_size,file_bytes) VALUES(?,?,?,?,?,?,?,?,?)',
+        [$tenant,$invoiceId,$revisionId,$actor,$name,$mime,$sha,strlen($bytes),$bytes]);
+}
+/** Apply only actual changes to original receipt metadata inside the same transaction. */
+function invoice_revision_correct_receipts(int $tenant,int $invoiceId,mixed $posted,string $reason): array {
+    if($posted===null)return [];
+    if(!is_array($posted)||!array_is_list($posted))throw new RuntimeException('ساختار تراکنش‌ها معتبر نیست.');
+    $old=get_invoice_payment_rows($tenant,$invoiceId);
+    if(count($posted)!==count($old))throw new RuntimeException('تعداد دریافت‌های ثبت‌شده قابل تغییر نیست.');
+    $amountSum=0;$changed=false;
+    foreach($old as $i=>$row){
+        $candidate=$posted[$i]??null;
+        if(!is_array($candidate)||(int)($candidate['id']??0)!==(int)$row['id'])
+            throw new RuntimeException('ترتیب یا شناسه رسیدهای فاکتور تغییر کرده است.');
+        $amountSum=invoice_checked_sum($amountSum,invoice_checked_total($row['amount']));
+        foreach(['method'=>'payment_method','amount'=>'amount','tracking'=>'tracking_number',
+                 'reference'=>'reference_number','terminal'=>'terminal_id'] as $field=>$oldField){
+            $v=trim(ascii_digits((string)($candidate[$field]??'')));
+            if($field==='amount'){
+                $v=(string)invoice_payment_amount($v);
+            }
+            if($v!==trim(ascii_digits((string)($row[$oldField]??''))))$changed=true;
+        }
+    }
+    if(!$changed)return [];
+    $replacement=invoice_payment_rows(array_map(static function($row){
+        unset($row['id']);return $row;
+    },$posted),$amountSum);
+    $changes=correct_invoice_payment_rows($tenant,$invoiceId,$old,$replacement,$reason);
+    $current=get_invoice_payment_rows($tenant,$invoiceId);
+    $first=$current[0]??null;
+    if($first){
+        query('UPDATE invoices SET payment_type=?,pos_ref=? WHERE company_id=? AND id=?',
+            [$first['payment_method'],count($current)===1&&$first['payment_method']==='pos'?$first['tracking_number']:null,$tenant,$invoiceId]);
+    }
+    return $changes;
+}
 /** Correct an open-period sale without rewriting actual receipt movements. */
 function invoice_revision_save(int $tenant,int $invoiceId,array $input): void {
     require_permission('invoices.payment_edit');require_permission('finance.reconcile');
@@ -36,7 +95,15 @@ function invoice_revision_save(int $tenant,int $invoiceId,array $input): void {
     $rows=$input['items']??null;
     if(!$invoiceId||!$parsed||$parsed->format('Y-m-d')!==$date||$date>date('Y-m-d')||mb_strlen($reason)<5||mb_strlen($reason)>500||!preg_match('/^[a-f0-9]{64}$/D',$key)||!preg_match('/^[a-f0-9]{64}$/D',$version)||!is_array($rows)||!array_is_list($rows)||count($rows)>1000)throw new RuntimeException('اطلاعات اصلاحیه نامعتبر است.');
     $override=($input['tariff_override']??'')==='1';
-    $hash=hash('sha256',json_encode([$invoiceId,$actor,$version,$date,$rows,(string)($input['total_amount']??''),$override,$reason],JSON_THROW_ON_ERROR));
+    $evidenceRef=trim((string)($input['evidence_reference']??''));
+    if(mb_strlen($evidenceRef)>200)throw new RuntimeException('مشخصات مستند بیش از حد طولانی است.');
+    if(isset($input['evidence_reference'])&&mb_strlen($evidenceRef)<3)
+        throw new RuntimeException('شماره یا توضیح مستند اصلاحیه را وارد کنید.');
+    $file=$_FILES['revision_evidence']??null;
+    $hasFile=is_array($file)&&($file['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE;
+    if($hasFile&&!invoice_revision_evidence_ready())throw new RuntimeException('برای پیوست فایل مستند، مهاجرت ۰۳۶ باید نصب شود.');
+    $fileHash=$hasFile?invoice_revision_upload_hash($file):'';
+    $hash=hash('sha256',json_encode([$invoiceId,$actor,$version,$date,$rows,(string)($input['total_amount']??''),$input['payments']??null,$override,$reason,$evidenceRef,$fileHash],JSON_THROW_ON_ERROR));
     db()->beginTransaction();
     try{
         query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
@@ -74,14 +141,20 @@ function invoice_revision_save(int $tenant,int $invoiceId,array $input): void {
         }
         if(!$after||$total<=0)throw new RuntimeException('حداقل یک آیتم معتبر لازم است.');
         [$after,$total]=invoice_revision_reconcile_total($after,$total,$input['total_amount']??'',(bool)$override);
+        $paymentChanges=invoice_revision_correct_receipts($tenant,$invoiceId,$input['payments']??null,$reason);
         $paid=invoice_payment_totals($tenant,$invoiceId,(int)$invoice['total_amount'])['paid'];
         // An overpayment becomes a customer credit, never a fictitious cash movement.
         query('INSERT INTO invoice_revisions(company_id,invoice_id,actor_id,request_key,request_hash,before_total,after_total,before_date,after_date,before_items,after_items,reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[$tenant,$invoiceId,$actor,$key,$hash,$invoice['total_amount'],$total,$beforeDate,$date,json_encode($before,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),json_encode($after,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$reason]);
         $revisionId=(int)db()->lastInsertId();
+        if($hasFile)invoice_revision_store_evidence($tenant,$invoiceId,$revisionId,$actor,$file,$fileHash);
         query('DELETE FROM invoice_items WHERE company_id=? AND invoice_id=?',[$tenant,$invoiceId]);
         foreach($after as $row)query('INSERT INTO invoice_items(company_id,invoice_id,service_id,service_title,price) VALUES(?,?,?,?,?)',[$tenant,$invoiceId,$row['service_id'],$row['service_title'],$row['price']]);
         query('UPDATE invoices SET total_amount=?,invoice_date=? WHERE company_id=? AND id=?',[$total,$date,$tenant,$invoiceId]);
-        audit('invoice.revision',json_encode(['invoice_id'=>$invoiceId,'revision_id'=>$revisionId,'before'=>$invoice['total_amount'],'after'=>$total,'received'=>$paid,'customer_credit'=>max(0,$paid-$total),'tariff_override'=>$override,'reason'=>$reason],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$tenant);
+        $auditPayload=['invoice_id'=>$invoiceId,'revision_id'=>$revisionId,'before'=>$invoice['total_amount'],'after'=>$total,
+            'received'=>$paid,'customer_credit'=>max(0,$paid-$total),'tariff_override'=>$override,
+            'receipt_changes'=>$paymentChanges,'evidence_reference'=>$evidenceRef,
+            'evidence_sha256'=>$fileHash?:null,'reason'=>$reason];
+        audit('invoice.revision',json_encode($auditPayload,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$tenant);
         db()->commit();
     }catch(Throwable $ex){if(db()->inTransaction())db()->rollBack();throw $ex;}
 }
