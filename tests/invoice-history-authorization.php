@@ -41,7 +41,7 @@ if (!str_contains($source,"<?php if(can('invoices.view')): ?><section data-sy-pa
     throw new RuntimeException('Dashboard invoice history lacks its view permission gate.');
 }
 if (!str_contains($source,'function render_invoice_edit_dialog(')
-    || !str_contains($source,"if (!can('invoices.payment_edit')) return;")) {
+    || !preg_match('/if\\s*\\(\\s*!can\\(\\x27invoices\\.payment_edit\\x27\\)\\s*\\)\\s*return\\s*;/',$source)) {
     throw new RuntimeException('Payment edit dialog is not restricted to its own permission.');
 }
 echo "Invoice history authorization behavior passed\n";
