@@ -1539,8 +1539,11 @@ function render_invoice_edit_dialog(int $tenant,array $invoice,array $payments=[
         echo '<div data-invoice-panel="amount" hidden>';
         render_invoice_revision_form($tenant,$invoice,true);
         echo '</div>';
-    } elseif(!can('finance.reconcile')){
-        echo '<p class="invoice-editor-help">اصلاح مبلغ فاکتور نیازمند مجوز تطبیق مالی است.</p>';
+    } else {
+        $message=!can('finance.reconcile')
+            ? 'برای اصلاح مبلغ، دسترسی تطبیق مالی لازم است.'
+            : 'برای اصلاح مبلغ فاکتور، ساختار اصلاحیه مالی (مهاجرت‌های ۰۱۶ و ۰۳۳) باید فعال باشد.';
+        echo '<p class="invoice-editor-help">'.e($message).'</p>';
     }
     echo '</div></dialog>';
 }
