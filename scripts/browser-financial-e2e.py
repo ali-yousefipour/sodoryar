@@ -428,50 +428,37 @@ def main() -> None:
         assert candidates.count()==old_count+1
         partial_id=re.search(r"invoiceCollect([0-9]+)",candidates.first.get_attribute("data-dialog-open"))
         assert partial_id
-        # Shared invoice editor: edit date and payment in one dialog, never a separate date modal.
+        # Unified editor renders all sections in one modal; no date/payment tabs.
         invoice_editor=manager_a.locator(
             f'[data-dialog-open="invoiceEditor{partial_id.group(1)}"]'
         )
         expect(invoice_editor).to_be_visible()
-        assert manager_a.locator('[data-dialog-open^="invoiceDateEdit"]').count()==0
         invoice_editor.click()
         editor_dialog=manager_a.locator(f'#invoiceEditor{partial_id.group(1)}')
         expect(editor_dialog).to_be_visible()
-        assert editor_dialog.locator('[name="action"][value="edit_invoice_date"]').count()==1
-        assert editor_dialog.locator('[name="invoice_date"][data-jalali-iso]').count()==1
-        assert editor_dialog.locator('[name="action"][value="replace_payments"]').count()==1
-        assert editor_dialog.locator('dialog').count()==0
-        expect(editor_dialog.locator('[data-invoice-tab="date"]')).to_have_attribute("aria-selected","true")
-        expect(editor_dialog.locator('[data-invoice-panel="date"]')).to_be_visible()
-        expect(editor_dialog.locator('[data-invoice-panel="payment"]')).to_be_hidden()
-        # Financial amount edits are part of the same invoice modal and must
-        # preview how the item ledger changes before committing anything.
-        amount_tab=editor_dialog.locator('[data-invoice-tab="amount"]')
-        expect(amount_tab).to_be_visible()
-        amount_tab.click()
-        amount_panel=editor_dialog.locator('[data-invoice-panel="amount"]')
-        expect(amount_panel).to_be_visible()
-        total_editor=amount_panel.locator('input[name="total_amount"]')
-        expect(total_editor).to_be_enabled()
-        expect(total_editor).to_have_value(re.compile(r"۴۵[٬,]?۰۰۰|45000"))
-        total_editor.fill("۵۵۰۰۰")
-        expect(amount_panel.locator('[data-revision-preview]')).to_contain_text("۵۵٬۰۰۰")
-        assert amount_panel.locator('input[name="tariff_override"]').evaluate("(el) => el.required"), (
-            "A changed service tariff must require explicit exception confirmation"
+        assert editor_dialog.locator('[data-invoice-tab]').count()==0, (
+            "Unified invoice modal must not split information into tabs"
         )
-        assert amount_panel.locator('input[name="version"]').count()==1
-        assert amount_panel.locator('input[name="request_key"]').count()==1
-        assert amount_panel.locator('input[name="action"][value="revise_invoice"]').count()==1
-        # Switching tabs must never submit a financial revision.
-        editor_dialog.locator('[data-invoice-tab="date"]').click()
-        expect(editor_dialog.locator('[data-invoice-panel="amount"]')).to_be_hidden()
+        expect(editor_dialog.locator('[data-unified-invoice-date] [data-jalali-open]')).to_be_visible()
+        amount_form=editor_dialog.locator('form[data-invoice-revision-form]')
+        expect(amount_form).to_be_visible(timeout=15000)
+        expect(amount_form.locator('[data-revision-row]')).to_have_count(2)
+        assert amount_form.locator('[name="payments[0][method]"]').count()==1
+        assert amount_form.locator('input[name="evidence_reference"]').is_visible()
+        expect(amount_form.locator('textarea[name="reason"]')).to_be_visible()
+        total_editor=amount_form.locator('[data-revision-total]')
+        expect(total_editor).to_be_enabled()
+        total_editor.fill("۵۵۰۰۰")
+        expect(amount_form.locator('[data-revision-preview]')).to_contain_text("۱۰٬۰۰۰")
+        assert amount_form.locator('input[name="tariff_override"]').evaluate("(el) => el.required"), (
+            "Changed service tariff must require explicit consent"
+        )
+        expect(amount_form.locator('[data-revision-balance]')).to_contain_text('۴۰٬۰۰۰')
+        assert amount_form.locator('input[name="version"]').count()==1
+        assert amount_form.locator('input[name="request_key"]').count()==1
+        assert amount_form.locator('input[name="action"][value="revise_invoice"]').count()==1
         size=editor_dialog.bounding_box()
-        assert size and size["height"] <= 615, "Invoice editor is too tall"
-        editor_dialog.locator('[data-invoice-tab="payment"]').click()
-        expect(editor_dialog.locator('[data-invoice-panel="payment"]')).to_be_visible()
-        expect(editor_dialog.locator('[data-invoice-panel="date"]')).to_be_hidden()
-        editor_dialog.locator('[data-invoice-tab="date"]').click()
-        expect(editor_dialog.locator('[data-invoice-panel="date"]')).to_be_visible()
+        assert size and size["width"] <= 390, "Unified invoice editor exceeds mobile viewport"
         editor_dialog.locator('[data-dialog-close]').first.click()
         expect(editor_dialog).not_to_be_visible()
         collect_button=manager_a.locator(f'[data-dialog-open="invoiceCollect{partial_id.group(1)}"]')
@@ -938,6 +925,7 @@ def main() -> None:
         revision_form.locator('textarea[name="reason"]').fill(
             'اصلاح آزمون یکپارچه مبلغ فاکتور و کنترل سند مالی'
         )
+        revision_form.locator('input[name="evidence_reference"]').fill('CI FINANCE-REVISION-001')
         manager_a.once('dialog',lambda dialog:dialog.accept())
         revision_form.locator('button[type="submit"]').click()
         expect(manager_a.locator('section.card').filter(has_text='اصلاحیه‌های مالی فاکتور')).to_contain_text('۵۵٬۰۰۰')
