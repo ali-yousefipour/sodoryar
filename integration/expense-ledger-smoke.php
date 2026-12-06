@@ -249,7 +249,9 @@ try {
     $refundInvoice=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',[$companyA,'CI-REFUND-VOID',$customerA,$userA,500,'cash',date('Y-m-d'),$refundBranch]);
     $receiptId=insert_fixture("INSERT INTO invoice_payments(company_id,invoice_id,payment_method,amount,paid_at,created_by,branch_id,cash_shift_id) VALUES(?,?,'cash',500,NOW(),?,?,?)",[$companyA,$refundInvoice,$userA,$refundBranch,$originalShift]);
     integration_assert(cashbox_expected_cash($companyA,$originalShift)===1500,'Original receipt missing');
-    expense_expect_blocked(fn()=>invoice_refund_for_void($companyA,$refundInvoice,[]),'Unconfirmed invoice refund accepted');
+    invoice_refund_for_void($companyA,$refundInvoice,[]);
+    integration_assert((int)query('SELECT COUNT(*) FROM invoice_void_refunds WHERE company_id=? AND invoice_id=?',[$companyA,$refundInvoice])->fetchColumn()===0,
+        'Optional void refund unexpectedly created a cash or POS payout');
     query("UPDATE cash_shifts SET status='approved',closed_at=NOW(),expected_cash=1500,declared_cash=1500,difference_cash=0 WHERE id=? AND company_id=?",[$originalShift,$companyA]);
     query("UPDATE cash_shifts SET status='approved',closed_at=NOW() WHERE company_id=? AND operator_id=? AND status='open'",[$companyA,$userA]);
     $payoutShift=insert_fixture("INSERT INTO cash_shifts(company_id,register_id,operator_id,opening_cash,started_at,status) VALUES(?,?,?,?,NOW(),'open')",[$companyA,$refundRegister,$userA,900]);
