@@ -455,7 +455,10 @@ def main() -> None:
         expect(total_editor).to_be_enabled()
         expect(total_editor).to_have_value(re.compile(r"۴۵[٬,]?۰۰۰|45000"))
         total_editor.fill("۵۵۰۰۰")
-        expect(amount_panel.locator('[data-revision-preview]')).to_contain_text("۱۰٬۰۰۰")
+        expect(amount_panel.locator('[data-revision-preview]')).to_contain_text("۵۵٬۰۰۰")
+        assert amount_panel.locator('input[name="tariff_override"]').is_required(), (
+            "A changed service tariff must require explicit exception confirmation"
+        )
         assert amount_panel.locator('input[name="version"]').count()==1
         assert amount_panel.locator('input[name="request_key"]').count()==1
         assert amount_panel.locator('input[name="action"][value="revise_invoice"]').count()==1
