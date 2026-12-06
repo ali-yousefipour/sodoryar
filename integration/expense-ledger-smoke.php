@@ -320,6 +320,12 @@ integration_assert($directTotals['paid']===200 && $directTotals['remaining']===2
 integration_assert((int)query('SELECT COUNT(*) FROM invoice_revisions WHERE company_id=? AND invoice_id=?',[$companyA,$directInvoice])->fetchColumn()===1,
     'Direct total correction missing financial revision audit');
 echo "PASS: direct invoice total correction preserves item ledger, receipts and audit.\n";
+// Remove the extra integration fixture before browser E2E so its expected
+// invoice counters and accounting balances remain unchanged.
+query('DELETE FROM invoice_revisions WHERE company_id=? AND invoice_id=?',[$companyA,$directInvoice]);
+query('DELETE FROM invoice_payments WHERE company_id=? AND invoice_id=?',[$companyA,$directInvoice]);
+query('DELETE FROM invoice_items WHERE company_id=? AND invoice_id=?',[$companyA,$directInvoice]);
+query('DELETE FROM invoices WHERE company_id=? AND id=?',[$companyA,$directInvoice]);
 
 
 require_once $root.'/src/bank_reconciliation.php';
