@@ -303,6 +303,25 @@ integration_assert((int)query('SELECT COUNT(*) FROM invoice_revisions WHERE comp
 expense_expect_blocked(fn()=>invoice_revision_save($companyA,$revisionInvoice,array_replace($revisionInput,['request_key'=>bin2hex(random_bytes(32))])),'Stale invoice revision accepted');
 echo "PASS: invoice revision audit, idempotency, immutable original receipts and credit.\n";
 
+$directInvoice=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',[$companyA,'CI-REVISION-DIRECT',$customerA,$userA,300,'cash',date('Y-m-d'),$branch]);
+query("INSERT INTO invoice_items(company_id,invoice_id,service_id,service_title,price) VALUES(?,?,NULL,'CI direct total',300)",[$companyA,$directInvoice]);
+query("INSERT INTO invoice_payments(company_id,invoice_id,payment_method,amount,paid_at,created_by,branch_id) VALUES(?,?,'cash',200,NOW(),?,?)",[$companyA,$directInvoice,$userA,$branch]);
+$directInput=['invoice_date'=>date('Y-m-d'),'reason'=>'CI direct total invoice correction','request_key'=>bin2hex(random_bytes(32)),
+    'version'=>invoice_revision_version(query('SELECT * FROM invoices WHERE id=?',[$directInvoice])->fetch(),invoice_revision_items($companyA,$directInvoice)),
+    'total_amount'=>'۴۵۰','items'=>[['title'=>'CI direct total','price'=>'300','service_id'=>'']]];
+invoice_revision_save($companyA,$directInvoice,$directInput);
+integration_assert((int)query('SELECT total_amount FROM invoices WHERE company_id=? AND id=?',[$companyA,$directInvoice])->fetchColumn()===450,
+    'Direct total edit did not update the invoice amount');
+integration_assert((int)query('SELECT price FROM invoice_items WHERE company_id=? AND invoice_id=?',[$companyA,$directInvoice])->fetchColumn()===450,
+    'Direct total edit did not reconcile the item ledger');
+$directTotals=invoice_payment_totals($companyA,$directInvoice,450);
+integration_assert($directTotals['paid']===200 && $directTotals['remaining']===250 && $directTotals['credit']===0,
+    'Direct total edit changed actual receipt or financial balance');
+integration_assert((int)query('SELECT COUNT(*) FROM invoice_revisions WHERE company_id=? AND invoice_id=?',[$companyA,$directInvoice])->fetchColumn()===1,
+    'Direct total correction missing financial revision audit');
+echo "PASS: direct invoice total correction preserves item ledger, receipts and audit.\n";
+
+
 require_once $root.'/src/bank_reconciliation.php';
 foreach([1,2] as $pass)apply_sql_fixture($root.'/database/migrations/034_bank_reconciliation.sql');
 integration_assert(bank_reconciliation_ready(),'Bank reconciliation schema missing');
