@@ -374,6 +374,8 @@ query("UPDATE cash_shifts SET status='approved',closed_at=NOW() WHERE company_id
 $creditShift=insert_fixture("INSERT INTO cash_shifts(company_id,register_id,operator_id,opening_cash,started_at,status) VALUES(?,?,?,?,NOW(),'open')",[$companyA,$creditRegister,$userA,1000]);
 $creditPayment=(int)query('SELECT id FROM invoice_payments WHERE company_id=? AND invoice_id=?',[$companyA,$revisionInvoice])->fetchColumn();
 $creditInput=['payment_id'=>$creditPayment,'amount'=>'40','request_key'=>bin2hex(random_bytes(32)),'reference'=>'CI credit payout first','reason'=>'CI actual customer credit refund','refund_confirmed'=>'1'];
+$creditBeforePayout=dashboard_financial_snapshot($companyA)['credit_total'];
+integration_assert($creditBeforePayout>=100,'Expected refundable customer credit missing');
 invoice_refund_credit($companyA,$revisionInvoice,$creditInput);invoice_refund_credit($companyA,$revisionInvoice,$creditInput);
 integration_assert(invoice_payment_totals($companyA,$revisionInvoice,700)['credit']===60,'Credit refund or retry mismatch');
 integration_assert(cashbox_expected_cash($companyA,$creditShift)===960,'Cash payout duplicated or missing');
@@ -383,7 +385,7 @@ $netCredit=invoice_payment_totals($companyA,$revisionInvoice,700);
 integration_assert($netCredit['credit']===0&&$netCredit['paid']===700&&$netCredit['gross_paid']===800&&$netCredit['refunded']===100,'Credit settlement corrupted sale or receipt');
 integration_assert(cashbox_expected_cash($companyA,$creditShift)===900,'Second partial payout incorrect');
 $dbReport=dashboard_financial_snapshot($companyA);
-integration_assert($dbReport['credit_total']===0,'Dashboard still counts refunded credit');
+integration_assert($dbReport['credit_total']===$creditBeforePayout-100,'Dashboard credit did not decline by exactly the refunded amount');
 echo "PASS: multiple partial credit refunds, exact net balance, idempotency and cash control.\n";
 
 /* Cash invoice visibility: ledger-backed, legacy branchless, and tenant isolation. */
