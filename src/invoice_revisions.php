@@ -246,7 +246,7 @@ function render_invoice_revision_form(int $tenant,array $invoice,bool $embedded=
     $rows=array_merge($items,[['service_id'=>null,'service_title'=>'','price'=>'']]);
     foreach($rows as $i=>$r){
         $name='items['.$i.']';$selected=(int)($r['service_id']??0);
-        echo '<div class="invoice-edit-item" data-revision-row><span class="invoice-edit-row-number">'.e(fa_digits((string)($i+1))).'</span>'
+        echo '<div class="invoice-edit-item" data-revision-row data-original-service="'.$selected.'" data-original-price="'.e((string)$r['price']).'"><span class="invoice-edit-row-number">'.e(fa_digits((string)($i+1))).'</span>'
             .'<label>خدمت<select name="'.$name.'[service_id]" data-revision-service><option value="">آیتم موردی</option>';
         $known=false;
         foreach($options as $o){
