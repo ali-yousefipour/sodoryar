@@ -183,6 +183,35 @@ if ($page==='global_search') {
     }
     exit;
 }
+// Only authenticated and tenant-scoped users can retrieve supporting evidence.
+if ($page==='invoice_manager' && isset($_GET['revision_evidence'])) {
+    require_login();
+    require_permission('invoices.view');
+    if($_SERVER['REQUEST_METHOD']!=='GET'){http_response_code(405);exit;}
+    $evidenceId=filter_var($_GET['revision_evidence'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+    if(!$evidenceId||!invoice_revision_evidence_ready()){http_response_code(404);exit;}
+    $tenant=tenant_id();
+    $file=query('SELECT ev.*,i.user_id FROM invoice_revision_evidence ev
+        JOIN invoices i ON i.id=ev.invoice_id AND i.company_id=ev.company_id
+        WHERE ev.company_id=? AND ev.id=? LIMIT 1',[$tenant,$evidenceId])->fetch();
+    if(!$file){http_response_code(404);exit;}
+    require_document_owner((int)$file['user_id']);
+    invoice_assert_branch_access($tenant,(int)$file['invoice_id']);
+    $mime=(string)$file['mime_type'];
+    $bytes=(string)$file['file_bytes'];
+    if(!in_array($mime,['application/pdf','image/jpeg','image/png'],true)
+        ||strlen($bytes)!==(int)$file['file_size']
+        ||!hash_equals((string)$file['content_sha256'],hash('sha256',$bytes))){
+        http_response_code(500);exit('صحت پیوست تأیید نشد.');
+    }
+    $extension=['application/pdf'=>'pdf','image/jpeg'=>'jpg','image/png'=>'png'][$mime];
+    header('Content-Type: '.$mime);
+    header('Content-Disposition: attachment; filename="sodoryar-revision-'.$evidenceId.'.'.$extension.'"');
+    header('Content-Length: '.strlen($bytes));
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: private, no-store');
+    echo $bytes;exit;
+}
 // Load a single protected amount editor on demand; avoid querying every
 // invoice's items and service choices while rendering the invoice table.
 if ($page==='invoice_manager' && ($_GET['amount_editor']??'')==='1') {
