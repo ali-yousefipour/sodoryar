@@ -444,6 +444,24 @@ def main() -> None:
         expect(editor_dialog.locator('[data-invoice-tab="date"]')).to_have_attribute("aria-selected","true")
         expect(editor_dialog.locator('[data-invoice-panel="date"]')).to_be_visible()
         expect(editor_dialog.locator('[data-invoice-panel="payment"]')).to_be_hidden()
+        # Financial amount edits are part of the same invoice modal and must
+        # preview how the item ledger changes before committing anything.
+        amount_tab=editor_dialog.locator('[data-invoice-tab="amount"]')
+        expect(amount_tab).to_be_visible()
+        amount_tab.click()
+        amount_panel=editor_dialog.locator('[data-invoice-panel="amount"]')
+        expect(amount_panel).to_be_visible()
+        total_editor=amount_panel.locator('input[name="total_amount"]')
+        expect(total_editor).to_be_enabled()
+        expect(total_editor).to_have_value(re.compile(r"۴۵[٬,]?۰۰۰|45000"))
+        total_editor.fill("۵۵۰۰۰")
+        expect(amount_panel.locator('[data-revision-preview]')).to_contain_text("۱۰٬۰۰۰")
+        assert amount_panel.locator('input[name="version"]').count()==1
+        assert amount_panel.locator('input[name="request_key"]').count()==1
+        assert amount_panel.locator('input[name="action"][value="revise_invoice"]').count()==1
+        # Switching tabs must never submit a financial revision.
+        editor_dialog.locator('[data-invoice-tab="date"]').click()
+        expect(editor_dialog.locator('[data-invoice-panel="amount"]')).to_be_hidden()
         size=editor_dialog.bounding_box()
         assert size and size["height"] <= 615, "Invoice editor is too tall"
         editor_dialog.locator('[data-invoice-tab="payment"]').click()
