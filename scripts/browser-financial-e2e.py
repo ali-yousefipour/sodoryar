@@ -631,6 +631,15 @@ def main() -> None:
         manager_b.goto(f"{ORIGIN}/?page=receipt&id={invoice_id.group(1)}")
         expect(manager_b.get_by_text("فاکتور پیدا نشد.")).to_be_visible()
         assert manager_b.locator(".receipt").count() == 0, "Foreign invoice receipt accessible by ID"
+        foreign_amount=manager_b.request.get(
+            f"{ORIGIN}/?page=invoice_manager&amount_editor=1&invoice_id={invoice_id.group(1)}"
+        )
+        assert foreign_amount.status in (403,404), (
+            "Cross-company user accessed the amount-edit form of a foreign invoice"
+        )
+        assert b'data-invoice-revision-form' not in foreign_amount.body(), (
+            "Cross-company invoice revision details leaked"
+        )
 
         # Audit menu destinations and responsive disclosure before walking routes.
         manager_a.goto(f"{ORIGIN}/?page=invoices", wait_until="domcontentloaded")
