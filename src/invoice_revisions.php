@@ -115,7 +115,7 @@ function render_invoice_revision_form(int $tenant,array $invoice,bool $embedded=
         echo '<label>تاریخ فاکتور<span class="jalali-field"><input type="hidden" data-jalali-iso name="invoice_date" value="'.e($invoiceDate).'"><button type="button" class="secondary" data-jalali-open>انتخاب تاریخ</button></span></label>';
     }
     echo '<label class="invoice-revision-total-label">مبلغ کل جدید فاکتور (تومان)<input type="text" name="total_amount" data-revision-total data-money-input inputmode="numeric" autocomplete="off" required value="'.e((string)$invoice['total_amount']).'"></label><p class="muted" data-revision-preview role="status" aria-live="polite">در صورت اختلاف مبلغ کل و جمع اقلام، اختلاف به مبلغ آخرین قلم منتقل می‌شود؛ اصلاح تعرفه نیازمند تأیید استثناست.</p><div class="table-wrap"><table><thead><tr><th>خدمت</th><th>عنوان آیتم موردی</th><th>مبلغ (تومان)</th><th>حذف</th></tr></thead><tbody>';
-    $rows=array_merge($items,array_fill(0,5,['service_id'=>null,'service_title'=>'','price'=>'']));
+    $rows=array_merge($items,array_fill(0,$embedded?1:5,['service_id'=>null,'service_title'=>'','price'=>'']));
     foreach($rows as $i=>$r){
         $name='items['.$i.']';
         echo '<tr><td><select name="'.$name.'[service_id]"><option value="">موردی / بدون خدمت</option>';
