@@ -217,7 +217,7 @@ function render_invoice_revision_form(int $tenant,array $invoice,bool $embedded=
         $serviceOptions[$tenant]=query('SELECT id,title FROM services WHERE company_id=? AND is_active=1 ORDER BY title',[$tenant])->fetchAll();
     $options=$serviceOptions[$tenant];
     $payments=get_invoice_payment_rows($tenant,$id);
-    $paid=0;foreach($payments as $p)$paid=invoice_checked_sum($paid,invoice_checked_total($p['amount']));
+    $paid=invoice_payment_totals($tenant,$id,(int)$invoice['total_amount'])['paid'];
     $terminals=query('SELECT id,brand FROM pos_settings WHERE company_id=? ORDER BY brand,id',[$tenant])->fetchAll();
     $invoiceDate=(string)($invoice['invoice_date']?:substr($invoice['created_at'],0,10));
     echo '<section class="'.($embedded?'invoice-edit-section invoice-amount-editor invoice-document-editor':'card invoice-document-editor').'"'.($embedded?'':' id="invoiceRevision"').'>';
@@ -273,7 +273,7 @@ function render_invoice_revision_form(int $tenant,array $invoice,bool $embedded=
         echo '<div class="invoice-edit-payments">';
         foreach($payments as $i=>$p){
             $name='payments['.$i.']';$method=(string)$p['payment_method'];
-            echo '<div class="invoice-edit-payment"><input type="hidden" name="'.$name.'[id]" value="'.(int)$p['id'].'">'
+            echo '<div class="invoice-edit-payment" data-original-method="'.e($method).'" data-original-terminal="'.(int)($p['terminal_id']??0).'" data-original-tracking="'.e((string)($p['tracking_number']??'')).'"><input type="hidden" name="'.$name.'[id]" value="'.(int)$p['id'].'">'
                 .'<label>روش دریافت<select name="'.$name.'[method]" data-revision-method>'
                 .'<option value="cash"'.($method==='cash'?' selected':'').'>نقدی</option>'
                 .'<option value="pos"'.($method==='pos'?' selected':'').'>کارتخوان</option></select></label>'
