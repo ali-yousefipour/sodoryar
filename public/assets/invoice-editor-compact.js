@@ -1,5 +1,5 @@
-/* Focused, accessible tabs for the unified invoice editor (date/payment).
-   The dialog remains one modal: changing tabs never submits financial data. */
+/* Unified invoice editor: date, amount and receipts in accessible tabs.
+   Changes to tabs never submit a financial movement; amount forms are lazy-loaded. */
 document.addEventListener('DOMContentLoaded',()=>{
   // Keep the new total editable while preserving the explicit item ledger.
   // The backend reconciles a total-only change against the last included item.
