@@ -473,3 +473,15 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
  .invoice-editor-compact .invoice-revision-total-label{padding:9px}
  .invoice-editor-compact .invoice-amount-editor .table-wrap{max-height:38dvh}
 }
+
+/* Three compact, equal-width steps in the unified invoice editor. */
+.invoice-editor-compact .invoice-editor-tabs.has-amount-tab{
+ grid-template-columns:repeat(3,minmax(0,1fr));
+}
+@media(max-width:420px){
+ .invoice-editor-compact .invoice-editor-tabs.has-amount-tab{gap:4px;padding:7px 8px}
+ .invoice-editor-compact .invoice-editor-tabs.has-amount-tab .invoice-editor-tab{
+  min-width:0;min-height:44px;padding:6px 3px;font-size:11px;
+  line-height:1.55;white-space:normal;overflow-wrap:anywhere
+ }
+}
