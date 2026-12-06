@@ -3,7 +3,9 @@
 document.addEventListener('DOMContentLoaded',()=>{
   // Keep the new total editable while preserving the explicit item ledger.
   // The backend reconciles a total-only change against the last included item.
-  document.querySelectorAll('form[data-invoice-revision-form]').forEach(form=>{
+  const initializeRevisionForms=root=>root.querySelectorAll('form[data-invoice-revision-form]').forEach(form=>{
+    if(form.dataset.revisionInitialized==='1')return;
+    form.dataset.revisionInitialized='1';
     const total=form.querySelector('[data-revision-total]');
     const preview=form.querySelector('[data-revision-preview]');
     if(!total||!preview)return;
@@ -65,6 +67,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       field.addEventListener('change',()=>refresh(true)));
     refresh();
   });
+  initializeRevisionForms(document);
   document.querySelectorAll('[data-invoice-editor]').forEach(dialog=>{
     const tabs=[...dialog.querySelectorAll('[data-invoice-tab]')];
     const panels=[...dialog.querySelectorAll('[data-invoice-panel]')];
@@ -93,6 +96,27 @@ document.addEventListener('DOMContentLoaded',()=>{
         tab.tabIndex=active?0:-1;
       });
       panels.forEach(panel=>{panel.hidden=panel.dataset.invoicePanel!==type;});
+      if(type==='amount'){
+        const panel=panels.find(p=>p.dataset.invoicePanel==='amount');
+        const host=panel?.querySelector('[data-invoice-amount-url]');
+        if(host && host.dataset.loaded!=='1' && host.dataset.loading!=='1'){
+          host.dataset.loading='1';host.setAttribute('aria-busy','true');
+          host.textContent='در حال بارگذاری فرم ویرایش مبلغ…';
+          fetch(host.dataset.invoiceAmountUrl,{credentials:'same-origin',headers:{Accept:'text/html'}})
+            .then(async response=>{
+              if(!response.ok)throw new Error('HTTP '+response.status);
+              const markup=await response.text();
+              if(!markup.includes('data-invoice-revision-form'))throw new Error('Invalid editor response');
+              host.innerHTML=markup;
+              host.dataset.loaded='1';
+              initializeRevisionForms(host);
+            })
+            .catch(()=>{
+              host.innerHTML='<p class="invoice-payment-error" role="alert">بارگذاری فرم اصلاح مبلغ انجام نشد. دوباره این بخش را انتخاب کنید یا از جزئیات فاکتور استفاده کنید.</p>';
+            })
+            .finally(()=>{host.dataset.loading='0';host.removeAttribute('aria-busy');});
+        }
+      }
       if(focus)selected.focus({preventScroll:true});
       dialog.querySelector('.invoice-editor-body')?.scrollTo({top:0,behavior:'instant'});
     };
