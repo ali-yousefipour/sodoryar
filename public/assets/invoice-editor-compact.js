@@ -60,7 +60,16 @@ document.addEventListener('DOMContentLoaded',()=>{
           ' دریافت‌های قبلی دست‌نخورده باقی می‌مانند.';
       }
     };
-    total.addEventListener('input',()=>{explicitlyEdited=true;refresh();});
+    total.addEventListener('input',()=>{
+      explicitlyEdited=true;
+      total.value=total.value.replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
+      refresh();
+    });
+    total.addEventListener('blur',()=>{
+      const amount=number(total.value);
+      if(amount!==null)total.value=format.format(amount);
+      refresh();
+    });
     form.querySelectorAll('tbody input,tbody select').forEach(field=>
       {field.addEventListener('input',()=>refresh(true));field.addEventListener('change',()=>refresh(true));});
     form.querySelectorAll('tbody input[type="checkbox"]').forEach(field=>
