@@ -925,6 +925,25 @@ def main() -> None:
         assert manager_a.locator(".manager-view-tabs").bounding_box()["width"] <= 390, (
             "Invoice manager tab bar overflows mobile screen"
         )
+        # End-to-end total revision against the isolated PHP/MySQL service.
+        # Execute last: earlier turnover and report assertions must keep their
+        # original fixture amounts.
+        manager_a.goto(f"{ORIGIN}/?page=invoice_manager&detail={cash_id}")
+        revision_form=manager_a.locator('form[data-invoice-revision-form]')
+        expect(revision_form).to_be_visible()
+        revision_total=revision_form.locator('input[name="total_amount"]')
+        revision_total.fill('۵۵۰۰۰')
+        expect(revision_form.locator('[data-revision-preview]')).to_contain_text('۵۵٬۰۰۰')
+        revision_form.locator('input[name="tariff_override"]').check()
+        revision_form.locator('textarea[name="reason"]').fill(
+            'اصلاح آزمون یکپارچه مبلغ فاکتور و کنترل سند مالی'
+        )
+        manager_a.once('dialog',lambda dialog:dialog.accept())
+        revision_form.locator('button[type="submit"]').click()
+        expect(manager_a.locator('section.card').filter(has_text='اصلاحیه‌های مالی فاکتور')).to_contain_text('۵۵٬۰۰۰')
+        expect(manager_a.locator('section.card').filter(has_text='خدمات دریافتی')).to_contain_text('۵۵٬۰۰۰')
+        manager_a.goto(f"{ORIGIN}/?page=receipt&id={cash_id}")
+        expect(manager_a.locator('.receipt')).to_contain_text('۵۵٬۰۰۰')
         context_b.close()
         context_a.close()
         browser.close()
