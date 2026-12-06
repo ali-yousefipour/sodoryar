@@ -442,3 +442,34 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
 #siteSidebar nav#primaryNav .nav-group-toggle.has-active-page[aria-expanded=true]{
   background:#7762b356;border-color:#83e1d1;
 }
+
+
+/* Invoice amount revisions: legible in the same compact modal on mobile. */
+.invoice-editor-compact [data-invoice-panel="amount"]{min-width:0}
+.invoice-editor-compact .invoice-amount-editor{margin:0;padding:0;border:0;box-shadow:none;background:transparent}
+.invoice-editor-compact .invoice-amount-editor>h2{font-size:clamp(15px,1.4vw,18px);margin:0 0 8px}
+.invoice-editor-compact .invoice-revision-total-label{
+ display:grid;gap:7px;min-width:0;font-weight:800;
+ padding:12px;border:1px solid #d5d6e5;border-radius:12px;background:#f8f8fd
+}
+.invoice-editor-compact .invoice-revision-total-label input{
+ width:100%;min-width:0;min-height:44px;font-size:17px!important;
+ font-weight:800!important;text-align:start;direction:ltr
+}
+.invoice-editor-compact [data-revision-preview]{line-height:1.9;overflow-wrap:anywhere}
+.invoice-editor-compact .invoice-amount-editor .table-wrap{
+ max-width:100%;overflow-x:auto;border:1px solid #e1e3ee;border-radius:10px
+}
+.invoice-editor-compact .invoice-amount-editor table{min-width:530px}
+.invoice-editor-compact .invoice-amount-editor td,
+.invoice-editor-compact .invoice-amount-editor th{padding:7px 8px}
+.invoice-editor-compact .invoice-amount-editor td input,
+.invoice-editor-compact .invoice-amount-editor td select{min-width:0}
+.invoice-editor-compact .invoice-amount-editor form>button[type=submit]{
+ width:100%;min-height:44px
+}
+@media(max-width:600px){
+ .invoice-editor-compact .invoice-amount-editor{padding:0!important}
+ .invoice-editor-compact .invoice-revision-total-label{padding:9px}
+ .invoice-editor-compact .invoice-amount-editor .table-wrap{max-height:38dvh}
+}
