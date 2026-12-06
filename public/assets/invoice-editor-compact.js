@@ -59,7 +59,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         override.required=servicePriceChanged||!!(diff&&last?.service);
         override.setAttribute('aria-required',String(override.required));
       }
-      preview.textContent=(diff
+      preview.textContent='مبلغ کل جدید: '+present(desired)+' تومان. '+(diff
         ? 'اختلاف '+present(diff<0n?-diff:diff)+' تومان، به آخرین قلم '+(diff<0n?'کسر':'افزوده')+' می‌شود.'
         : 'جمع اقلام با مبلغ کل فاکتور برابر است.')
         +(override?.required?' برای تغییر مبلغ یا نوع خدمت، تأیید استثنای تعرفه را انتخاب کنید.':'');
