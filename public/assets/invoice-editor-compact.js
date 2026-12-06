@@ -28,7 +28,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     });
     let totalEdited=false;
     const calculate=(syncTotal=false)=>{
-      let sum=0n,last=null,invalid=false;
+      let sum=0n,last=null,invalid=false,servicePriceChanged=false;
       items.querySelectorAll('[data-revision-row]').forEach(row=>{
         if(row.querySelector('[name$="[remove]"]')?.checked)return;
         const service=row.querySelector('[name$="[service_id]"]')?.value||'';
@@ -38,6 +38,8 @@ document.addEventListener('DOMContentLoaded',()=>{
         const price=number(priceInput.value);
         if(price===null||price<=0n){invalid=true;return;}
         sum+=price;last={price,service};
+        if(service && (service!==row.dataset.originalService ||
+            price!==(number(row.dataset.originalPrice)||0n)))servicePriceChanged=true;
       });
       if(syncTotal&&!totalEdited&&!invalid)total.value=present(sum);
       const desired=number(total.value);
@@ -54,13 +56,13 @@ document.addEventListener('DOMContentLoaded',()=>{
       }
       total.setCustomValidity('');
       if(override){
-        override.required=!!(diff&&last?.service);
+        override.required=servicePriceChanged||!!(diff&&last?.service);
         override.setAttribute('aria-required',String(override.required));
       }
-      preview.textContent=diff
-        ? 'اختلاف '+present(diff<0n?-diff:diff)+' تومان، به آخرین قلم '+(diff<0n?'کسر':'افزوده')+
-          ' می‌شود'+(last.service?'؛ تأیید استثنای تعرفه لازم است.':'.')
-        : 'جمع اقلام با مبلغ کل فاکتور برابر است.';
+      preview.textContent=(diff
+        ? 'اختلاف '+present(diff<0n?-diff:diff)+' تومان، به آخرین قلم '+(diff<0n?'کسر':'افزوده')+' می‌شود.'
+        : 'جمع اقلام با مبلغ کل فاکتور برابر است.')
+        +(override?.required?' برای تغییر مبلغ یا نوع خدمت، تأیید استثنای تعرفه را انتخاب کنید.':'');
       if(balance)balance.textContent=desired>paid
         ? 'مانده قابل دریافت پس از اصلاح: '+present(desired-paid)+' تومان'
         : desired<paid
@@ -96,6 +98,8 @@ document.addEventListener('DOMContentLoaded',()=>{
       });
       const caption=clone.querySelector('.invoice-edit-row-number');
       if(caption)caption.textContent=present(index+1);
+      clone.dataset.originalService='0';
+      clone.dataset.originalPrice='';
       items.append(clone);
       clone.querySelector('input[name$="[title]"]')?.focus();
       calculate(true);
