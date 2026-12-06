@@ -29,6 +29,15 @@ def ascii_number(value: str) -> int:
     return int(re.sub(r"\D", "", value.translate(NUMBERS)) or "0")
 
 
+def select_invoice_branch(page):
+    """Choose an explicitly allowed branch in a multi-branch invoice wizard."""
+    branch=page.locator("#invoiceBranch")
+    if branch.count() and not branch.input_value():
+        value=branch.locator('option[value!=""]').first.get_attribute("value")
+        assert value, "No authorized branch available for invoice creation"
+        branch.select_option(value)
+
+
 def log_in(browser, name: str):
     context = browser.new_context(viewport={"width": 390, "height": 844})
     page = context.new_page()
@@ -277,6 +286,7 @@ def main() -> None:
             f"Invoice mobile page overflows horizontally: {page_width}px > {viewport_width}px"
         )
         manager_a.locator("#invoiceWizardOpen").click()
+        select_invoice_branch(manager_a)
         wizard=manager_a.locator("#invoiceWizard")
         expect(wizard).to_be_visible()
         expect(wizard.locator(".invoice-wizard-steps li[aria-current=step]")).to_contain_text("تاکسیران")
@@ -379,6 +389,7 @@ def main() -> None:
         # A second invoice cannot reuse the same active POS receipt.
         manager_a.goto(f"{ORIGIN}/?page=invoices")
         manager_a.locator("#invoiceWizardOpen").click()
+        select_invoice_branch(manager_a)
         manager_a.locator('#invoiceDriverNational').fill('1234567890')
         expect(manager_a.locator('#invoiceDriverStatus')).to_contain_text('CI Driver', timeout=12000)
         manager_a.locator("[data-wizard-next]").click()
@@ -403,6 +414,7 @@ def main() -> None:
         # Issue a partially collected invoice and settle the remainder later.
         manager_a.goto(f"{ORIGIN}/?page=invoices")
         manager_a.locator("#invoiceWizardOpen").click()
+        select_invoice_branch(manager_a)
         manager_a.locator("#invoiceDriverNational").fill("1234567890")
         expect(manager_a.locator("#invoiceDriverStatus")).to_contain_text("CI Driver", timeout=12000)
         manager_a.locator("[data-wizard-next]").click()
@@ -852,6 +864,7 @@ def main() -> None:
         # Run this last to avoid changing the earlier invoice count assertions.
         manager_a.goto(f"{ORIGIN}/?page=invoices")
         manager_a.locator("#invoiceWizardOpen").click()
+        select_invoice_branch(manager_a)
         manager_a.locator("#invoiceDriverNational").fill("1234567890")
         expect(manager_a.locator("#invoiceDriverStatus")).to_contain_text("CI Driver", timeout=12000)
         manager_a.locator("[data-wizard-next]").click()
