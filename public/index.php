@@ -1534,7 +1534,7 @@ function render_invoice_edit_dialog(int $tenant,array $invoice,array $payments=[
     echo '<dialog class="app-dialog invoice-payment-edit-dialog invoice-editor-compact" id="'.e($dialog).'" aria-label="ویرایش فاکتور" data-invoice-editor>';
     echo '<header class="invoice-editor-header"><div><span class="invoice-editor-eyebrow">مدیریت اسناد مالی</span><h2>ویرایش فاکتور <small>شماره '.e((string)($invoice['invoice_number']??$id)).'</small></h2></div><button type="button" class="secondary invoice-editor-close" data-dialog-close aria-label="بستن پنجره">×</button></header>';
     $canRevise=can('finance.reconcile') && invoice_payment_ledger_ready() && invoice_revisions_ready();
-    echo '<nav class="invoice-editor-tabs" aria-label="بخش‌های ویرایش فاکتور"><button type="button" class="invoice-editor-tab" data-invoice-tab="date" aria-selected="true">تاریخ فاکتور</button>'
+    echo '<nav class="invoice-editor-tabs'.($canRevise?' has-amount-tab':'').'" aria-label="بخش‌های ویرایش فاکتور"><button type="button" class="invoice-editor-tab" data-invoice-tab="date" aria-selected="true">تاریخ فاکتور</button>'
         .($canRevise?'<button type="button" class="invoice-editor-tab" data-invoice-tab="amount" aria-selected="false">مبلغ و اقلام</button>':'')
         .'<button type="button" class="invoice-editor-tab" data-invoice-tab="payment" aria-selected="false">اطلاعات پرداخت</button></nav>';
     echo '<div class="invoice-editor-body"><section class="invoice-edit-section" data-invoice-panel="date"><h3>اصلاح تاریخ فاکتور</h3><form method="post" class="stack">'.csrf_field()
