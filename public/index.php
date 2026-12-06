@@ -1569,7 +1569,29 @@ function render_invoice_edit_dialog(int $tenant,array $invoice,array $payments=[
         echo '<section class="invoice-edit-section invoice-editor-date"><h3>تاریخ فاکتور</h3><div class="jalali-field" data-unified-invoice-date><input type="hidden" data-jalali-iso value="'.e($date).'"><button type="button" class="secondary jalali-picker-button" data-jalali-open>انتخاب تاریخ فاکتور</button></div></section>';
         echo '<div data-invoice-amount-url="?page=invoice_manager&amp;amount_editor=1&amp;invoice_id='.$id.'" data-invoice-unified-load><p class="muted" role="status">با بازکردن پنجره، اطلاعات سند بارگذاری می‌شود.</p></div>';
     }else{
-        echo '<p class="alert error">ویرایش کامل فاکتور نیازمند دسترسی اصلاح اسناد مالی و نصب مهاجرت‌های ۰۱۶ و ۰۳۳ است. اطلاعات فعلی بدون تغییر باقی می‌ماند.</p>';
+        // Preserve existing date/receipt correction privileges even when
+        // full financial revision permission or its migration is unavailable.
+        echo '<p class="invoice-editor-help">اصلاح مبلغ و اقلام به مجوز تطبیق مالی و مهاجرت‌های ۰۱۶ و ۰۳۳ نیاز دارد. ویرایش تاریخ و مشخصات دریافت طبق مجوز فعلی همچنان فعال است.</p>';
+        echo '<section class="invoice-edit-card"><h3>تاریخ فاکتور</h3><form method="post" class="stack">'.csrf_field()
+            .'<input type="hidden" name="action" value="edit_invoice_date">'
+            .'<input type="hidden" name="invoice_id" value="'.$id.'">'
+            .'<div class="jalali-field"><input type="hidden" name="invoice_date" data-jalali-iso value="'.e($date).'">'
+            .'<button type="button" class="secondary jalali-picker-button" data-jalali-open>انتخاب تاریخ</button></div>'
+            .'<label>دلیل اصلاح<textarea name="reason" minlength="5" maxlength="500" required></textarea></label>'
+            .'<button type="submit">ذخیره تاریخ</button></form></section>';
+        if(invoice_payment_ledger_ready()&&$payments){
+            echo '<section class="invoice-edit-card"><h3>مشخصات دریافت‌های ثبت‌شده</h3>';
+            render_invoice_payment_replace_dialog($tenant,$id,(int)$invoice['total_amount'],$payments,true);
+            echo '</section>';
+        }elseif(!invoice_payment_ledger_ready()){
+            echo '<section class="invoice-edit-card"><h3>اطلاعات دریافت</h3><form method="post" class="stack">'.csrf_field()
+                .'<input type="hidden" name="action" value="edit"><input type="hidden" name="invoice_id" value="'.$id.'">'
+                .'<label>روش دریافت<select name="payment_type"><option value="cash"'.($invoice['payment_type']==='cash'?' selected':'').'>نقدی</option>'
+                .'<option value="pos"'.($invoice['payment_type']==='pos'?' selected':'').'>کارتخوان</option></select></label>'
+                .'<label>شماره پیگیری<input name="pos_ref" maxlength="120" value="'.e((string)($invoice['pos_ref']??'')).'"></label>'
+                .'<label>دلیل اصلاح<textarea name="reason" minlength="5" maxlength="500" required></textarea></label>'
+                .'<button type="submit">ذخیره مشخصات دریافت</button></form></section>';
+        }
     }
     echo '</div></dialog>';
 }
