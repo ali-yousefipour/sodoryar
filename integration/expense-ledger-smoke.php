@@ -291,6 +291,8 @@ echo "PASS: invoice refund, immutable original cash shift, actual payout and exc
 require_once $root.'/src/invoice_revisions.php';
 foreach([1,2] as $pass)apply_sql_fixture($root.'/database/migrations/033_invoice_revisions.sql');
 integration_assert(invoice_revisions_ready(),'Invoice revisions schema missing');
+foreach([1,2] as $pass)apply_sql_fixture($root.'/database/migrations/036_invoice_revision_evidence.sql');
+integration_assert(invoice_revision_evidence_ready(),'Invoice revision evidence schema missing');
 $revisionInvoice=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',[$companyA,'CI-REVISION',$customerA,$userA,1000,'cash',date('Y-m-d'),$branch]);
 query("INSERT INTO invoice_items(company_id,invoice_id,service_id,service_title,price) VALUES(?,?,NULL,'CI initial',1000)",[$companyA,$revisionInvoice]);
 query("INSERT INTO invoice_payments(company_id,invoice_id,payment_method,amount,paid_at,created_by,branch_id) VALUES(?,?,'cash',800,NOW(),?,?)",[$companyA,$revisionInvoice,$userA,$branch]);
@@ -300,6 +302,16 @@ $corrected=invoice_payment_totals($companyA,$revisionInvoice,700);
 integration_assert($corrected['paid']===800&&$corrected['credit']===100&&$corrected['remaining']===0,'Invoice amendment erased receipts or customer credit');
 integration_assert((int)query('SELECT total_amount FROM invoices WHERE company_id=? AND id=?',[$companyA,$revisionInvoice])->fetchColumn()===700,'Invoice revision total mismatch');
 integration_assert((int)query('SELECT COUNT(*) FROM invoice_revisions WHERE company_id=? AND invoice_id=?',[$companyA,$revisionInvoice])->fetchColumn()===1,'Revision retry created duplicate');
+$revisionEvidenceId=(int)query('SELECT id FROM invoice_revisions WHERE company_id=? AND invoice_id=?',[$companyA,$revisionInvoice])->fetchColumn();
+$evidenceBytes="%PDF-1.4\n%CI fixture supporting document\n";
+query('INSERT INTO invoice_revision_evidence(company_id,invoice_id,revision_id,uploaded_by,file_name,mime_type,content_sha256,file_size,file_bytes) VALUES(?,?,?,?,?,?,?,?,?)',
+    [$companyA,$revisionInvoice,$revisionEvidenceId,$userA,'invoice-evidence.pdf','application/pdf',hash('sha256',$evidenceBytes),strlen($evidenceBytes),$evidenceBytes]);
+$evidenceRead=query('SELECT file_bytes,content_sha256 FROM invoice_revision_evidence WHERE company_id=? AND invoice_id=? AND revision_id=?',
+    [$companyA,$revisionInvoice,$revisionEvidenceId])->fetch();
+integration_assert($evidenceRead && hash_equals($evidenceRead['content_sha256'],hash('sha256',$evidenceRead['file_bytes'])),
+    'Immutable supporting evidence was not persisted correctly');
+integration_assert(!query('SELECT id FROM invoice_revision_evidence WHERE company_id=? AND revision_id=?',[$companyB,$revisionEvidenceId])->fetch(),
+    'Cross-company supporting evidence leaked');
 expense_expect_blocked(fn()=>invoice_revision_save($companyA,$revisionInvoice,array_replace($revisionInput,['request_key'=>bin2hex(random_bytes(32))])),'Stale invoice revision accepted');
 echo "PASS: invoice revision audit, idempotency, immutable original receipts and credit.\n";
 
