@@ -15,6 +15,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       return BigInt(ascii.replace(/,/g,''));
     };
     const format=new Intl.NumberFormat('fa-IR');
+    const override=form.querySelector('input[name="tariff_override"]');
     let explicitlyEdited=false;
     const refresh=(syncTotal=false)=>{
       let sum=0n,last=null,invalid=false;
@@ -42,6 +43,11 @@ document.addEventListener('DOMContentLoaded',()=>{
         return;
       }
       total.setCustomValidity('');
+      const needsOverride=!!(difference&&last?.service);
+      if(override){
+        override.required=needsOverride;
+        override.setAttribute('aria-required',String(needsOverride));
+      }
       if(!difference){
         preview.textContent='جمع اقلام با مبلغ کل برابر است: '+format.format(desired)+' تومان.';
       }else{
