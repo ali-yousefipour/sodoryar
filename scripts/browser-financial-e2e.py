@@ -501,7 +501,7 @@ def main() -> None:
             expect(manager_a.locator(".manager-view-tabs")).to_be_visible()
         # Restore the baseline mobile viewport used by later sidebar interaction checks.
         manager_a.set_viewport_size({"width": 390, "height": 844})
-        # Manager page reuses the same date+payment editor instead of adding a date dialog.
+        # Both listing screens open the same continuous, documented editor.
         manager_editor=manager_a.locator(
             f'[data-dialog-open="invoiceEditor{partial_id.group(1)}"]'
         )
@@ -510,12 +510,14 @@ def main() -> None:
         manager_editor.click()
         manager_dialog=manager_a.locator(f'#invoiceEditor{partial_id.group(1)}')
         expect(manager_dialog).to_be_visible()
-        assert manager_dialog.locator('[name="action"][value="edit_invoice_date"]').count()==1
-        assert manager_dialog.locator('[name="invoice_date"][data-jalali-iso]').count()==1
-        assert manager_dialog.locator('[name="action"][value="replace_payments"]').count()==1
-        manager_dialog.locator('[data-invoice-tab="payment"]').click()
-        expect(manager_dialog.locator('[data-invoice-panel="payment"]')).to_be_visible()
-        assert manager_dialog.evaluate("(el) => el.scrollHeight <= window.innerHeight + 10")
+        assert manager_dialog.locator('[data-invoice-tab]').count()==0
+        expect(manager_dialog.locator('[data-unified-invoice-date] [data-jalali-open]')).to_be_visible()
+        edit_form=manager_dialog.locator('form[data-invoice-revision-form]')
+        expect(edit_form).to_be_visible(timeout=15000)
+        expect(edit_form.locator('[data-revision-row]')).to_have_count(2)
+        expect(edit_form.locator('[name="payments[0][method]"]')).to_be_visible()
+        expect(edit_form.locator('input[name="evidence_reference"]')).to_be_visible()
+        assert manager_dialog.evaluate("(el) => el.scrollWidth <= el.clientWidth + 2")
         manager_dialog.locator('[data-dialog-close]').first.click()
         expect(manager_a.get_by_role("heading", name="مدیریت و گزارش فاکتورها")).to_be_visible()
         expect(manager_a.locator(".manager-results")).to_contain_text("CI E۲E Custom Service")
