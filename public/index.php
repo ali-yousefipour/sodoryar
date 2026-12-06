@@ -183,6 +183,31 @@ if ($page==='global_search') {
     }
     exit;
 }
+// Load a single protected amount editor on demand; avoid querying every
+// invoice's items and service choices while rendering the invoice table.
+if ($page==='invoice_manager' && ($_GET['amount_editor']??'')==='1') {
+    require_login();
+    require_permission('invoices.payment_edit');
+    require_permission('finance.reconcile');
+    if($_SERVER['REQUEST_METHOD']!=='GET'){http_response_code(405);exit;}
+    header('Content-Type: text/html; charset=utf-8');
+    header('Cache-Control: private, no-store');
+    $tenant=tenant_id();
+    $invoiceId=filter_var($_GET['invoice_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+    if(!$invoiceId){http_response_code(422);exit('شناسه فاکتور نامعتبر است.');}
+    $invoice=query('SELECT * FROM invoices WHERE company_id=? AND id=?',[$tenant,$invoiceId])->fetch();
+    if(!$invoice){http_response_code(404);exit('فاکتور پیدا نشد.');}
+    require_document_owner((int)$invoice['user_id']);
+    invoice_assert_branch_access($tenant,(int)$invoiceId);
+    if(database_table_exists('invoice_voids') && query('SELECT invoice_id FROM invoice_voids WHERE company_id=? AND invoice_id=?',[$tenant,$invoiceId])->fetch()){
+        http_response_code(409);exit('فاکتور ابطال‌شده قابل اصلاح نیست.');
+    }
+    if(!invoice_revisions_ready() || !invoice_payment_ledger_ready()){
+        http_response_code(503);exit('ساختار اصلاحیه مالی آماده نیست.');
+    }
+    render_invoice_revision_form($tenant,$invoice,true);
+    exit;
+}
 if ($page==='driver_lookup') {
     require_login(); tenant_id();
     if (!can('customers.view') && !can('invoices.create')) { http_response_code(403); exit; }
@@ -1536,9 +1561,7 @@ function render_invoice_edit_dialog(int $tenant,array $invoice,array $payments=[
             .'<div class="dialog-actions"><button type="submit">ذخیره پرداخت</button></div></form></section>';
     }
     if($canRevise){
-        echo '<div data-invoice-panel="amount" hidden>';
-        render_invoice_revision_form($tenant,$invoice,true);
-        echo '</div>';
+        echo '<div data-invoice-panel="amount" hidden><div class="invoice-edit-section" data-invoice-amount-url="?page=invoice_manager&amp;amount_editor=1&amp;invoice_id='.$id.'"><p class="muted" role="status">برای نمایش فرم اصلاح مبلغ، این بخش را انتخاب کنید.</p></div></div>';
     } else {
         $message=!can('finance.reconcile')
             ? 'برای اصلاح مبلغ، دسترسی تطبیق مالی لازم است.'
