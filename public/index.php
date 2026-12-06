@@ -1525,48 +1525,22 @@ function finish_invoice_creation(int $invoiceId): never {
 }
 
 /** One edit dialog shared by the recent-invoices and invoice-manager screens. */
+/** One continuous edit form; the detailed document is fetched when opened. */
 function render_invoice_edit_dialog(int $tenant,array $invoice,array $payments=[]): void {
-    if (!can('invoices.payment_edit')) return;
+    if(!can('invoices.payment_edit'))return;
     $id=(int)$invoice['id'];
-    $date=(string)(($invoice['invoice_date']??null) ?: substr((string)$invoice['created_at'],0,10));
+    $date=(string)(($invoice['invoice_date']??null)?:substr((string)$invoice['created_at'],0,10));
     $dialog='invoiceEditor'.$id;
-    echo ' <button type="button" class="small secondary" data-dialog-open="'.e($dialog).'">ویرایش فاکتور</button>';
-    echo '<dialog class="app-dialog invoice-payment-edit-dialog invoice-editor-compact" id="'.e($dialog).'" aria-label="ویرایش فاکتور" data-invoice-editor>';
-    echo '<header class="invoice-editor-header"><div><span class="invoice-editor-eyebrow">مدیریت اسناد مالی</span><h2>ویرایش فاکتور <small>شماره '.e((string)($invoice['invoice_number']??$id)).'</small></h2></div><button type="button" class="secondary invoice-editor-close" data-dialog-close aria-label="بستن پنجره">×</button></header>';
-    $canRevise=can('finance.reconcile') && invoice_payment_ledger_ready() && invoice_revisions_ready();
-    echo '<nav class="invoice-editor-tabs'.($canRevise?' has-amount-tab':'').'" aria-label="بخش‌های ویرایش فاکتور"><button type="button" class="invoice-editor-tab" data-invoice-tab="date" aria-selected="true">تاریخ فاکتور</button>'
-        .($canRevise?'<button type="button" class="invoice-editor-tab" data-invoice-tab="amount" aria-selected="false">مبلغ و اقلام</button>':'')
-        .'<button type="button" class="invoice-editor-tab" data-invoice-tab="payment" aria-selected="false">اطلاعات پرداخت</button></nav>';
-    echo '<div class="invoice-editor-body"><section class="invoice-edit-section" data-invoice-panel="date"><h3>اصلاح تاریخ فاکتور</h3><form method="post" class="stack">'.csrf_field()
-        .'<input type="hidden" name="action" value="edit_invoice_date">'
-        .'<input type="hidden" name="invoice_id" value="'.e((string)$id).'">'
-        .'<label>تاریخ فاکتور<span class="jalali-field">'
-        .'<input type="hidden" name="invoice_date" data-jalali-iso value="'.e($date).'">'
-        .'<button type="button" class="secondary jalali-picker-button" data-jalali-open>انتخاب تاریخ</button>'
-        .'</span></label>'
-        .'<p class="invoice-editor-help">تاریخ ثبت و زمان دریافت وجه تغییر نمی‌کنند؛ دوره مالی بررسی می‌شود.</p>'
-        .'<label>دلیل تغییر تاریخ<textarea name="reason" minlength="5" maxlength="500" required></textarea></label>'
-        .'<div class="dialog-actions"><button type="submit">ذخیره تاریخ فاکتور</button></div></form></section>';
-    if (invoice_payment_ledger_ready() && $payments) {
-        echo '<section class="invoice-edit-section" data-invoice-panel="payment" hidden><h3>اصلاح تراکنش‌های پرداخت</h3>';
-        render_invoice_payment_replace_dialog($tenant,$id,(int)$invoice['total_amount'],$payments,true);
-        echo '</section>';
-    } elseif (!invoice_payment_ledger_ready() && isset($invoice['payment_type'])) {
-        echo '<section class="invoice-edit-section" data-invoice-panel="payment" hidden><h3>اطلاعات پرداخت</h3><form method="post" class="stack">'.csrf_field()
-            .'<input type="hidden" name="action" value="edit"><input type="hidden" name="invoice_id" value="'.e((string)$id).'">'
-            .'<label>نوع پرداخت<select name="payment_type"><option value="cash"'.($invoice['payment_type']==='cash'?' selected':'').'>نقدی</option>'
-            .'<option value="pos"'.($invoice['payment_type']==='pos'?' selected':'').'>کارتخوان</option></select></label>'
-            .'<label>کد پیگیری<input name="pos_ref" maxlength="120" value="'.e((string)($invoice['pos_ref']??'')).'"></label>'
-            .'<label>دلیل اصلاح<textarea name="reason" minlength="5" maxlength="500" required></textarea></label>'
-            .'<div class="dialog-actions"><button type="submit">ذخیره پرداخت</button></div></form></section>';
-    }
+    $canRevise=can('finance.reconcile')&&invoice_payment_ledger_ready()&&invoice_revisions_ready();
+    echo '<button type="button" class="small secondary" data-dialog-open="'.e($dialog).'">ویرایش فاکتور</button>';
+    echo '<dialog class="app-dialog invoice-editor-compact invoice-editor-unified" id="'.e($dialog).'" aria-label="ویرایش فاکتور" data-invoice-editor>';
+    echo '<header class="invoice-editor-header"><div><span class="invoice-editor-eyebrow">ویرایش یکپارچه سند</span><h2>فاکتور شماره '.e((string)($invoice['invoice_number']??$id)).'</h2><p class="muted">تمام اقلام و دریافت‌ها در یک فرم؛ ثبت نهایی با دلیل و مستند</p></div><button type="button" class="secondary invoice-editor-close" data-dialog-close aria-label="بستن پنجره">×</button></header>';
+    echo '<div class="invoice-editor-body">';
     if($canRevise){
-        echo '<div data-invoice-panel="amount" hidden><div class="invoice-edit-section" data-invoice-amount-url="?page=invoice_manager&amp;amount_editor=1&amp;invoice_id='.$id.'"><p class="muted" role="status">برای نمایش فرم اصلاح مبلغ، این بخش را انتخاب کنید.</p></div></div>';
-    } else {
-        $message=!can('finance.reconcile')
-            ? 'برای اصلاح مبلغ، دسترسی تطبیق مالی لازم است.'
-            : 'برای اصلاح مبلغ فاکتور، ساختار اصلاحیه مالی (مهاجرت‌های ۰۱۶ و ۰۳۳) باید فعال باشد.';
-        echo '<p class="invoice-editor-help">'.e($message).'</p>';
+        echo '<section class="invoice-edit-section invoice-editor-date"><h3>تاریخ فاکتور</h3><div class="jalali-field" data-unified-invoice-date><input type="hidden" data-jalali-iso value="'.e($date).'"><button type="button" class="secondary jalali-picker-button" data-jalali-open>انتخاب تاریخ فاکتور</button></div></section>';
+        echo '<div data-invoice-amount-url="?page=invoice_manager&amp;amount_editor=1&amp;invoice_id='.$id.'" data-invoice-unified-load><p class="muted" role="status">با بازکردن پنجره، اطلاعات سند بارگذاری می‌شود.</p></div>';
+    }else{
+        echo '<p class="alert error">ویرایش کامل فاکتور نیازمند دسترسی اصلاح اسناد مالی و نصب مهاجرت‌های ۰۱۶ و ۰۳۳ است. اطلاعات فعلی بدون تغییر باقی می‌ماند.</p>';
     }
     echo '</div></dialog>';
 }
