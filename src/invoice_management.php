@@ -430,8 +430,8 @@ function render_invoice_management(int $tenant): void {
     $advancedSelected=$f['status']!==''||$f['settlement']!==''||$f['user_id']!==''||$f['sort']!=='date'||$f['direction']!=='desc'||$f['size']!==20;
     echo '</div><details class="manager-advanced-filters"'.($advancedSelected?' open':'').'><summary>فیلترهای بیشتر: وضعیت، تسویه، صادرکننده و مرتب‌سازی</summary><div class="form-grid manager-filter-secondary">';
     foreach ([
-        'status'=>['وضعیت سند'=>[''=>'همه','valid'=>'معتبر','void'=>'ابطال‌شده']],
-        'settlement'=>['تسویه'=>[''=>'همه','paid'=>'تسویه‌شده','due'=>'دارای مانده']],
+        'status'=>['وضعیت سند',[''=>'همه','valid'=>'معتبر','void'=>'ابطال‌شده']],
+        'settlement'=>['تسویه',[''=>'همه','paid'=>'تسویه‌شده','due'=>'دارای مانده']],
     ] as $key=>$definition) {
         [$label,$options]=$definition;
         echo '<label>'.e($label).'<select name="'.$key.'">';
