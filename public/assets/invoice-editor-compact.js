@@ -8,14 +8,15 @@ document.addEventListener('DOMContentLoaded',()=>{
     const preview=form.querySelector('[data-revision-preview]');
     if(!total||!preview)return;
     const number=value=>{
-      const ascii=String(value??'').replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776))
+      const ascii=String(value??'').trim().replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776))
         .replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632))
-        .replace(/[,٬،\s]/g,'');
-      return /^\d+$/.test(ascii)?BigInt(ascii):null;
+        .replace(/[٬،]/g,',');
+      if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(ascii))return null;
+      return BigInt(ascii.replace(/,/g,''));
     };
     const format=new Intl.NumberFormat('fa-IR');
     let explicitlyEdited=false;
-    const refresh=()=>{
+    const refresh=(syncTotal=false)=>{
       let sum=0n,last=null,invalid=false;
       form.querySelectorAll('tbody tr').forEach(row=>{
         if(row.querySelector('[name$="[remove]"]')?.checked)return;
@@ -27,7 +28,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         if(price===null){invalid=true;return;}
         sum+=price;last={price,service};
       });
-      if(!explicitlyEdited&&!invalid)total.value=format.format(sum);
+      if(syncTotal&&!explicitlyEdited&&!invalid)total.value=format.format(sum);
       const desired=number(total.value);
       if(invalid||desired===null||desired<=0n){
         preview.textContent='مبلغ معتبر و مثبت وارد کنید؛ مبلغ تمام اقلام نیز باید عددی باشد.';
@@ -53,9 +54,9 @@ document.addEventListener('DOMContentLoaded',()=>{
     };
     total.addEventListener('input',()=>{explicitlyEdited=true;refresh();});
     form.querySelectorAll('tbody input,tbody select').forEach(field=>
-      field.addEventListener('input',refresh));
+      {field.addEventListener('input',()=>refresh(true));field.addEventListener('change',()=>refresh(true));});
     form.querySelectorAll('tbody input[type="checkbox"]').forEach(field=>
-      field.addEventListener('change',refresh));
+      field.addEventListener('change',()=>refresh(true)));
     refresh();
   });
   document.querySelectorAll('[data-invoice-editor]').forEach(dialog=>{
