@@ -1,6 +1,63 @@
 /* Focused, accessible tabs for the unified invoice editor (date/payment).
    The dialog remains one modal: changing tabs never submits financial data. */
 document.addEventListener('DOMContentLoaded',()=>{
+  // Keep the new total editable while preserving the explicit item ledger.
+  // The backend reconciles a total-only change against the last included item.
+  document.querySelectorAll('form[data-invoice-revision-form]').forEach(form=>{
+    const total=form.querySelector('[data-revision-total]');
+    const preview=form.querySelector('[data-revision-preview]');
+    if(!total||!preview)return;
+    const number=value=>{
+      const ascii=String(value??'').replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776))
+        .replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632))
+        .replace(/[,٬،\s]/g,'');
+      return /^\d+$/.test(ascii)?BigInt(ascii):null;
+    };
+    const format=new Intl.NumberFormat('fa-IR');
+    let explicitlyEdited=false;
+    const refresh=()=>{
+      let sum=0n,last=null,invalid=false;
+      form.querySelectorAll('tbody tr').forEach(row=>{
+        if(row.querySelector('[name$="[remove]"]')?.checked)return;
+        const service=row.querySelector('[name$="[service_id]"]')?.value||'';
+        const title=row.querySelector('[name$="[title]"]')?.value.trim()||'';
+        const priceInput=row.querySelector('[name$="[price]"]');
+        if(!priceInput||(!service&&!title&&!priceInput.value.trim()))return;
+        const price=number(priceInput.value);
+        if(price===null){invalid=true;return;}
+        sum+=price;last={price,service};
+      });
+      if(!explicitlyEdited&&!invalid)total.value=format.format(sum);
+      const desired=number(total.value);
+      if(invalid||desired===null||desired<=0n){
+        preview.textContent='مبلغ معتبر و مثبت وارد کنید؛ مبلغ تمام اقلام نیز باید عددی باشد.';
+        total.setCustomValidity('مبلغ فاکتور نامعتبر است.');
+        return;
+      }
+      const difference=desired-sum;
+      if(difference!==0n&&(!last||last.price+difference<=0n)){
+        preview.textContent='مبلغ جدید از مجموع سایر اقلام کمتر است؛ ابتدا یکی از اقلام را اصلاح کنید.';
+        total.setCustomValidity('مبلغ کل با حداقل مبلغ قابل ثبت اقلام سازگار نیست.');
+        return;
+      }
+      total.setCustomValidity('');
+      if(!difference){
+        preview.textContent='جمع اقلام با مبلغ کل برابر است: '+format.format(desired)+' تومان.';
+      }else{
+        const sign=difference>0n?'افزایش':'کاهش';
+        preview.textContent='مبلغ آخرین قلم '+sign+' می‌یابد: '+format.format(last.price)+
+          ' ← '+format.format(last.price+difference)+' تومان. '+
+          (last.service?'برای تغییر تعرفه خدمت، تأیید استثنا الزامی است.':'')+
+          ' دریافت‌های قبلی دست‌نخورده باقی می‌مانند.';
+      }
+    };
+    total.addEventListener('input',()=>{explicitlyEdited=true;refresh();});
+    form.querySelectorAll('tbody input,tbody select').forEach(field=>
+      field.addEventListener('input',refresh));
+    form.querySelectorAll('tbody input[type="checkbox"]').forEach(field=>
+      field.addEventListener('change',refresh));
+    refresh();
+  });
   document.querySelectorAll('[data-invoice-editor]').forEach(dialog=>{
     const tabs=[...dialog.querySelectorAll('[data-invoice-tab]')];
     const panels=[...dialog.querySelectorAll('[data-invoice-panel]')];
