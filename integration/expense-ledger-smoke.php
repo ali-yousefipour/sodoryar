@@ -367,6 +367,50 @@ integration_assert((int)query('SELECT SUM(amount) FROM bank_reconciliation_links
 integration_assert(bank_receipt_is_matched($companyA,$bankPayment),'Matched POS receipt not locked');
 echo "PASS: bank destination snapshots, rerunnable migration, statement idempotency, partial allocation and over-allocation rejection.\n";
 
+/* Regression: unmatched historical POS, optional void refunds and cash-shift
+ * migration gaps are not actual financial mismatches. A broken item sum is. */
+$auditDay=date('Y-m-d');
+$auditFixtureIds=[];
+$legacyPos=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',
+    [$companyA,'CI-LEGACY-POS-AUDIT',$customerA,$userA,600,'pos',$auditDay,$branch]);
+$auditFixtureIds[]=$legacyPos;
+query("INSERT INTO invoice_items(company_id,invoice_id,service_id,service_title,price) VALUES(?,?,NULL,'Legacy POS item',600)",[$companyA,$legacyPos]);
+query("INSERT INTO invoice_payments(company_id,invoice_id,payment_method,amount,paid_at,created_by,legacy_invoice_id,branch_id) VALUES(?,?,'pos',600,NOW(),?,?,?)",
+    [$companyA,$legacyPos,$userA,$legacyPos,$branch]);
+$modernPos=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',
+    [$companyA,'CI-PENDING-BANK-AUDIT',$customerA,$userA,700,'pos',$auditDay,$branch]);
+$auditFixtureIds[]=$modernPos;
+query("INSERT INTO invoice_items(company_id,invoice_id,service_id,service_title,price) VALUES(?,?,NULL,'Pending POS item',700)",[$companyA,$modernPos]);
+query("INSERT INTO invoice_payments(company_id,invoice_id,payment_method,amount,terminal_id,tracking_number,paid_at,created_by,branch_id) VALUES(?,?,'pos',700,?,'CI-PENDING-BANK',NOW(),?,?)",
+    [$companyA,$modernPos,$bankTerminal,$userA,$branch]);
+$optionalVoid=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',
+    [$companyA,'CI-OPTIONAL-VOID-AUDIT',$customerA,$userA,500,'cash',$auditDay,$branch]);
+$auditFixtureIds[]=$optionalVoid;
+query("INSERT INTO invoice_payments(company_id,invoice_id,payment_method,amount,paid_at,created_by,legacy_invoice_id,branch_id) VALUES(?,?,'cash',500,NOW(),?,?,?)",
+    [$companyA,$optionalVoid,$userA,$optionalVoid,$branch]);
+query("INSERT INTO invoice_voids(invoice_id,company_id,voided_by,reason) VALUES(?,?,?,'CI optional refund not posted')",
+    [$optionalVoid,$companyA,$userA]);
+$trueMismatch=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',
+    [$companyA,'CI-ACTUAL-MISMATCH',$customerA,$userA,900,'cash',$auditDay,$branch]);
+$auditFixtureIds[]=$trueMismatch;
+query("INSERT INTO invoice_items(company_id,invoice_id,service_id,service_title,price) VALUES(?,?,NULL,'Real item discrepancy',800)",
+    [$companyA,$trueMismatch]);
+$controlAudit=financial_control_exceptions($companyA,['date_from'=>$auditDay,'date_to'=>$auditDay,'branch_id'=>''],200);
+foreach(['CI-LEGACY-POS-AUDIT','CI-PENDING-BANK-AUDIT','CI-OPTIONAL-VOID-AUDIT'] as $name)
+    integration_assert(!array_filter($controlAudit,static fn($issue)=>$issue['invoice']===$name),
+        'Normal historical/pending/refund-optional invoice incorrectly marked as a mismatch: '.$name);
+integration_assert((bool)array_filter($controlAudit,static fn($issue)=>
+    $issue['invoice']==='CI-ACTUAL-MISMATCH' && $issue['kind']==='عدم تطابق اقلام و جمع فاکتور'),
+    'True item-ledger mismatch must remain visible as an actionable control issue');
+query('DELETE FROM invoice_voids WHERE company_id=? AND invoice_id=?',[$companyA,$optionalVoid]);
+foreach($auditFixtureIds as $fixtureId){
+    query('DELETE FROM invoice_payments WHERE company_id=? AND invoice_id=?',[$companyA,$fixtureId]);
+    query('DELETE FROM invoice_items WHERE company_id=? AND invoice_id=?',[$companyA,$fixtureId]);
+    query('DELETE FROM invoices WHERE company_id=? AND id=?',[$companyA,$fixtureId]);
+}
+echo "PASS: no false discrepancies for legacy receipts, pending bank matches and optional refunds; true mismatch retained.\n";
+
+
 foreach([1,2] as $pass)apply_sql_fixture($root.'/database/migrations/035_invoice_credit_refunds.sql');
 integration_assert(invoice_credit_refunds_ready(),'Credit refund schema missing');
 $creditRegister=insert_fixture('INSERT INTO cash_registers(company_id,branch_id,name) VALUES(?,?,?)',[$companyA,$branch,'CI credit refund register']);
