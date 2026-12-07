@@ -966,7 +966,7 @@ def main() -> None:
         revision_form.locator('button[type="submit"]').click()
         revision_history=manager_a.locator('section.card').filter(has_text='اصلاحیه‌های مالی فاکتور')
         expect(revision_history).to_contain_text('۵۵٬۰۰۰')
-        expect(revision_history).to_contain_text('CI FINANCE-REVISION-001')
+        expect(revision_history).to_contain_text('CI FINANCE-REVISION-۰۰۱')
         evidence_link=revision_history.locator('a[href*="revision_evidence="]').first
         expect(evidence_link).to_be_visible()
         evidence_url=evidence_link.get_attribute('href').replace('&amp;','&')
