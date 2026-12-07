@@ -946,6 +946,17 @@ def main() -> None:
             'اصلاح آزمون یکپارچه مبلغ فاکتور و کنترل سند مالی'
         )
         revision_form.locator('input[name="evidence_reference"]').fill('CI FINANCE-REVISION-001')
+        evidence_bytes=(
+            b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"
+            b"trailer\n<< /Root 1 0 R >>\n%%EOF\n"
+        )
+        evidence_input=revision_form.locator('input[name="revision_evidence"]')
+        expect(evidence_input).to_have_count(1)
+        evidence_input.set_input_files({
+            "name":"finance-revision-evidence.pdf",
+            "mimeType":"application/pdf",
+            "buffer":evidence_bytes
+        })
         corrected_collection=revision_form.locator('input[name="payments[0][amount]"]')
         expect(corrected_collection).to_be_editable()
         corrected_collection.fill('۴۰۰۰۰')
@@ -953,7 +964,18 @@ def main() -> None:
         expect(revision_form.locator('[data-revision-balance]')).to_contain_text('۱۵٬۰۰۰')
         manager_a.once('dialog',lambda dialog:dialog.accept())
         revision_form.locator('button[type="submit"]').click()
-        expect(manager_a.locator('section.card').filter(has_text='اصلاحیه‌های مالی فاکتور')).to_contain_text('۵۵٬۰۰۰')
+        revision_history=manager_a.locator('section.card').filter(has_text='اصلاحیه‌های مالی فاکتور')
+        expect(revision_history).to_contain_text('۵۵٬۰۰۰')
+        expect(revision_history).to_contain_text('CI FINANCE-REVISION-001')
+        evidence_link=revision_history.locator('a[href*="revision_evidence="]').first
+        expect(evidence_link).to_be_visible()
+        evidence_url=evidence_link.get_attribute('href').replace('&amp;','&')
+        evidence_response=context_a.request.get(f"{ORIGIN}/{evidence_url.lstrip('/')}")
+        assert evidence_response.status==200, "Authorized evidence download failed"
+        assert evidence_response.body()==evidence_bytes, "Supporting document bytes changed"
+        assert evidence_response.headers.get('content-type','').startswith('application/pdf')
+        forbidden=context_b.request.get(f"{ORIGIN}/{evidence_url.lstrip('/')}")
+        assert forbidden.status in (403,404), "Foreign company can access private invoice evidence"
         expect(manager_a.locator('section.card').filter(has_text='خدمات دریافتی')).to_contain_text('۵۵٬۰۰۰')
         manager_a.goto(f"{ORIGIN}/?page=receipt&id={cash_id}")
         expect(manager_a.locator('.receipt')).to_contain_text('۵۵٬۰۰۰')
