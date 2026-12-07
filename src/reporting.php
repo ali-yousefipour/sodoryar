@@ -301,7 +301,10 @@ function financial_control_exceptions(int $tenant,array $filter,int $limit=100):
         $bad=query("SELECT i.invoice_number,p.id,p.amount FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id".$cashboxJoins." WHERE p.company_id=? AND p.voided_at IS NULL AND p.paid_at>=? AND p.paid_at<? AND (".$invalidCash."(p.payment_method='pos' AND p.terminal_id IS NULL AND p.legacy_invoice_id IS NULL))".$paymentScope.$active." ORDER BY p.id DESC LIMIT ".(int)$limit,[$tenant,$dateFrom.' 00:00:00',$toExclusive.' 00:00:00'])->fetchAll();
         foreach($bad as $row)$issues[]=['kind'=>'منبع دریافت ناقص یا مغایر','invoice'=>$row['invoice_number'],'detail'=>'رسید '.fa_digits((string)$row['id']).' — '.money_toman($row['amount'])];
     }
-    $items=query('SELECT i.invoice_number,i.total_amount,COALESCE(SUM(it.price),0) item_total FROM invoices i LEFT JOIN invoice_items it ON it.company_id=i.company_id AND it.invoice_id=i.id WHERE i.company_id=? AND i.invoice_date>=? AND i.invoice_date<?'.$scope.$active.' GROUP BY i.id,i.invoice_number,i.total_amount HAVING item_total<>i.total_amount ORDER BY i.id DESC LIMIT '.(int)$limit,[$tenant,$dateFrom,$toExclusive])->fetchAll();
+    // Legacy invoices may legitimately have no invoice_items snapshot. Zero
+    // rows are missing detail, not evidence that a recorded total is wrong.
+    // Only compare amounts when at least one item was actually recorded.
+    $items=query('SELECT i.invoice_number,i.total_amount,COALESCE(SUM(it.price),0) item_total FROM invoices i LEFT JOIN invoice_items it ON it.company_id=i.company_id AND it.invoice_id=i.id WHERE i.company_id=? AND i.invoice_date>=? AND i.invoice_date<?'.$scope.$active.' GROUP BY i.id,i.invoice_number,i.total_amount HAVING COUNT(it.id)>0 AND item_total<>i.total_amount ORDER BY i.id DESC LIMIT '.(int)$limit,[$tenant,$dateFrom,$toExclusive])->fetchAll();
     foreach($items as $row)$issues[]=['kind'=>'عدم تطابق اقلام و جمع فاکتور','invoice'=>$row['invoice_number'],'detail'=>'اقلام '.money_toman($row['item_total']).' / فاکتور '.money_toman($row['total_amount'])];
     // An unmatched POS transaction is pending reconciliation, not proof of
     // an accounting mismatch. Migration 034 intentionally has no historical
