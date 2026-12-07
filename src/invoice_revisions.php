@@ -162,6 +162,21 @@ function invoice_revision_save(int $tenant,int $invoiceId,array $input): void {
         if(!$after||$total<=0)throw new RuntimeException('حداقل یک آیتم معتبر لازم است.');
         [$after,$total]=invoice_revision_reconcile_total($after,$total,$input['total_amount']??'',(bool)$override);
         $paymentChanges=invoice_revision_correct_receipts($tenant,$invoiceId,$input['payments']??null,$reason);
+        // Keep monetary before/after visible in the immutable revision history,
+        // in addition to the complete structured audit record below.
+        $amountCorrections=[];
+        foreach($paymentChanges as $change){
+            if((int)$change['before']['amount']===(int)$change['after']['amount'])continue;
+            $amountCorrections[]='رسید '.(int)$change['before']['id'].': '
+                .(int)$change['before']['amount'].' ← '.(int)$change['after']['amount'];
+        }
+        if($amountCorrections){
+            $summary=' | اصلاح مبالغ دریافت: '.implode('؛ ',array_slice($amountCorrections,0,6));
+            if(count($amountCorrections)>6)$summary.='؛ و '.(count($amountCorrections)-6).' رسید دیگر';
+            if(mb_strlen($storedReason.$summary)>500)
+                throw new RuntimeException('برای ثبت سابقه قبل و بعد مبالغ، توضیح اصلاحیه را کوتاه‌تر کنید.');
+            $storedReason.=$summary;
+        }
         $paid=invoice_payment_totals($tenant,$invoiceId,(int)$invoice['total_amount'])['paid'];
         // An overpayment becomes a customer credit, never a fictitious cash movement.
         query('INSERT INTO invoice_revisions(company_id,invoice_id,actor_id,request_key,request_hash,before_total,after_total,before_date,after_date,before_items,after_items,reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[$tenant,$invoiceId,$actor,$key,$hash,$invoice['total_amount'],$total,$beforeDate,$date,json_encode($before,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),json_encode($after,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$storedReason]);
