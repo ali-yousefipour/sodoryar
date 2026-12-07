@@ -290,7 +290,7 @@ function invoice_followup_record(int $tenant,int $invoiceId,int $creator,array $
 /** Corrections are not new collections. Keep receipt identity, timestamp, creator and shift.
  * Caller holds invoice lock and transaction; each original receipt is edited once.
  */
-function correct_invoice_payment_rows(int $tenant,int $invoiceId,array $old,array $replacement,string $reason): array {
+function correct_invoice_payment_rows(int $tenant,int $invoiceId,array $old,array $replacement,string $reason,bool $allowAmountChange=false): array {
     if(!db()->inTransaction())throw new LogicException('Receipt correction requires a transaction.');
     if(invoice_void_refunds_ready()&&query('SELECT id FROM invoice_void_refunds WHERE company_id=? AND invoice_id=? LIMIT 1',[$tenant,$invoiceId])->fetch())throw new RuntimeException('دریافت دارای سند استرداد قابل اصلاح نیست.');
     if(!$old || count($old)!==count($replacement))throw new RuntimeException('تعداد تراکنش‌های قبلی در اصلاح فیش قابل تغییر نیست.');
@@ -299,14 +299,18 @@ function correct_invoice_payment_rows(int $tenant,int $invoiceId,array $old,arra
     $seen=[];$changes=[];
     foreach($old as $index=>$before){
         $after=$replacement[$index];
-        if((int)$before['amount']!==(int)$after['amount'])throw new RuntimeException('مبلغ دریافت قبلی در اصلاح مشخصات فیش قابل تغییر نیست.');
+        $amountBefore=invoice_checked_total($before['amount']);
+        $amountAfter=invoice_checked_total($after['amount']);
+        $amountChanged=$amountBefore!==$amountAfter;
+        if($amountChanged&&!$allowAmountChange)throw new RuntimeException('اصلاح مبلغ دریافت فقط از طریق اصلاحیه مالی مستند مجاز است.');
+        if($amountChanged&&!can('finance.reconcile'))throw new RuntimeException('اصلاح مبلغ دریافت نیازمند مجوز تطبیق مالی است.');
         $paidAt=(string)$before['paid_at'];
         accounting_assert_write_open($tenant,substr($paidAt,0,10));
         $terminal=$after['terminal']??null;
         if(function_exists('bank_reconciliation_ready')&&bank_reconciliation_ready()){
             $changedMethod=$before['payment_method']!==$after['method']||(int)($before['terminal_id']??0)!==(int)($terminal??0);
             $changedReference=(string)($before['tracking_number']??'')!==(string)($after['tracking']??'')||(string)($before['reference_number']??'')!==(string)($after['reference']??'');
-            if(bank_receipt_is_matched($tenant,(int)$before['id'])&&($changedMethod||$changedReference))throw new RuntimeException('دریافت تطبیق‌یافته با بانک قابل تغییر مستقیم نیست.');
+            if(bank_receipt_is_matched($tenant,(int)$before['id'])&&($changedMethod||$changedReference||$amountChanged))throw new RuntimeException('مبلغ یا مشخصات دریافت تطبیق‌یافته با بانک قابل تغییر مستقیم نیست؛ ابتدا مغایرت را از گردش تطبیق بانکی اصلاح کنید.');
             if($changedMethod&&query('SELECT payment_id FROM invoice_payment_bank_snapshot WHERE company_id=? AND payment_id=?',[$tenant,$before['id']])->fetch())throw new RuntimeException('مقصد بانکی مستند دریافت قابل تغییر مستقیم نیست.');
         }
         if(function_exists('branches_ready')&&branches_ready()){
@@ -314,6 +318,11 @@ function correct_invoice_payment_rows(int $tenant,int $invoiceId,array $old,arra
             if(!$receipt)throw new RuntimeException('دریافت اولیه یافت نشد.');
             branch_require($tenant,(int)user()['id'],$receipt['branch_id']);
             $newShift=$receipt['cash_shift_id'];
+            if($amountChanged&&$before['payment_method']==='cash'&&$receipt['cash_shift_id']!==null){
+                $cashStatus=query('SELECT status FROM cash_shifts WHERE company_id=? AND id=? FOR UPDATE',
+                    [$tenant,$receipt['cash_shift_id']])->fetchColumn();
+                if($cashStatus!=='open')throw new RuntimeException('صندوق این فیش تسویه یا بسته شده است؛ تغییر مبلغ فقط با سند تعدیل صندوق مجاز است.');
+            }
             if($before['payment_method']!==$after['method']){
                 if($after['method']==='cash'){
                     $historical=query("SELECT s.id FROM cash_shifts s JOIN cash_registers r ON r.id=s.register_id AND r.company_id=s.company_id WHERE s.company_id=? AND s.operator_id=? AND r.branch_id=? AND s.status='open' AND s.started_at<=? ORDER BY s.id DESC LIMIT 1 FOR UPDATE",[$tenant,$receipt['created_by'],$receipt['branch_id'],$paidAt])->fetch();
@@ -333,18 +342,18 @@ function correct_invoice_payment_rows(int $tenant,int $invoiceId,array $old,arra
             $seen[$key]=true;
         }
         assert_unique_invoice_pos_receipt($tenant,$after,$paidAt,$invoiceId);
-        $new=['id'=>(int)$before['id'],'payment_method'=>$after['method'],'amount'=>(int)$after['amount'],'terminal_id'=>$terminal,'tracking_number'=>$after['tracking']!==''?$after['tracking']:null,'reference_number'=>$after['reference']!==''?$after['reference']:null,'paid_at'=>$paidAt];
+        $new=['id'=>(int)$before['id'],'payment_method'=>$after['method'],'amount'=>$amountAfter,'terminal_id'=>$terminal,'tracking_number'=>$after['tracking']!==''?$after['tracking']:null,'reference_number'=>$after['reference']!==''?$after['reference']:null,'paid_at'=>$paidAt];
         if(isset($receipt)){$before['cash_shift_id']=$receipt['cash_shift_id'];$new['cash_shift_id']=$newShift;}
         $changes[]=['before'=>$before,'after'=>$new];
     }
     foreach($changes as $change){
         $new=$change['after'];
         if(array_key_exists('cash_shift_id',$new)){
-            query('UPDATE invoice_payments SET payment_method=?,terminal_id=?,tracking_number=?,reference_number=?,cash_shift_id=? WHERE id=? AND company_id=? AND invoice_id=? AND voided_at IS NULL',[$new['payment_method'],$new['terminal_id'],$new['tracking_number'],$new['reference_number'],$new['cash_shift_id'],$new['id'],$tenant,$invoiceId]);
+            query('UPDATE invoice_payments SET payment_method=?,amount=?,terminal_id=?,tracking_number=?,reference_number=?,cash_shift_id=? WHERE id=? AND company_id=? AND invoice_id=? AND voided_at IS NULL',[$new['payment_method'],$new['amount'],$new['terminal_id'],$new['tracking_number'],$new['reference_number'],$new['cash_shift_id'],$new['id'],$tenant,$invoiceId]);
             foreach(array_unique(array_filter([$change['before']['cash_shift_id'],$new['cash_shift_id']])) as $shift)
                 if(cashbox_expected_cash($tenant,(int)$shift)<0)throw new RuntimeException('اصلاح دریافت موجب منفی شدن صندوق می‌شود.');
-        }else query('UPDATE invoice_payments SET payment_method=?,terminal_id=?,tracking_number=?,reference_number=? WHERE id=? AND company_id=? AND invoice_id=? AND voided_at IS NULL',
-            [$new['payment_method'],$new['terminal_id'],$new['tracking_number'],$new['reference_number'],$new['id'],$tenant,$invoiceId]);
+        }else query('UPDATE invoice_payments SET payment_method=?,amount=?,terminal_id=?,tracking_number=?,reference_number=? WHERE id=? AND company_id=? AND invoice_id=? AND voided_at IS NULL',
+            [$new['payment_method'],$new['amount'],$new['terminal_id'],$new['tracking_number'],$new['reference_number'],$new['id'],$tenant,$invoiceId]);
     }
     return $changes;
 }
