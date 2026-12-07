@@ -466,6 +466,11 @@ def main() -> None:
             "Changed service tariff must require explicit consent"
         )
         expect(amount_form.locator('[data-revision-balance]')).to_contain_text('۴۰٬۰۰۰')
+        received_editor=amount_form.locator('input[name="payments[0][amount]"]')
+        expect(received_editor).to_be_editable()
+        received_editor.fill('۱۲۰۰۰')
+        expect(amount_form.locator('[data-revision-receipt-summary]')).to_contain_text('۱۲٬۰۰۰')
+        expect(amount_form.locator('[data-revision-balance]')).to_contain_text('۴۳٬۰۰۰')
         assert amount_form.locator('input[name="version"]').count()==1
         assert amount_form.locator('input[name="request_key"]').count()==1
         assert amount_form.locator('input[name="action"][value="revise_invoice"]').count()==1
@@ -941,12 +946,18 @@ def main() -> None:
             'اصلاح آزمون یکپارچه مبلغ فاکتور و کنترل سند مالی'
         )
         revision_form.locator('input[name="evidence_reference"]').fill('CI FINANCE-REVISION-001')
+        corrected_collection=revision_form.locator('input[name="payments[0][amount]"]')
+        expect(corrected_collection).to_be_editable()
+        corrected_collection.fill('۴۰۰۰۰')
+        expect(revision_form.locator('[data-revision-receipt-summary]')).to_contain_text('۴۰٬۰۰۰')
+        expect(revision_form.locator('[data-revision-balance]')).to_contain_text('۱۵٬۰۰۰')
         manager_a.once('dialog',lambda dialog:dialog.accept())
         revision_form.locator('button[type="submit"]').click()
         expect(manager_a.locator('section.card').filter(has_text='اصلاحیه‌های مالی فاکتور')).to_contain_text('۵۵٬۰۰۰')
         expect(manager_a.locator('section.card').filter(has_text='خدمات دریافتی')).to_contain_text('۵۵٬۰۰۰')
         manager_a.goto(f"{ORIGIN}/?page=receipt&id={cash_id}")
         expect(manager_a.locator('.receipt')).to_contain_text('۵۵٬۰۰۰')
+        expect(manager_a.locator('.receipt')).to_contain_text('۴۰٬۰۰۰')
         context_b.close()
         context_a.close()
         browser.close()
