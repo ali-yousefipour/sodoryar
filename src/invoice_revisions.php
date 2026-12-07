@@ -109,8 +109,9 @@ function invoice_revision_save(int $tenant,int $invoiceId,array $input): void {
     $override=($input['tariff_override']??'')==='1';
     $evidenceRef=trim((string)($input['evidence_reference']??''));
     if(mb_strlen($evidenceRef)>200)throw new RuntimeException('مشخصات مستند بیش از حد طولانی است.');
-    if(isset($input['evidence_reference'])&&mb_strlen($evidenceRef)<3)
-        throw new RuntimeException('شماره یا توضیح مستند اصلاحیه را وارد کنید.');
+    // Supporting reference and upload are optional; only the change reason is mandatory.
+    if($evidenceRef!==''&&mb_strlen($evidenceRef)<3)
+        throw new RuntimeException('عنوان مستند در صورت ثبت باید حداقل سه نویسه باشد.');
     $storedReason=$evidenceRef!==''?$reason.' | مستند: '.$evidenceRef:$reason;
     if(mb_strlen($storedReason)>500)throw new RuntimeException('مجموع توضیح و عنوان مستند نباید از ۵۰۰ نویسه بیشتر باشد.');
     $file=$_FILES['revision_evidence']??null;
@@ -317,9 +318,9 @@ function render_invoice_revision_form(int $tenant,array $invoice,bool $embedded=
         .'<span data-revision-balance aria-live="polite">مانده یا بستانکاری پس از اصلاح محاسبه می‌شود.</span></div></section>';
     echo '<section class="invoice-edit-card"><h3>علت و مستند اصلاحیه</h3>'
         .'<label>توضیح تغییرات <span aria-hidden="true">*</span><textarea name="reason" minlength="5" maxlength="500" required placeholder="دلیل اصلاح و اقلام تغییرکرده را توضیح دهید."></textarea></label>'
-        .'<label>شماره یا عنوان مستند <span aria-hidden="true">*</span><input name="evidence_reference" minlength="3" maxlength="200" required placeholder="مانند نامه شماره ۱۲۳ یا تأیید مدیر"></label>';
+        .'<label>شماره یا عنوان مستند (اختیاری)<input name="evidence_reference" minlength="3" maxlength="200" placeholder="در صورت وجود: نامه شماره ۱۲۳ یا تأیید مدیر"></label>';
     if(invoice_revision_evidence_ready()){
-        echo '<label>پیوست مستند (PDF یا تصویر، حداکثر ۵ مگابایت)<input type="file" name="revision_evidence" accept="application/pdf,image/jpeg,image/png"></label>';
+        echo '<label>پیوست فایل مستند (اختیاری؛ PDF یا تصویر، حداکثر ۵ مگابایت)<input type="file" name="revision_evidence" accept="application/pdf,image/jpeg,image/png"></label>';
     }else{
         echo '<p class="muted">شماره یا عنوان مستند ثبت و در لاگ مالی نگهداری می‌شود. برای پیوست فایل، مهاجرت ۰۳۶ باید نصب شود.</p>';
     }
