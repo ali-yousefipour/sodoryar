@@ -383,6 +383,10 @@ $auditFixtureIds[]=$modernPos;
 query("INSERT INTO invoice_items(company_id,invoice_id,service_id,service_title,price) VALUES(?,?,NULL,'Pending POS item',700)",[$companyA,$modernPos]);
 query("INSERT INTO invoice_payments(company_id,invoice_id,payment_method,amount,terminal_id,tracking_number,paid_at,created_by,branch_id) VALUES(?,?,'pos',700,?,'CI-PENDING-BANK',NOW(),?,?)",
     [$companyA,$modernPos,$bankTerminal,$userA,$branch]);
+$legacyNoItems=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',
+    [$companyA,'CI-LEGACY-NO-ITEMS',$customerA,$userA,600,'cash',$auditDay,$branch]);
+$auditFixtureIds[]=$legacyNoItems;
+// A historical invoice without an invoice_items snapshot is not a proven mismatch.
 $optionalVoid=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',
     [$companyA,'CI-OPTIONAL-VOID-AUDIT',$customerA,$userA,500,'cash',$auditDay,$branch]);
 $auditFixtureIds[]=$optionalVoid;
@@ -396,7 +400,7 @@ $auditFixtureIds[]=$trueMismatch;
 query("INSERT INTO invoice_items(company_id,invoice_id,service_id,service_title,price) VALUES(?,?,NULL,'Real item discrepancy',800)",
     [$companyA,$trueMismatch]);
 $controlAudit=financial_control_exceptions($companyA,['date_from'=>$auditDay,'date_to'=>$auditDay,'branch_id'=>''],200);
-foreach(['CI-LEGACY-POS-AUDIT','CI-PENDING-BANK-AUDIT','CI-OPTIONAL-VOID-AUDIT'] as $name)
+foreach(['CI-LEGACY-POS-AUDIT','CI-PENDING-BANK-AUDIT','CI-LEGACY-NO-ITEMS','CI-OPTIONAL-VOID-AUDIT'] as $name)
     integration_assert(!array_filter($controlAudit,static fn($issue)=>$issue['invoice']===$name),
         'Normal historical/pending/refund-optional invoice incorrectly marked as a mismatch: '.$name);
 integration_assert((bool)array_filter($controlAudit,static fn($issue)=>
