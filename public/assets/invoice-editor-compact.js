@@ -18,7 +18,9 @@ document.addEventListener('DOMContentLoaded',()=>{
     const preview=form.querySelector('[data-revision-preview]');
     const override=form.querySelector('input[name="tariff_override"]');
     const balance=form.querySelector('[data-revision-balance]');
-    const paid=number(form.dataset.revisionPaid||'0')??0n;
+    const originalPaid=number(form.dataset.revisionPaid||'0')??0n;
+    const paymentItems=form.querySelector('.invoice-edit-payments');
+    const receiptSummary=form.querySelector('[data-revision-receipt-summary]');
     const items=form.querySelector('[data-revision-items]');
     const file=form.querySelector('input[name="revision_evidence"]');
     if(!total||!preview||!items)return;
@@ -63,10 +65,26 @@ document.addEventListener('DOMContentLoaded',()=>{
         ? 'اختلاف '+present(diff<0n?-diff:diff)+' تومان، به آخرین قلم '+(diff<0n?'کسر':'افزوده')+' می‌شود.'
         : 'جمع اقلام با مبلغ کل فاکتور برابر است.')
         +(override?.required?' برای تغییر مبلغ یا نوع خدمت، تأیید استثنای تعرفه را انتخاب کنید.':'');
-      if(balance)balance.textContent=desired>paid
-        ? 'مانده قابل دریافت پس از اصلاح: '+present(desired-paid)+' تومان'
-        : desired<paid
-          ? 'بستانکاری پس از اصلاح: '+present(paid-desired)+' تومان'
+      let correctedPaid=0n,invalidPayment=false,correctedCount=0;
+      paymentItems?.querySelectorAll('.invoice-edit-payment').forEach(card=>{
+        const input=card.querySelector('input[name$="[amount]"]');
+        if(!input)return;
+        const amount=number(input.value);
+        if(amount===null||amount<=0n){invalidPayment=true;input.setCustomValidity('مبلغ دریافت باید عدد مثبت و معتبر باشد.');return;}
+        input.setCustomValidity('');
+        correctedPaid+=amount;
+        if(amount!==(number(card.dataset.originalAmount)||0n))correctedCount++;
+      });
+      if(invalidPayment){
+        if(balance)balance.textContent='مبلغ همه دریافت‌ها باید معتبر و بیشتر از صفر باشد.';
+        return;
+      }
+      if(receiptSummary)receiptSummary.textContent='جمع دریافت‌ها: '+present(correctedPaid)+
+        ' تومان'+(correctedCount?' (تغییر نسبت به ثبت اولیه: '+present(correctedPaid-originalPaid)+' تومان)':'');
+      if(balance)balance.textContent=desired>correctedPaid
+        ? 'مانده قابل دریافت پس از اصلاح: '+present(desired-correctedPaid)+' تومان'
+        : desired<correctedPaid
+          ? 'بستانکاری پس از اصلاح: '+present(correctedPaid-desired)+' تومان'
           : 'فاکتور پس از اصلاح تسویه است.';
     };
     total.addEventListener('input',()=>{
@@ -84,6 +102,18 @@ document.addEventListener('DOMContentLoaded',()=>{
       calculate(true);
     });
     items.addEventListener('change',()=>calculate(true));
+    paymentItems?.addEventListener('input',event=>{
+      if(event.target.matches('input[name$="[amount]"]')){
+        event.target.setCustomValidity('');
+        calculate();
+      }
+    });
+    paymentItems?.addEventListener('focusout',event=>{
+      if(event.target.matches('input[name$="[amount]"]')){
+        displayMoney(event.target);
+        calculate();
+      }
+    });
     form.querySelector('[data-revision-add-item]')?.addEventListener('click',()=>{
       const rows=[...items.querySelectorAll('[data-revision-row]')];
       if(rows.length>=100){preview.textContent='حداکثر ۱۰۰ قلم در یک اصلاحیه قابل ویرایش است.';return;}
