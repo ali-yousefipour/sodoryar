@@ -1450,7 +1450,7 @@ foreach($invoiceTerminals as $terminal): if(branches_ready()&&!in_array((int)$te
 <?php $controlIssues=financial_control_exceptions((int)$tenant,$reportFilter); ?>
 <?php $issueReviews=financial_issue_latest_reviews((int)$tenant,$controlIssues); ?>
 <section class="card"><div class="heading"><div><h2>کنترل مغایرت‌های مالی</h2>
-<p class="muted">موارد نیازمند بررسی داخلی؛ رسیدگی به مغایرت‌ها شرط ثبت قطعی دریافت نیست. در صورت انتخاب‌نکردن بازه، ۳۰ روز اخیر بررسی می‌شود.</p></div></div>
+<p class="muted">تنها خطاهای قابل بررسی در سند، رسید و گردش واقعی وجه نمایش داده می‌شوند. تطبیق بانکی در انتظار انجام، بستانکاری مشتری و استرداد اختیاری فاکتور ابطالی به‌خودی‌خود مغایرت مالی نیستند. در صورت انتخاب‌نکردن بازه، ۳۰ روز اخیر بررسی می‌شود.</p></div></div>
 <div class="table-wrap"><table><thead><tr><th>نوع مغایرت</th><th>شماره فاکتور</th><th>جزئیات</th><th>رسیدگی</th></tr></thead><tbody>
 <?php foreach($controlIssues as $issue): ?>
 <?php $issueKey=financial_issue_fingerprint((int)$tenant,$issue);$issueReview=$issueReviews[$issueKey]??null; ?>
