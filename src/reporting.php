@@ -288,18 +288,30 @@ function financial_control_exceptions(int $tenant,array $filter,int $limit=100):
                     .'؛ ارتباط سند استرداد با گردش صندوق ناقص یا مغایر است.'];
         }
     }
-    if(function_exists('branches_ready')&&branches_ready()){
-        // Cashbox tables may not exist on installations awaiting migration 018.
-        // Never reference absent tables: still audit missing POS terminals.
-        $cashboxAvailable=function_exists('cashbox_ready')&&cashbox_ready();
-        $cashboxJoins=$cashboxAvailable
-            ? ' LEFT JOIN cash_shifts s ON s.id=p.cash_shift_id AND s.company_id=p.company_id LEFT JOIN cash_registers r ON r.id=s.register_id AND r.company_id=s.company_id'
-            : '';
-        $invalidCash=$cashboxAvailable
-            ? "(p.payment_method='cash' AND p.legacy_invoice_id IS NULL AND (s.id IS NULL OR p.branch_id IS NULL OR r.branch_id IS NULL OR r.branch_id<>p.branch_id)) OR "
-            : '';
-        $bad=query("SELECT i.invoice_number,p.id,p.amount FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id".$cashboxJoins." WHERE p.company_id=? AND p.voided_at IS NULL AND p.paid_at>=? AND p.paid_at<? AND (".$invalidCash."(p.payment_method='pos' AND p.terminal_id IS NULL AND p.legacy_invoice_id IS NULL))".$paymentScope.$active." ORDER BY p.id DESC LIMIT ".(int)$limit,[$tenant,$dateFrom.' 00:00:00',$toExclusive.' 00:00:00'])->fetchAll();
-        foreach($bad as $row)$issues[]=['kind'=>'منبع دریافت ناقص یا مغایر','invoice'=>$row['invoice_number'],'detail'=>'رسید '.fa_digits((string)$row['id']).' — '.money_toman($row['amount'])];
+    // Incomplete attribution is not proof of a monetary discrepancy:
+    // historical cash receipts may have no shift and POS receipts may have
+    // no terminal. Modern branch_payment_shift() prevents such omissions.
+    // Alert only when a *recorded* cash shift demonstrably belongs to a
+    // different branch than the receipt (a real contradictory attribution).
+    if(function_exists('branches_ready')&&branches_ready()
+       &&function_exists('cashbox_ready')&&cashbox_ready()){
+        $bad=query("SELECT i.invoice_number,p.id,p.amount
+            FROM invoice_payments p
+            JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id
+            JOIN cash_shifts s ON s.id=p.cash_shift_id AND s.company_id=p.company_id
+            JOIN cash_registers r ON r.id=s.register_id AND r.company_id=s.company_id
+            WHERE p.company_id=? AND p.payment_method='cash' AND p.voided_at IS NULL
+              AND p.branch_id IS NOT NULL AND r.branch_id IS NOT NULL
+              AND r.branch_id<>p.branch_id
+              AND p.paid_at>=? AND p.paid_at<?".$paymentScope.$active."
+            ORDER BY p.id DESC LIMIT ".(int)$limit,
+            [$tenant,$dateFrom.' 00:00:00',$toExclusive.' 00:00:00'])->fetchAll();
+        foreach($bad as $row)$issues[]=[
+            'kind'=>'تعارض شعبه دریافت نقدی با صندوق',
+            'invoice'=>$row['invoice_number'],
+            'detail'=>'رسید '.fa_digits((string)$row['id']).' — '.money_toman($row['amount'])
+                .'؛ شعبه سند دریافت با شعبه صندوق ثبت‌شده متفاوت است.'
+        ];
     }
     // Legacy invoices may legitimately have no invoice_items snapshot. Zero
     // rows are missing detail, not evidence that a recorded total is wrong.
