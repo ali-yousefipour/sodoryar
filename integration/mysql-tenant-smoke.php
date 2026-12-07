@@ -174,9 +174,12 @@ apply_sql_fixture($root.'/database/migrations/022_financial_issue_reviews.sql');
 apply_sql_fixture($root.'/database/migrations/022_financial_issue_reviews.sql');
 integration_assert(financial_issue_reviews_ready(),'Financial issue review journal failed to install');
 $health=sodoryar_finance_schema_checks();
-integration_assert(count($health)===18 && count(array_filter(array_slice($health,0,7),static fn($check)=>$check['installed']))===7
-    && count(array_filter($health,static fn($check)=>$check['installed']))<18,
-    'Finance schema health must recognize all legacy stages without claiming later expense stages are installed');
+$healthLabels=array_column($health,'label');
+integration_assert(in_array('پیوست مستند اصلاحیه فاکتور (۰۳۶)',$healthLabels,true),
+    'Finance schema health must include the invoice-evidence migration status.');
+integration_assert(count($health)===19 && count(array_filter(array_slice($health,0,7),static fn($check)=>$check['installed']))===7
+    && count(array_filter($health,static fn($check)=>$check['installed']))<19,
+    'Finance schema health must recognize installed legacy stages without claiming later modules are installed.');
 
 integration_assert(invoice_followup_ready(),'Invoice follow-up schema did not migrate');
 cashbox_add_register($companyA,'CI Cash Register');
