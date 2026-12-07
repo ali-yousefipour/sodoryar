@@ -67,12 +67,14 @@ function invoice_revision_correct_receipts(int $tenant,int $invoiceId,mixed $pos
     if(!is_array($posted)||!array_is_list($posted))throw new RuntimeException('ساختار تراکنش‌ها معتبر نیست.');
     $old=get_invoice_payment_rows($tenant,$invoiceId);
     if(count($posted)!==count($old))throw new RuntimeException('تعداد دریافت‌های ثبت‌شده قابل تغییر نیست.');
-    $amountSum=0;$changed=false;
+    $newAmountSum=0;$changed=false;
     foreach($old as $i=>$row){
         $candidate=$posted[$i]??null;
         if(!is_array($candidate)||(int)($candidate['id']??0)!==(int)$row['id'])
             throw new RuntimeException('ترتیب یا شناسه رسیدهای فاکتور تغییر کرده است.');
-        $amountSum=invoice_checked_sum($amountSum,invoice_checked_total($row['amount']));
+        // Validate every requested receipt amount as an actual corrected receipt,
+        // not as a change to the invoice total or as an invented second payment.
+        $newAmountSum=invoice_checked_sum($newAmountSum,invoice_payment_amount($candidate['amount']??''));
         foreach(['method'=>'payment_method','amount'=>'amount','tracking'=>'tracking_number',
                  'reference'=>'reference_number','terminal'=>'terminal_id'] as $field=>$oldField){
             $v=trim(ascii_digits((string)($candidate[$field]??'')));
@@ -85,8 +87,8 @@ function invoice_revision_correct_receipts(int $tenant,int $invoiceId,mixed $pos
     if(!$changed)return [];
     $replacement=invoice_payment_rows(array_map(static function($row){
         unset($row['id']);return $row;
-    },$posted),$amountSum);
-    $changes=correct_invoice_payment_rows($tenant,$invoiceId,$old,$replacement,$reason);
+    },$posted),$newAmountSum);
+    $changes=correct_invoice_payment_rows($tenant,$invoiceId,$old,$replacement,$reason,true);
     $current=get_invoice_payment_rows($tenant,$invoiceId);
     $first=$current[0]??null;
     if($first){
@@ -270,14 +272,14 @@ function render_invoice_revision_form(int $tenant,array $invoice,bool $embedded=
     if(!$payments){
         echo '<p class="muted">برای این سند دریافت مالی ثبت نشده است.</p>';
     }else{
-        echo '<div class="invoice-edit-payments">';
+        echo '<p class="muted" id="receipt-amount-edit-guidance">مبلغ ثبت‌شده هر فیش قابل اصلاح است. با ثبت مستند، اصل دریافت و تغییرات قبل/بعد در سابقه مالی ثبت می‌شود. اصلاح فیش تطبیق‌یافته با بانک یا صندوق تسویه‌شده مجاز نیست.</p><div class="invoice-edit-payments">';
         foreach($payments as $i=>$p){
             $name='payments['.$i.']';$method=(string)$p['payment_method'];
             echo '<div class="invoice-edit-payment" data-original-method="'.e($method).'" data-original-terminal="'.(int)($p['terminal_id']??0).'" data-original-tracking="'.e((string)($p['tracking_number']??'')).'"><input type="hidden" name="'.$name.'[id]" value="'.(int)$p['id'].'">'
                 .'<label>روش دریافت<select name="'.$name.'[method]" data-revision-method>'
                 .'<option value="cash"'.($method==='cash'?' selected':'').'>نقدی</option>'
                 .'<option value="pos"'.($method==='pos'?' selected':'').'>کارتخوان</option></select></label>'
-                .'<label>مبلغ وصول‌شده (تومان)<input name="'.$name.'[amount]" data-money-input value="'.e((string)$p['amount']).'" readonly></label>'
+                .'<label>مبلغ دریافت‌شده (تومان)<input name="'.$name.'[amount]" data-money-input inputmode="numeric" required value="'.e((string)$p['amount']).'" aria-describedby="receipt-amount-edit-guidance"></label>'
                 .'<label>کارتخوان<select name="'.$name.'[terminal]" data-revision-terminal><option value="">بدون دستگاه</option>';
             $hasTerminal=false;
             foreach($terminals as $t){
