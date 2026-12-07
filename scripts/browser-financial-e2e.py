@@ -952,6 +952,13 @@ def main() -> None:
         )
         evidence_input=revision_form.locator('input[name="revision_evidence"]')
         expect(evidence_input).to_have_count(1)
+        assert not evidence_input.evaluate('(el) => el.required'), "Evidence upload must be optional"
+        assert not revision_form.locator('input[name="evidence_reference"]').evaluate(
+            '(el) => el.required'
+        ), "Evidence reference must be optional"
+        assert revision_form.locator('textarea[name="reason"]').evaluate(
+            '(el) => el.required'
+        ), "Reason for a financial correction must remain mandatory"
         evidence_input.set_input_files({
             "name":"finance-revision-evidence.pdf",
             "mimeType":"application/pdf",
