@@ -387,6 +387,24 @@ $legacyNoItems=insert_fixture('INSERT INTO invoices(company_id,invoice_number,cu
     [$companyA,'CI-LEGACY-NO-ITEMS',$customerA,$userA,600,'cash',$auditDay,$branch]);
 $auditFixtureIds[]=$legacyNoItems;
 // A historical invoice without an invoice_items snapshot is not a proven mismatch.
+$unassignedCash=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',
+    [$companyA,'CI-UNASSIGNED-CASH-AUDIT',$customerA,$userA,650,'cash',$auditDay,$branch]);
+$auditFixtureIds[]=$unassignedCash;
+query("INSERT INTO invoice_items(company_id,invoice_id,service_id,service_title,price) VALUES(?,?,NULL,'Unassigned cash receipt',650)",[$companyA,$unassignedCash]);
+query("INSERT INTO invoice_payments(company_id,invoice_id,payment_method,amount,paid_at,created_by,branch_id) VALUES(?,?,'cash',650,NOW(),?,?)",
+    [$companyA,$unassignedCash,$userA,$branch]);
+$unknownTerminal=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',
+    [$companyA,'CI-UNKNOWN-TERMINAL-AUDIT',$customerA,$userA,725,'pos',$auditDay,$branch]);
+$auditFixtureIds[]=$unknownTerminal;
+query("INSERT INTO invoice_items(company_id,invoice_id,service_id,service_title,price) VALUES(?,?,NULL,'Unknown terminal receipt',725)",[$companyA,$unknownTerminal]);
+query("INSERT INTO invoice_payments(company_id,invoice_id,payment_method,amount,tracking_number,paid_at,created_by,branch_id) VALUES(?,?,'pos',725,'CI-UNKNOWN-TERMINAL',NOW(),?,?)",
+    [$companyA,$unknownTerminal,$userA,$branch]);
+$crossBranchCash=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',
+    [$companyA,'CI-CROSS-BRANCH-CASH',$customerA,$userA,875,'cash',$auditDay,$branch]);
+$auditFixtureIds[]=$crossBranchCash;
+query("INSERT INTO invoice_items(company_id,invoice_id,service_id,service_title,price) VALUES(?,?,NULL,'Cross branch receipt',875)",[$companyA,$crossBranchCash]);
+query("INSERT INTO invoice_payments(company_id,invoice_id,payment_method,amount,paid_at,created_by,branch_id,cash_shift_id) VALUES(?,?,'cash',875,NOW(),?,?,?)",
+    [$companyA,$crossBranchCash,$userA,$branch,$guardShift]);
 $optionalVoid=insert_fixture('INSERT INTO invoices(company_id,invoice_number,customer_id,user_id,total_amount,payment_type,invoice_date,branch_id) VALUES(?,?,?,?,?,?,?,?)',
     [$companyA,'CI-OPTIONAL-VOID-AUDIT',$customerA,$userA,500,'cash',$auditDay,$branch]);
 $auditFixtureIds[]=$optionalVoid;
@@ -400,12 +418,15 @@ $auditFixtureIds[]=$trueMismatch;
 query("INSERT INTO invoice_items(company_id,invoice_id,service_id,service_title,price) VALUES(?,?,NULL,'Real item discrepancy',800)",
     [$companyA,$trueMismatch]);
 $controlAudit=financial_control_exceptions($companyA,['date_from'=>$auditDay,'date_to'=>$auditDay,'branch_id'=>''],200);
-foreach(['CI-LEGACY-POS-AUDIT','CI-PENDING-BANK-AUDIT','CI-LEGACY-NO-ITEMS','CI-OPTIONAL-VOID-AUDIT'] as $name)
+foreach(['CI-LEGACY-POS-AUDIT','CI-PENDING-BANK-AUDIT','CI-LEGACY-NO-ITEMS','CI-UNASSIGNED-CASH-AUDIT','CI-UNKNOWN-TERMINAL-AUDIT','CI-OPTIONAL-VOID-AUDIT'] as $name)
     integration_assert(!array_filter($controlAudit,static fn($issue)=>$issue['invoice']===$name),
         'Normal historical/pending/refund-optional invoice incorrectly marked as a mismatch: '.$name);
 integration_assert((bool)array_filter($controlAudit,static fn($issue)=>
     $issue['invoice']==='CI-ACTUAL-MISMATCH' && $issue['kind']==='عدم تطابق اقلام و جمع فاکتور'),
     'True item-ledger mismatch must remain visible as an actionable control issue');
+integration_assert((bool)array_filter($controlAudit,static fn($issue)=>
+    $issue['invoice']==='CI-CROSS-BRANCH-CASH' && $issue['kind']==='تعارض شعبه دریافت نقدی با صندوق'),
+    'A documented cash shift from the wrong branch must remain an actionable mismatch');
 query('DELETE FROM invoice_voids WHERE company_id=? AND invoice_id=?',[$companyA,$optionalVoid]);
 foreach($auditFixtureIds as $fixtureId){
     query('DELETE FROM invoice_payments WHERE company_id=? AND invoice_id=?',[$companyA,$fixtureId]);
