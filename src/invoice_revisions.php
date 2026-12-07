@@ -275,7 +275,7 @@ function render_invoice_revision_form(int $tenant,array $invoice,bool $embedded=
         echo '<p class="muted" id="receipt-amount-edit-guidance">مبلغ ثبت‌شده هر فیش قابل اصلاح است. با ثبت مستند، اصل دریافت و تغییرات قبل/بعد در سابقه مالی ثبت می‌شود. اصلاح فیش تطبیق‌یافته با بانک یا صندوق تسویه‌شده مجاز نیست.</p><div class="invoice-edit-payments">';
         foreach($payments as $i=>$p){
             $name='payments['.$i.']';$method=(string)$p['payment_method'];
-            echo '<div class="invoice-edit-payment" data-original-method="'.e($method).'" data-original-terminal="'.(int)($p['terminal_id']??0).'" data-original-tracking="'.e((string)($p['tracking_number']??'')).'"><input type="hidden" name="'.$name.'[id]" value="'.(int)$p['id'].'">'
+            echo '<div class="invoice-edit-payment" data-original-method="'.e($method).'" data-original-terminal="'.(int)($p['terminal_id']??0).'" data-original-tracking="'.e((string)($p['tracking_number']??'')).'" data-original-amount="'.e((string)$p['amount']).'"><input type="hidden" name="'.$name.'[id]" value="'.(int)$p['id'].'">'
                 .'<label>روش دریافت<select name="'.$name.'[method]" data-revision-method>'
                 .'<option value="cash"'.($method==='cash'?' selected':'').'>نقدی</option>'
                 .'<option value="pos"'.($method==='pos'?' selected':'').'>کارتخوان</option></select></label>'
@@ -296,9 +296,10 @@ function render_invoice_revision_form(int $tenant,array $invoice,bool $embedded=
         }
         echo '</div>';
     }
-    echo '<div class="invoice-edit-finance"><span>مبلغ قبلی: <strong>'.money_toman($invoice['total_amount']).'</strong></span>'
-        .'<span>مجموع دریافت واقعی: <strong>'.money_toman($paid).'</strong></span>'
-        .'<span data-revision-balance>مانده یا بستانکاری پس از اصلاح محاسبه می‌شود.</span></div></section>';
+    echo '<div class="invoice-edit-finance"><span>مبلغ قبلی فاکتور: <strong>'.money_toman($invoice['total_amount']).'</strong></span>'
+        .'<span>دریافتی قبلی: <strong>'.money_toman($paid).'</strong></span>'
+        .'<span data-revision-receipt-summary aria-live="polite">جمع دریافت‌ها پس از اصلاح محاسبه می‌شود.</span>'
+        .'<span data-revision-balance aria-live="polite">مانده یا بستانکاری پس از اصلاح محاسبه می‌شود.</span></div></section>';
     echo '<section class="invoice-edit-card"><h3>علت و مستند اصلاحیه</h3>'
         .'<label>توضیح تغییرات <span aria-hidden="true">*</span><textarea name="reason" minlength="5" maxlength="500" required placeholder="دلیل اصلاح و اقلام تغییرکرده را توضیح دهید."></textarea></label>'
         .'<label>شماره یا عنوان مستند <span aria-hidden="true">*</span><input name="evidence_reference" minlength="3" maxlength="200" required placeholder="مانند نامه شماره ۱۲۳ یا تأیید مدیر"></label>';
