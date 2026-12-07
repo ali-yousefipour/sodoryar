@@ -334,6 +334,34 @@ integration_assert($directTotals['paid']===200 && $directTotals['remaining']===2
 integration_assert((int)query('SELECT COUNT(*) FROM invoice_revisions WHERE company_id=? AND invoice_id=?',[$companyA,$directInvoice])->fetchColumn()===1,
     'Direct total correction missing financial revision audit');
 echo "PASS: direct invoice total correction preserves item ledger, receipts and audit.\n";
+
+$directBeforeReceipt=get_invoice_payment_rows($companyA,$directInvoice);
+$directInvoiceSnapshot=query('SELECT * FROM invoices WHERE company_id=? AND id=?',[$companyA,$directInvoice])->fetch();
+$correctedReceiptInput=[
+    'invoice_date'=>date('Y-m-d'),'reason'=>'CI documented correction of received cash amount',
+    'evidence_reference'=>'CI-CASH-RECEIPT-001','request_key'=>bin2hex(random_bytes(32)),
+    'version'=>invoice_revision_version($directInvoiceSnapshot,invoice_revision_items($companyA,$directInvoice)),
+    'payment_version'=>invoice_revision_payment_version($directBeforeReceipt),
+    'total_amount'=>'450','items'=>[['title'=>'CI direct total','price'=>'450','service_id'=>'']],
+    'payments'=>[[
+        'id'=>(string)$directBeforeReceipt[0]['id'],'method'=>'cash','amount'=>'۳۵۰',
+        'terminal'=>'','tracking'=>'','reference'=>''
+    ]]
+];
+invoice_revision_save($companyA,$directInvoice,$correctedReceiptInput);
+$correctedReceipt=query('SELECT amount FROM invoice_payments WHERE company_id=? AND invoice_id=?',[$companyA,$directInvoice])->fetchColumn();
+integration_assert((int)$correctedReceipt===350,'Documented receipt correction did not update stored amount');
+$directTotals=invoice_payment_totals($companyA,$directInvoice,450);
+integration_assert($directTotals['paid']===350 && $directTotals['remaining']===100 && $directTotals['credit']===0,
+    'Corrected receipt was not reflected in invoice due calculation');
+integration_assert((int)query('SELECT total_amount FROM invoices WHERE company_id=? AND id=?',[$companyA,$directInvoice])->fetchColumn()===450,
+    'Changing received amount unexpectedly modified invoice total');
+integration_assert((int)query('SELECT COUNT(*) FROM invoice_revisions WHERE company_id=? AND invoice_id=?',[$companyA,$directInvoice])->fetchColumn()===2,
+    'Documented received amount correction was not preserved as a second revision');
+integration_assert((bool)query("SELECT id FROM invoice_revisions WHERE company_id=? AND invoice_id=? AND reason LIKE '%CI-CASH-RECEIPT-001%'",
+    [$companyA,$directInvoice])->fetch(),'Correction evidence missing from revision history');
+echo "PASS: corrected receipt amount updates actual financial totals and preserves documented history.\n";
+
 // Remove the extra integration fixture before browser E2E so its expected
 // invoice counters and accounting balances remain unchanged.
 query('DELETE FROM invoice_revisions WHERE company_id=? AND invoice_id=?',[$companyA,$directInvoice]);
