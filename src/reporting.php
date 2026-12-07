@@ -222,18 +222,11 @@ function financial_control_exceptions(int $tenant,array $filter,int $limit=100):
     $paymentScope=(document_scope()==='own'?' AND p.created_by='.(int)user()['id']:'').report_branch_sql($tenant,'p.branch_id',$filter['branch_id']??($_GET['branch_id']??''));
     $issues=[];
     $active=database_table_exists('invoice_voids')?' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=i.company_id AND v.invoice_id=i.id)':'';
-    $overpaid=query(
-        'SELECT i.id,i.invoice_number,i.total_amount,COALESCE(SUM('.invoice_net_payment_sql('p').'),0) paid
-         FROM invoices i JOIN invoice_payments p ON p.invoice_id=i.id AND p.company_id=i.company_id AND p.voided_at IS NULL
-         WHERE i.company_id=? AND i.invoice_date>=? AND i.invoice_date<?'.$scope.$active.'
-         GROUP BY i.id,i.invoice_number,i.total_amount HAVING paid>i.total_amount
-         ORDER BY i.id DESC LIMIT '.(int)$limit,
-        [$tenant,$dateFrom,$toExclusive]
-    )->fetchAll();
-    foreach ($overpaid as $row) {
-        $issues[]=['kind'=>'دریافت مازاد','invoice'=>$row['invoice_number'],
-            'detail'=>'دریافتی '.money_toman($row['paid']).' در برابر مبلغ فاکتور '.money_toman($row['total_amount'])];
-    }
+    // A positive balance after reducing a fully/partially collected invoice
+    // is customer credit, not a financial mismatch. It is already reflected
+    // in the dashboard's credit_total and customer-credit refund workflow.
+    // The audit still checks for actual mismatches in the underlying items,
+    // cash movements and duplicate POS receipts.
     $missingTracking=query(
         'SELECT i.invoice_number,p.id,p.amount FROM invoice_payments p
          JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id
