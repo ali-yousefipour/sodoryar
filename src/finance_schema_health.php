@@ -20,6 +20,13 @@ function sodoryar_finance_schema_checks(): array {
         'گردش تأیید و پیوست خصوصی (۰۲۹)'=>['expense_policies','expense_branch_approvers','expense_mutation_requests','expense_attachments.content_hash','expenses.version','expenses.subtotal','expenses.extra_amount','expenses.discount_amount'],
         'استرداد واقعی فاکتور (۰۳۲)'=>['invoice_void_refunds','invoice_void_refunds.payment_id','invoice_void_refunds.cash_adjustment_id'],
         'اصلاحیه مالی فاکتور (۰۳۳)'=>['invoice_revisions','invoice_revisions.before_items','invoice_revisions.after_items'],
+        'پیوست مستند اصلاحیه فاکتور (۰۳۶)'=>[
+            'invoice_revision_evidence','invoice_revision_evidence.company_id',
+            'invoice_revision_evidence.invoice_id','invoice_revision_evidence.revision_id',
+            'invoice_revision_evidence.uploaded_by','invoice_revision_evidence.file_name',
+            'invoice_revision_evidence.mime_type','invoice_revision_evidence.content_sha256',
+            'invoice_revision_evidence.file_size','invoice_revision_evidence.file_bytes'
+        ],
         'استرداد بستانکاری (۰۳۵)'=>['invoice_void_refunds.request_key','invoice_void_refunds.request_hash','invoice_void_refunds.reason'],
         'تطبیق مستقل بانکی (۰۳۴)'=>['invoice_payment_bank_snapshot','bank_statement_entries','bank_reconciliation_links'],
     ];
@@ -52,7 +59,16 @@ function render_finance_schema_health(int $tenant): void {
          .($check['installed']?'نصب‌شده':'نیازمند بررسی و نصب').'</span></td><td>'
          .($check['missing']?e(implode('، ',$check['missing'])):'—').'</td></tr>';
     }
-    echo '</tbody></table></div><p class="muted">برای اجرای هر Migration ابتدا پشتیبان معتبر و قابل بازیابی تهیه کنید؛ راهنمای نصب و بازیابی در مخزن پروژه قرار دارد.</p></section>';
+    echo '</tbody></table></div><p class="muted">برای اجرای هر Migration ابتدا پشتیبان معتبر و قابل بازیابی تهیه کنید؛ راهنمای نصب و بازیابی در مخزن پروژه قرار دارد.</p>';
+    foreach($checks as $check){
+        if(!str_contains($check['label'],'(۰۳۶)'))continue;
+        echo '<p role="status" class="'.($check['installed']?'status-good':'alert error').'">'
+            .($check['installed']
+              ? 'مهاجرت ۰۳۶ در پایگاه داده متصل به همین سامانه شناسایی شد. امکان انتخاب پیوست PDF یا تصویر در فرم ویرایش فاکتور فعال است.'
+              : 'ساختار پیوست مستند ۰۳۶ در دیتابیس متصل به سایت کامل نیست. بررسی کنید مهاجرت روی همین دیتابیس اجرا شده باشد.')
+            .'</p>';
+    }
+    echo '</section>';
     if(invoice_payment_ledger_ready()){
         $scope=(document_scope()==='own'?' AND i.user_id='.(int)user()['id']:'').report_branch_sql($tenant,'i.branch_id');
         $void=database_table_exists('invoice_voids')?
