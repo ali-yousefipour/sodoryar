@@ -826,6 +826,31 @@ try {
             } catch(Throwable $ex) { db()->rollBack(); throw $ex; }
             redirect('invoices','شیوه پرداخت فاکتور با ثبت سابقه اصلاح شد.');
         }
+        if (in_array($page,['invoices','invoice_manager'],true) && $action==='approve_credit') {
+            require_permission('invoices.payment_edit');
+            require_permission('finance.reconcile');
+            $tenant=tenant_id();
+            $id=filter_var($_POST['invoice_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+            $reason=trim((string)($_POST['reason']??''));
+            if(!$id||($_POST['approve_customer_credit']??'')!=='1'||mb_strlen($reason)<5||mb_strlen($reason)>500)
+                throw new RuntimeException('شناسه فاکتور، دلیل و تأیید آگاهانه بستانکاری الزامی است.');
+            db()->beginTransaction();
+            try {
+                query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
+                $invoice=query('SELECT id,total_amount,user_id,COALESCE(invoice_date,DATE(created_at)) financial_date FROM invoices WHERE company_id=? AND id=? FOR UPDATE',[$tenant,$id])->fetch();
+                if(!$invoice)throw new RuntimeException('فاکتور پیدا نشد.');
+                require_document_owner((int)$invoice['user_id']);
+                invoice_assert_branch_access($tenant,(int)$id);
+                if(database_table_exists('invoice_voids')&&query('SELECT 1 FROM invoice_voids WHERE company_id=? AND invoice_id=?',[$tenant,$id])->fetchColumn())
+                    throw new RuntimeException('فاکتور ابطال‌شده مشمول بستانکاری نیست.');
+                accounting_assert_write_open($tenant,$invoice['financial_date']);
+                $summary=invoice_payment_totals($tenant,$id,(int)$invoice['total_amount']);
+                if($summary['unapproved_excess']<=0)throw new RuntimeException('دریافت مازاد تأییدنشده‌ای برای این فاکتور وجود ندارد.');
+                invoice_confirm_overpayment($tenant,$id,(int)$invoice['total_amount'],(int)$summary['paid'],$_POST,$reason);
+                db()->commit();
+            }catch(Throwable $ex){if(db()->inTransaction())db()->rollBack();throw $ex;}
+            header('Location: ?page=invoice_manager&detail='.$id);exit;
+        }
         if (in_array($page,['invoices','invoice_manager'],true) && $action==='refund_credit') {
             $id=filter_var($_POST['invoice_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
             if(!$id)throw new RuntimeException('شناسه فاکتور نامعتبر است.');
