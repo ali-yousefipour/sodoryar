@@ -222,7 +222,7 @@ function invoice_payment_rows(array $posted, int $total, bool $allowPartial=fals
             $seenPosReferences[]=['terminal'=>$terminal,'tracking'=>$tracking];
         }
         $rows[]=['method'=>$method,'amount'=>$amount,'tracking'=>$method==='pos'?$tracking:'','reference'=>$method==='pos'?$reference:'','terminal'=>$terminal];
-        $sum+=$amount;
+        $sum=invoice_checked_sum($sum,$amount);
     }
     if (!$allowPartial && $sum<$total) {
         throw new RuntimeException('برای ثبت فاکتور باید جمع پرداخت‌ها با مبلغ نهایی برابر باشد.');
