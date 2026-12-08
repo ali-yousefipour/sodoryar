@@ -157,7 +157,7 @@ function export_invoice_management(int $tenant): never {
             'mobile'=>fa_digits((string)$item['mobile']),'services'=>(string)$item['services'],
             'amount'=>$amount,'paid'=>$paid,'cash_amount'=>(int)$item['cash_amount'],'pos_amount'=>(int)$item['pos_amount'],'remaining'=>$void?0:max(0,$amount-$paid),
             'method'=>$method,'operator'=>$item['operator_name'],
-            'status'=>$void?'باطل‌شده':($paid>$amount?((int)($r['approved_credit']??0)>0?'بستانکار تأییدشده':'مازاد بدون تأیید'):($paid===$amount?'تسویه‌شده':'دارای مانده'))
+            'status'=>$void?'باطل‌شده':($paid>$amount?((int)($item['approved_credit']??0)>0?'بستانکار تأییدشده':'مازاد بدون تأیید'):($paid===$amount?'تسویه‌شده':'دارای مانده'))
         ];
         $rows[]=array_map(static fn($key)=>$record[$key],$selected);
     }
@@ -493,7 +493,7 @@ function render_invoice_management(int $tenant): void {
     foreach($rows as $i=>$row){
         $paid=(int)$row['paid_amount'];$total=(int)$row['total_amount'];$void=(bool)$row['is_void'];
         $methods=invoice_management_method_label($row);
-        $status=$void?'باطل‌شده':($paid>$total?((int)($r['approved_credit']??0)>0?'بستانکار تأییدشده':'مازاد بدون تأیید'):($paid===$total?'تسویه‌شده':'دارای مانده'));
+        $status=$void?'باطل‌شده':($paid>$total?((int)($row['approved_credit']??0)>0?'بستانکار تأییدشده':'مازاد بدون تأیید'):($paid===$total?'تسویه‌شده':'دارای مانده'));
         echo '<tr><td>'.fa_digits((string)(($f['page']-1)*$f['size']+$i+1)).'</td><td>'.e(display_financial_reference($row['invoice_number'])).'</td><td>'.e(jalali_datetime($row['invoice_date']?:$row['created_at'],true)).'</td>'.
             '<td>'.e($row['first_name'].' '.$row['last_name']).'<small class="manager-secondary">'.e(fa_digits((string)$row['national_code'])).'</small></td>'.
             '<td class="manager-service">'.e((string)$row['services']).'</td><td>'.money_toman($total).'</td><td>'.money_toman($paid).'</td>'.
