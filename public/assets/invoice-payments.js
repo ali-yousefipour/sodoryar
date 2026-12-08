@@ -134,11 +134,24 @@ document.addEventListener('DOMContentLoaded',()=>{
     const due=total(),noInitialPayment=!!noInitial?.checked;
     const paid=noInitialPayment?0n:totalPaid();
     const invalid=!noInitialPayment && (rows.length===0||rows.some(r=>amount(r.amount)<=0n));
-    if(due<=0n||invalid||paid>due||(!allowPartial?.checked && due!==paid)){
+    if(due<=0n||invalid||(!allowPartial?.checked && paid<due)){
       event.preventDefault();
-      error.textContent=paid>due?'مبلغ دریافتی نمی‌تواند بیشتر از مبلغ فاکتور باشد.':(!allowPartial?.checked && due!==paid?'جمع پرداخت‌ها باید با مبلغ فاکتور برابر باشد.':'مبلغ هر تراکنش باید بیشتر از صفر باشد.');
+      error.textContent=!allowPartial?.checked && paid<due?'جمع پرداخت‌ها باید با مبلغ فاکتور برابر باشد.':'مبلغ هر تراکنش باید بیشتر از صفر باشد.';
       error.hidden=false;error.scrollIntoView({block:'nearest',behavior:'smooth'});
       return;
+    }
+    const consent=form.querySelector('[data-credit-approval]');
+    if(consent)consent.value='0';
+    if(paid>due){
+      const diff=paid-due;
+      const label=format.format(diff);
+      if(!window.confirm('مبلغ دریافتی '+label+' تومان از مبلغ فاکتور بیشتر است. آیا می‌خواهید تاکسیران به همین مبلغ بستانکار شود؟\\nدر صورت انصراف، فاکتور ثبت نمی‌شود و می‌توانید مبالغ را اصلاح کنید.')){
+        event.preventDefault();
+        error.textContent='بستانکاری تأیید نشد؛ مبلغ پرداخت را اصلاح کنید یا مجدداً برای تأیید اقدام کنید.';
+        error.hidden=false;error.scrollIntoView({block:'nearest',behavior:'smooth'});
+        return;
+      }
+      if(consent)consent.value='1';
     }
     // Preserve raw ASCII integer strings for server-side validation.
     host.querySelectorAll('input[name$="[amount]"]').forEach((field,index)=>{field.value=rows[index].amount;});
