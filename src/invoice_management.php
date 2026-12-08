@@ -222,6 +222,24 @@ function render_invoice_manager_detail(int $tenant,int $id): void {
     foreach($totals['payments'] as $pay)echo '<tr><td>'.($pay['payment_method']==='cash'?'نقدی':'کارتخوان').'</td><td>'.money_toman($pay['amount']).'</td><td>'.e(display_financial_reference($pay['tracking_number']??'')).'</td><td>'.e(jalali_datetime($pay['paid_at'])).'</td></tr>';
     echo '</tbody></table></div><p>دریافتی: '.money_toman($totals['paid']).' | استرداد: '.money_toman($totals['refunded']).' | مانده: '.money_toman($void?0:$totals['remaining']).' | بستانکاری: '.money_toman($void?0:$totals['credit']).'</p></section>';
     if(!$manager)return;
+    if(!$void&&($totals['unapproved_excess']??0)>0){
+        echo '<section class="card" id="unapprovedCredit"><h2>دریافت مازاد بدون تأیید</h2>'
+            .'<p class="alert error">مبلغ '.money_toman($totals['unapproved_excess']).' بیش از فاکتور دریافت شده است؛ این مبلغ تاکنون بستانکاری تاکسیران محسوب نشده است.</p>';
+        if(can('invoices.payment_edit')&&can('finance.reconcile')){
+            if(!invoice_credit_approvals_ready()){
+                echo '<p class="muted">برای ثبت بستانکاری با تأیید کاربر، ابتدا مهاجرت ۰۳۷ را نصب کنید.</p>';
+            }else{
+                echo '<form method="post" class="stack" data-credit-confirm-form>'.csrf_field()
+                    .'<input type="hidden" name="action" value="approve_credit">'
+                    .'<input type="hidden" name="invoice_id" value="'.$id.'">'
+                    .'<label>دلیل تأیید بستانکاری<textarea name="reason" minlength="5" maxlength="500" required placeholder="دلیل دریافت اضافه و تأیید آن را بنویسید."></textarea></label>'
+                    .'<label class="choice"><input type="checkbox" name="approve_customer_credit" value="1" required>'
+                    .' تأیید می‌کنم مبلغ مازاد به‌عنوان بستانکاری این تاکسیران ثبت شود.</label>'
+                    .'<button type="submit">تأیید و ثبت بستانکاری</button></form>';
+            }
+        }
+        echo '</section>';
+    }
     render_invoice_revision($tenant,$invoice,(bool)$void);
     if(invoice_void_refunds_ready()){
         $refunds=query('SELECT amount,method,reference,refunded_at FROM invoice_void_refunds WHERE company_id=? AND invoice_id=? ORDER BY id',[$tenant,$id])->fetchAll();
