@@ -732,7 +732,12 @@ try {
                 if (count($items)!==count($selected)) throw new RuntimeException('یک یا چند خدمت معتبر نیست.');
                 $total = sum_invoice_line_amounts(array_merge($items,$extras));
                 $allowPartial=isset($_POST['allow_partial']) && (string)$_POST['allow_partial']==='1';
-                $paymentRows=invoice_payment_rows((array)($_POST['payments']??[]),$total,$allowPartial);
+                $approveCredit=($_POST['approve_customer_credit']??'')==='1';
+                $paymentRows=invoice_payment_rows((array)($_POST['payments']??[]),$total,$allowPartial,$approveCredit);
+                $paidOnCreation=0;
+                foreach($paymentRows as $payRow)$paidOnCreation=invoice_checked_sum($paidOnCreation,$payRow['amount']);
+                if($paidOnCreation>$total&&!invoice_credit_approvals_ready())
+                    throw new RuntimeException('برای ثبت دریافت مازاد و بستانکاری ابتدا مهاجرت ۰۳۷ را نصب کنید.');
                 if ($paymentRows) accounting_assert_write_open($tenant,date('Y-m-d'));
                 if (!invoice_payment_ledger_ready() && in_array('pos',array_column($paymentRows,'method'),true)) throw new RuntimeException('برای ثبت و کنترل فیش کارتخوان، ابتدا میگرشن ۰۱۶ را اجرا کنید.');
                 if ($allowPartial && !invoice_payment_ledger_ready()) throw new RuntimeException('صدور فاکتور با مانده پس از اجرای میگرشن ۰۱۶ فعال می‌شود.');
@@ -745,6 +750,7 @@ try {
                 foreach ($items as $item) query('INSERT INTO invoice_items(company_id,invoice_id,service_id,service_title,price) VALUES(?,?,?,?,?)',[$tenant,$invoiceId,$item['id'],$item['title'],$item['price']]);
                 foreach ($extras as $extra) query('INSERT INTO invoice_items(company_id,invoice_id,service_id,service_title,price) VALUES(?,?,?,?,?)',[$tenant,$invoiceId,null,$extra['title'],$extra['price']]);
                 if (invoice_payment_ledger_ready()) create_invoice_payment_rows($tenant,$invoiceId,(int)user()['id'],$paymentRows);
+                invoice_confirm_overpayment($tenant,$invoiceId,$total,$paidOnCreation,$_POST,'تأیید آگاهانه بستانکاری هنگام صدور فاکتور');
                 if ($requestLedger) query('UPDATE invoice_create_requests SET invoice_id=? WHERE company_id=? AND user_id=? AND request_key=?',[$invoiceId,$tenant,$actor,$submittedNonce]);
                 audit('invoice.create',$number); db()->commit();
                 finish_invoice_creation($invoiceId);
@@ -1405,7 +1411,7 @@ $userListSQL=user_photo_table_ready()?'SELECT u.id,u.full_name,u.username,u.role
 <?php if(can('invoices.create')): ?>
 <?php $invoiceDriverLines=query("SELECT DISTINCT TRIM(line_area) AS line_name FROM global_drivers WHERE line_area IS NOT NULL AND TRIM(line_area) <> '' ORDER BY line_name")->fetchAll(PDO::FETCH_COLUMN); ?>
 <dialog id="invoiceWizard" class="invoice-wizard" aria-labelledby="invoiceWizardTitle"<?=!empty($_SESSION['invoice_start_next']) ? ' data-start-next="1"' : ''?>><?php unset($_SESSION['invoice_start_next']); ?><div class="invoice-workspace">
-<form method="post" class="stack invoice-form" id="invoiceCreateForm" data-invoice-ui-version="invoice-wizard-v2" novalidate><header class="invoice-wizard-header"><div class="invoice-wizard-title"><h2 id="invoiceWizardTitle">صدور فاکتور جدید</h2><p data-wizard-status tabindex="-1" aria-live="polite"></p></div><ol class="invoice-wizard-steps" aria-label="مراحل صدور فاکتور"><li><span>۱</span><b>تاکسیران</b></li><li><span>۲</span><b>خدمات</b></li><li><span>۳</span><b>پرداخت</b></li><li><span>۴</span><b>تأیید نهایی</b></li></ol></header><div class="invoice-wizard-body"><input type="hidden" name="invoice_after_save" value="list"><?=csrf_field()?><input type="hidden" name="action" value="add"><input type="hidden" name="invoice_create_nonce" value="<?=e($_SESSION['invoice_create_nonce'] ??= bin2hex(random_bytes(16)))?>">
+<form method="post" class="stack invoice-form" id="invoiceCreateForm" data-invoice-ui-version="invoice-wizard-v2" novalidate><header class="invoice-wizard-header"><div class="invoice-wizard-title"><h2 id="invoiceWizardTitle">صدور فاکتور جدید</h2><p data-wizard-status tabindex="-1" aria-live="polite"></p></div><ol class="invoice-wizard-steps" aria-label="مراحل صدور فاکتور"><li><span>۱</span><b>تاکسیران</b></li><li><span>۲</span><b>خدمات</b></li><li><span>۳</span><b>پرداخت</b></li><li><span>۴</span><b>تأیید نهایی</b></li></ol></header><div class="invoice-wizard-body"><input type="hidden" name="invoice_after_save" value="list"><?=csrf_field()?><input type="hidden" name="action" value="add"><input type="hidden" name="approve_customer_credit" value="0" data-credit-approval><input type="hidden" name="invoice_create_nonce" value="<?=e($_SESSION['invoice_create_nonce'] ??= bin2hex(random_bytes(16)))?>">
 <section data-wizard-stage="1" class="invoice-panel invoice-panel-details" aria-labelledby="invoiceDetailsTitle">
 <?php if(branches_ready()): $branchOptions=branch_choices($tenant,(int)user()['id']); ?><label for="invoiceBranch">شعبه<select id="invoiceBranch" name="branch_id" required><option value="">انتخاب شعبه</option><?php foreach($branchOptions as $branch): ?><option value="<?=e($branch['id'])?>" <?=count($branchOptions)===1?'selected':''?>><?=e($branch['name'])?></option><?php endforeach; ?></select></label><?php endif; ?>
 <div class="invoice-panel-heading"><span class="invoice-step">۱</span><div><h2 id="invoiceDetailsTitle">اطلاعات فاکتور</h2><p>شناسه تاکسیران و تاریخ انجام خدمت</p></div></div>
