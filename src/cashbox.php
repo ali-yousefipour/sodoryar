@@ -50,31 +50,42 @@ function cashbox_start_shift(int $tenant,int $operator,int $register,int $openin
     }catch(Throwable $ex){db()->rollBack();throw $ex;}
 }
 function cashbox_shift_totals(int $tenant,int $shift): array {
-    // Cash shift records physical receipts, not invoice revenue.
-    // Voiding an invoice never erases cash previously received. Actual cash refunds
-    // are recorded separately as outgoing cash_shift_adjustments in the refund shift.
+    // Voided invoice slips and their matching void-refund movements are
+    // audit records only; they do not participate in operational shift totals.
+    $valid=database_table_exists('invoice_voids')
+        ? ' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=p.company_id AND v.invoice_id=p.invoice_id)'
+        : '';
+    $ignoreVoidRefund=database_table_exists('invoice_voids')&&invoice_void_refunds_ready()
+        ? ' AND NOT EXISTS (SELECT 1 FROM invoice_void_refunds rf JOIN invoice_voids v ON v.company_id=rf.company_id AND v.invoice_id=rf.invoice_id WHERE rf.company_id=a.company_id AND rf.cash_adjustment_id=a.id)'
+        : '';
     $money=query("SELECT COUNT(p.id) receipts,
        COALESCE(SUM(CASE WHEN p.payment_method='cash' THEN p.amount ELSE 0 END),0) cash,
        COALESCE(SUM(CASE WHEN p.payment_method='pos' THEN p.amount ELSE 0 END),0) pos
-       FROM invoice_payments p WHERE p.company_id=? AND p.cash_shift_id=? AND p.voided_at IS NULL",
+       FROM invoice_payments p WHERE p.company_id=? AND p.cash_shift_id=? AND p.voided_at IS NULL".$valid,
        [$tenant,$shift])->fetch();
     $adjust=query("SELECT
        COALESCE(SUM(CASE WHEN direction='in' THEN amount ELSE 0 END),0) incoming,
        COALESCE(SUM(CASE WHEN direction='out' THEN amount ELSE 0 END),0) outgoing
-       FROM cash_shift_adjustments WHERE company_id=? AND shift_id=?",[$tenant,$shift])->fetch();
+       FROM cash_shift_adjustments a WHERE a.company_id=? AND a.shift_id=?".$ignoreVoidRefund,[$tenant,$shift])->fetch();
     $exact=static fn($value): int|string => filter_var($value,FILTER_VALIDATE_INT)!==false ? (int)$value : (string)$value;
     return ['receipts'=>(int)$money['receipts'],'cash'=>$exact($money['cash']),'pos'=>$exact($money['pos']),
       'incoming'=>$exact($adjust['incoming']),'outgoing'=>$exact($adjust['outgoing'])];
 }
 /** Net in DECIMAL before conversion: gross turnover may exceed the PHP integer range. */
 function cashbox_expected_cash(int $tenant,int $shift): int {
-    // Preserve original physical cash in its original shift even when invoice is void.
-    // A confirmed refund belongs to the shift in which cash was actually returned.
+    // Operational settlement excludes the canceled sale and its canceled
+    // invoice refund counterpart, avoiding double subtraction after voiding.
+    $valid=database_table_exists('invoice_voids')
+        ? ' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=p.company_id AND v.invoice_id=p.invoice_id)'
+        : '';
+    $ignoreVoidRefund=database_table_exists('invoice_voids')&&invoice_void_refunds_ready()
+        ? ' AND NOT EXISTS (SELECT 1 FROM invoice_void_refunds rf JOIN invoice_voids v ON v.company_id=rf.company_id AND v.invoice_id=rf.invoice_id WHERE rf.company_id=a.company_id AND rf.cash_adjustment_id=a.id)'
+        : '';
     $value=query("SELECT s.opening_cash
         + COALESCE((SELECT SUM(p.amount) FROM invoice_payments p WHERE p.company_id=s.company_id
-            AND p.cash_shift_id=s.id AND p.voided_at IS NULL AND p.payment_method='cash'),0)
+            AND p.cash_shift_id=s.id AND p.voided_at IS NULL AND p.payment_method='cash'".$valid."),0)
         + COALESCE((SELECT SUM(CASE WHEN a.direction='in' THEN CAST(a.amount AS DECIMAL(65,0)) ELSE -CAST(a.amount AS DECIMAL(65,0)) END)
-            FROM cash_shift_adjustments a WHERE a.company_id=s.company_id AND a.shift_id=s.id),0)
+            FROM cash_shift_adjustments a WHERE a.company_id=s.company_id AND a.shift_id=s.id".$ignoreVoidRefund."),0)
         FROM cash_shifts s WHERE s.company_id=? AND s.id=?",[$tenant,$shift])->fetchColumn();
     $amount=filter_var($value,FILTER_VALIDATE_INT);
     if($amount===false) throw new RuntimeException('موجودی صندوق خارج از محدوده عدد صحیح قابل ثبت است.');
