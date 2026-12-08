@@ -179,7 +179,10 @@ function invoice_revision_save(int $tenant,int $invoiceId,array $input): void {
             $storedReason.=$summary;
         }
         $paid=invoice_payment_totals($tenant,$invoiceId,(int)$invoice['total_amount'])['paid'];
-        // An overpayment becomes a customer credit, never a fictitious cash movement.
+        // Never create a customer credit implicitly after changing the invoice total
+        // or actual receipt amounts. The operator must explicitly approve it.
+        invoice_confirm_overpayment($tenant,$invoiceId,$total,$paid,$input,$reason);
+        // Keep the gross receipt history and approval as distinct audit events.
         query('INSERT INTO invoice_revisions(company_id,invoice_id,actor_id,request_key,request_hash,before_total,after_total,before_date,after_date,before_items,after_items,reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[$tenant,$invoiceId,$actor,$key,$hash,$invoice['total_amount'],$total,$beforeDate,$date,json_encode($before,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),json_encode($after,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$storedReason]);
         $revisionId=(int)db()->lastInsertId();
         if($hasFile)invoice_revision_store_evidence($tenant,$invoiceId,$revisionId,$actor,$file,$fileHash);
@@ -245,6 +248,7 @@ function render_invoice_revision_form(int $tenant,array $invoice,bool $embedded=
         .'<input type="hidden" name="version" value="'.e(invoice_revision_version($invoice,$items)).'">'
         .'<input type="hidden" name="request_key" value="'.bin2hex(random_bytes(32)).'">'
         .'<input type="hidden" name="payment_version" value="'.e(invoice_revision_payment_version($payments)).'">'
+        .'<input type="hidden" name="approve_customer_credit" value="0" data-credit-approval>'
         .'<input type="hidden" name="invoice_date" value="'.e($invoiceDate).'" data-invoice-date-value>';
     echo '<section class="invoice-edit-card invoice-edit-summary"><h3>مشخصات سند و تاکسیران</h3><div class="invoice-edit-overview">'
         .'<div><small>شماره فاکتور</small><strong>'.e((string)$invoice['invoice_number']).'</strong></div>'
