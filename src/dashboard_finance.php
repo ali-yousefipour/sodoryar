@@ -32,11 +32,11 @@ function dashboard_financial_snapshot(int $tenant): array {
         COALESCE(SUM(CASE WHEN p.payment_method=\'pos\' THEN '.invoice_net_payment_sql('p').' ELSE 0 END),0) pos_month
         FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id
         WHERE p.company_id=? AND p.voided_at IS NULL
-        AND p.paid_at>=? AND p.paid_at<?'.$receiptScope,
+        AND p.paid_at>=? AND p.paid_at<?'.$receiptScope.$activeInvoice,
         [$today.' 00:00:00',$today.' 00:00:00',$tenant,$monthStart.' 00:00:00',$tomorrow.' 00:00:00'])->fetch();
     $due=query('SELECT
         COALESCE(SUM(GREATEST(i.total_amount-COALESCE(pay.paid,0),0)),0) total_due,
-         COALESCE(SUM(GREATEST(COALESCE(pay.paid,0)-i.total_amount,0)),0) total_credit,
+         COALESCE(SUM('.invoice_approved_credit_sql('i','COALESCE(pay.paid,0)').'),0) total_credit,
         COALESCE(SUM(CASE WHEN COALESCE(pay.paid,0)<i.total_amount THEN 1 ELSE 0 END),0) unsettled
         FROM invoices i LEFT JOIN
         (SELECT company_id,invoice_id,SUM('.invoice_net_payment_sql().') paid FROM invoice_payments
@@ -51,16 +51,7 @@ function dashboard_financial_snapshot(int $tenant): array {
     $empty['receipts_month']=invoice_checked_sum($empty['cash_month'],$empty['pos_month']);
     $empty['due_total']=invoice_checked_total($due['total_due']);
     $empty['credit_total']=invoice_checked_total($due['total_credit']);
-    // Invoices that were voided without an actual refund still leave money
-    // owed to the customer. Their net unrefunded receipts are customer credit.
-    if(database_table_exists('invoice_voids')){
-        $voidCredit=query('SELECT COALESCE(SUM('.invoice_net_payment_sql('p').'),0)
-            FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id
-            JOIN invoice_voids v ON v.company_id=i.company_id AND v.invoice_id=i.id
-            WHERE i.company_id=? AND p.voided_at IS NULL'.$scope,
-            [$tenant])->fetchColumn();
-        $empty['credit_total']=invoice_checked_sum($empty['credit_total'],invoice_checked_total($voidCredit));
-    }
+    // Voided invoices and their payments have no effect on operational KPIs.
     $empty['unsettled_count']=(int)$due['unsettled'];
     if(function_exists('cashbox_ready')&&cashbox_ready()){
         $operatorScope=document_scope()==='own'||!can('cashbox.manage')?
@@ -116,9 +107,15 @@ function dashboard_detail(int $tenant,string $key,string $today,string $monthSta
         foreach(query($sql.' ORDER BY p.paid_at DESC,p.id DESC',$params)->fetchAll() as $r)$rows[]=[display_financial_reference($r['invoice_number']),jalali_datetime($r['paid_at'],true),$r['customer'],$r['payment_method']==='cash'?'نقدی':'کارتخوان',display_financial_reference($r['tracking_number']??''),money($r['amount'])];
     }elseif(in_array($key,['due_total','credit_total','unsettled_count'],true)){
         if(!invoice_payment_ledger_ready())return [[],[]];
-        $headers=['شماره فاکتور','تاکسیران','مبلغ فاکتور','دریافتی',$key==='credit_total'?'بستانکاری (تومان)':'مانده (تومان)'];
-        $sql="SELECT i.invoice_number,$person customer,i.total_amount,COALESCE(pay.paid,0) paid FROM invoices i".$customer." LEFT JOIN (SELECT company_id,invoice_id,SUM(".invoice_net_payment_sql().") paid FROM invoice_payments WHERE company_id=? AND voided_at IS NULL GROUP BY company_id,invoice_id) pay ON pay.company_id=i.company_id AND pay.invoice_id=i.id WHERE i.company_id=? AND COALESCE(pay.paid,0)".($key==='credit_total'?'>':'<')."i.total_amount".$scope.$valid;
-        foreach(query($sql.' ORDER BY i.id DESC',[$tenant,$tenant])->fetchAll() as $r)$rows[]=[display_financial_reference($r['invoice_number']),$r['customer'],money($r['total_amount']),money($r['paid']),money(abs(invoice_checked_total($r['total_amount'])-invoice_checked_total($r['paid'])))];
+        $headers=['شماره فاکتور','تاکسیران','مبلغ فاکتور','دریافتی',$key==='credit_total'?'بستانکاری تأییدشده (تومان)':'مانده (تومان)'];
+        $paidExpr='COALESCE(pay.paid,0)';
+        $creditExpr=invoice_approved_credit_sql('i',$paidExpr);
+        $condition=$key==='credit_total'?'('.$creditExpr.')>0':$paidExpr.'<i.total_amount';
+        $sql="SELECT i.invoice_number,$person customer,i.total_amount,$paidExpr paid,$creditExpr approved_credit FROM invoices i".$customer." LEFT JOIN (SELECT company_id,invoice_id,SUM(".invoice_net_payment_sql().") paid FROM invoice_payments WHERE company_id=? AND voided_at IS NULL GROUP BY company_id,invoice_id) pay ON pay.company_id=i.company_id AND pay.invoice_id=i.id WHERE i.company_id=? AND ".$condition.$scope.$valid;
+        foreach(query($sql.' ORDER BY i.id DESC',[$tenant,$tenant])->fetchAll() as $r)$rows[]=[
+            display_financial_reference($r['invoice_number']),$r['customer'],money($r['total_amount']),money($r['paid']),
+            money($key==='credit_total'?$r['approved_credit']:max(0,(int)$r['total_amount']-(int)$r['paid']))
+        ];
     }elseif(in_array($key,['open_cashboxes','pending_cashboxes'],true)){
         if(!cashbox_ready())return [[],[]];
         $headers=['شناسه صندوق','اپراتور','زمان شروع','موجودی اولیه (تومان)'];
