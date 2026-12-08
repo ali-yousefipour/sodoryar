@@ -21,8 +21,9 @@ function invoice_credit_refunds_ready(): bool {
 }
 /** A credit exists only after a recorded, tenant-scoped operator decision. */
 function invoice_credit_approvals_ready(): bool {
-    static $ready=null;
-    return $ready??=database_table_exists('invoice_credit_approvals');
+    static $installed=false;
+    if($installed)return true;
+    return $installed=database_table_exists('invoice_credit_approvals');
 }
 function invoice_confirm_overpayment(int $tenant,int $invoiceId,int $total,int $paid,array $input,string $reason): void {
     $surplus=max(0,$paid-$total);
