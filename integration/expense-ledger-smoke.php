@@ -313,7 +313,7 @@ $creditDashboard=dashboard_financial_snapshot($companyA);
 integration_assert((int)$creditDashboard['credit_total']>=100,'Dashboard did not include explicitly approved credit');
 [$creditHeaders,$creditDetails]=dashboard_detail($companyA,'credit_total',date('Y-m-d'),date('Y-m-01'));
 $matchingCredit=array_values(array_filter($creditDetails,static fn($row)=>str_contains((string)$row[0],'CI-REVISION')));
-integration_assert(count($matchingCredit)===1 && end($matchingCredit[0])===money(100),
+integration_assert(count($matchingCredit)===1 && ($matchingCredit[0][4]??null)===money(100),
     'Dashboard credit drilldown did not equal the approved invoice amount');
 integration_assert((int)query('SELECT total_amount FROM invoices WHERE company_id=? AND id=?',[$companyA,$revisionInvoice])->fetchColumn()===700,'Invoice revision total mismatch');
 integration_assert((int)query('SELECT COUNT(*) FROM invoice_revisions WHERE company_id=? AND invoice_id=?',[$companyA,$revisionInvoice])->fetchColumn()===1,'Revision retry created duplicate');
