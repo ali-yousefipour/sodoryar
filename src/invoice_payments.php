@@ -19,6 +19,38 @@ function invoice_credit_refunds_ready(): bool {
     return invoice_void_refunds_ready()&&(bool)query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='invoice_void_refunds' AND COLUMN_NAME='request_key'")->fetchColumn()
         &&!(bool)query("SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='invoice_void_refunds' AND INDEX_NAME='uq_invoice_refund_payment'")->fetchColumn();
 }
+/** A credit exists only after a recorded, tenant-scoped operator decision. */
+function invoice_credit_approvals_ready(): bool {
+    static $ready=null;
+    return $ready??=database_table_exists('invoice_credit_approvals');
+}
+function invoice_confirm_overpayment(int $tenant,int $invoiceId,int $total,int $paid,array $input,string $reason): void {
+    $surplus=max(0,$paid-$total);
+    if($surplus===0)return;
+    if(!invoice_credit_approvals_ready())
+        throw new RuntimeException('برای تأیید بستانکاری ابتدا مهاجرت ۰۳۷ را نصب کنید.');
+    if(($input['approve_customer_credit']??'')!=='1')
+        throw new RuntimeException('دریافتی از مبلغ فاکتور بیشتر است. آیا می‌خواهید تاکسیران بستانکار شود؟ برای ثبت، گزینه تأیید بستانکاری را انتخاب کنید؛ در غیر این صورت مبلغ دریافت را اصلاح کنید.');
+    if(!db()->inTransaction())throw new LogicException('Credit approval requires transaction.');
+    $actor=(int)user()['id'];
+    $note=trim($reason)!==''?mb_substr(trim($reason),0,500):'تأیید آگاهانه دریافت مازاد و بستانکاری تاکسیران';
+    query('INSERT INTO invoice_credit_approvals(company_id,invoice_id,approved_amount,approved_by,reason) VALUES(?,?,?,?,?)
+        ON DUPLICATE KEY UPDATE approved_amount=VALUES(approved_amount),approved_by=VALUES(approved_by),approved_at=NOW(),reason=VALUES(reason)',
+        [$tenant,$invoiceId,$surplus,$actor,$note]);
+    audit('invoice.credit.approved',json_encode(['invoice_id'=>$invoiceId,'surplus'=>$surplus,'by'=>$actor],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$tenant);
+}
+/** Returns the approved portion only; legacy overpayments are NOT auto-credited. */
+function invoice_approved_credit(int $tenant,int $invoiceId,int $paid,int $total): int {
+    if($paid<=$total||!invoice_credit_approvals_ready())return 0;
+    $approved=query('SELECT approved_amount FROM invoice_credit_approvals WHERE company_id=? AND invoice_id=?',[$tenant,$invoiceId])->fetchColumn();
+    return min(max(0,$paid-$total),max(0,(int)($approved?:0)));
+}
+/** SQL expression for credit and dashboard drilldowns. Caller must scope invoices by tenant. */
+function invoice_approved_credit_sql(string $invoiceAlias,string $paidExpression): string {
+    if(!in_array($invoiceAlias,['i','invoices'],true))throw new LogicException('Invalid invoice alias');
+    if(!invoice_credit_approvals_ready())return '0';
+    return 'LEAST(GREATEST(('.$paidExpression.')-'.$invoiceAlias.'.total_amount,0),COALESCE((SELECT a.approved_amount FROM invoice_credit_approvals a WHERE a.company_id='.$invoiceAlias.'.company_id AND a.invoice_id='.$invoiceAlias.'.id),0))';
+}
 /** SQL expression for retained money, without rewriting gross receipt history. */
 function invoice_net_payment_sql(string $alias='invoice_payments',?string $exclusive=null): string {
     if(!in_array($alias,['invoice_payments','p','pm'],true))throw new LogicException('Invalid payment alias.');
@@ -244,9 +276,15 @@ function get_invoice_payment_rows(int $tenant,int $invoiceId): array {
         [$tenant,$invoiceId])->fetchAll();
 }
 function invoice_payment_totals(int $tenant,int $invoiceId,int $total): array {
+    // Historical canceled receipts remain auditable but never contribute to totals.
+    $voided=database_table_exists('invoice_voids') &&
+        (bool)query('SELECT 1 FROM invoice_voids WHERE company_id=? AND invoice_id=? LIMIT 1',[$tenant,$invoiceId])->fetchColumn();
+    if($voided)return ['payments'=>[],'paid'=>0,'gross_paid'=>0,'refunded'=>0,'remaining'=>0,'credit'=>0,'unapproved_excess'=>0,'voided'=>true];
     $payments=invoice_payment_refundable_rows($tenant,$invoiceId);
     $paid=0;$gross=0;foreach($payments as $p){$gross=invoice_checked_sum($gross,invoice_checked_total($p['amount']));$paid=invoice_checked_sum($paid,$p['refundable']);}
-    return ['payments'=>$payments,'paid'=>$paid,'gross_paid'=>$gross,'refunded'=>$gross-$paid,'remaining'=>max(0,$total-$paid),'credit'=>max(0,$paid-$total)];
+    $credit=invoice_approved_credit($tenant,$invoiceId,$paid,$total);
+    return ['payments'=>$payments,'paid'=>$paid,'gross_paid'=>$gross,'refunded'=>$gross-$paid,'remaining'=>max(0,$total-$paid),
+        'credit'=>$credit,'unapproved_excess'=>max(0,$paid-$total-$credit),'voided'=>false];
 }
 
 /** Follow-up collections require 017 and execute under the caller's locked invoice transaction. */
