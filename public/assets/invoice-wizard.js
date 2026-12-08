@@ -34,6 +34,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     form.querySelectorAll('#invoicePaymentRows .invoice-payment-row').forEach((row,i)=>{const method=row.querySelector('[name$="[method]"]')?.value;const amount=row.querySelector('[name$="[amount]"]')?.value||'۰';add('پرداخت '+new Intl.NumberFormat('fa-IR').format(i+1),(method==='pos'?'کارتخوان':'نقدی')+' — '+new Intl.NumberFormat('fa-IR').format(money(amount))+' تومان');});
    }else add('روش دریافت','بدون دریافت اولیه');
    ['payable-total','payment-paid','payment-remaining','payment-count'].forEach((k,i)=>add(['مبلغ فاکتور','دریافتی','مانده','تعداد تراکنش'][i],form.querySelector('[data-'+k+']').textContent+(i<3?' تومان':'')));
+   const excess=money(form.querySelector('[data-payment-paid]').textContent)-money(form.querySelector('[data-payable-total]').textContent);
+   if(excess>0n)add('بستانکاری نیازمند تأیید',new Intl.NumberFormat('fa-IR').format(excess)+' تومان');
   }
   if(focus)status.focus();
  };
@@ -50,7 +52,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   }
   if(n===2){
    const due=money(form.querySelector('[data-payable-total]').textContent),paid=money(form.querySelector('[data-payment-paid]').textContent);
-   if(due<=0n||paid>due||(!form.querySelector('#invoiceAllowPartial').checked&&paid!==due))return fail('جمع پرداخت و مانده را اصلاح کنید.');
+   if(due<=0n||(!form.querySelector('#invoiceAllowPartial').checked&&paid<due))return fail('جمع پرداخت و مانده را اصلاح کنید.');
    if(!form.querySelector('#invoiceNoInitialPayment').checked){const amounts=[...form.querySelectorAll('#invoicePaymentRows input[name$="[amount]"]')];if(!amounts.length||amounts.some(e=>money(e.value)<=0n))return fail('مبلغ هر پرداخت باید بیشتر از صفر باشد.');}
   }return true;
  };
