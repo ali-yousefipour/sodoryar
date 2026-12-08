@@ -20,6 +20,11 @@ function sodoryar_finance_schema_checks(): array {
         'گردش تأیید و پیوست خصوصی (۰۲۹)'=>['expense_policies','expense_branch_approvers','expense_mutation_requests','expense_attachments.content_hash','expenses.version','expenses.subtotal','expenses.extra_amount','expenses.discount_amount'],
         'استرداد واقعی فاکتور (۰۳۲)'=>['invoice_void_refunds','invoice_void_refunds.payment_id','invoice_void_refunds.cash_adjustment_id'],
         'اصلاحیه مالی فاکتور (۰۳۳)'=>['invoice_revisions','invoice_revisions.before_items','invoice_revisions.after_items'],
+        'تأیید آگاهانه بستانکاری فاکتور (۰۳۷)'=>[
+            'invoice_credit_approvals','invoice_credit_approvals.company_id',
+            'invoice_credit_approvals.invoice_id','invoice_credit_approvals.approved_amount',
+            'invoice_credit_approvals.approved_by','invoice_credit_approvals.reason'
+        ],
         'پیوست مستند اصلاحیه فاکتور (۰۳۶)'=>[
             'invoice_revision_evidence','invoice_revision_evidence.company_id',
             'invoice_revision_evidence.invoice_id','invoice_revision_evidence.revision_id',
