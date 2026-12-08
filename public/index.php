@@ -1349,7 +1349,7 @@ render_dashboard_stat('receipts_month','کل دریافتی ماه جاری',$fi
 render_dashboard_stat('cash_month','دریافت نقدی ماه جاری',$financeNow['cash_month'],'تومان؛ دریافت ثبت‌شده');
 render_dashboard_stat('pos_month','دریافت کارتخوان ماه جاری',$financeNow['pos_month'],'تومان؛ دریافت ثبت‌شده');
 render_dashboard_stat('due_total','مانده کل مطالبات',$financeNow['due_total'],'تومان؛ اسناد معتبر');
-render_dashboard_stat('credit_total','بستانکاری مشتریان',$financeNow['credit_total'],'تومان؛ دریافت مازاد');
+render_dashboard_stat('credit_total','بستانکاری تأییدشده',$financeNow['credit_total'],'تومان؛ مازاد مورد تأیید کاربر، بدون فاکتورهای ابطالی');
 render_dashboard_stat('unsettled_count','فاکتورهای تسویه‌نشده',$financeNow['unsettled_count']);
 render_dashboard_stat('open_cashboxes','صندوق‌های باز',$financeNow['open_cashboxes']);
 render_dashboard_stat('pending_cashboxes','صندوق‌های در انتظار تأیید',$financeNow['pending_cashboxes']);
