@@ -84,7 +84,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       if(balance)balance.textContent=desired>correctedPaid
         ? 'مانده قابل دریافت پس از اصلاح: '+present(desired-correctedPaid)+' تومان'
         : desired<correctedPaid
-          ? 'بستانکاری پس از اصلاح: '+present(correctedPaid-desired)+' تومان'
+          ? 'دریافت مازاد '+present(correctedPaid-desired)+' تومان؛ فقط با تأیید شما بستانکاری ثبت می‌شود.'
           : 'فاکتور پس از اصلاح تسویه است.';
     };
     total.addEventListener('input',()=>{
@@ -161,6 +161,22 @@ document.addEventListener('DOMContentLoaded',()=>{
       if(!form.checkValidity()){
         event.preventDefault();
         form.reportValidity();
+        return;
+      }
+      const expected=number(total.value);
+      let received=0n;
+      form.querySelectorAll('.invoice-edit-payment input[name$="[amount]"]').forEach(input=>{
+        received+=number(input.value)??0n;
+      });
+      const approval=form.querySelector('[data-credit-approval]');
+      if(approval)approval.value='0';
+      if(expected!==null&&received>expected){
+        const excess=received-expected;
+        if(!window.confirm('مبلغ دریافتی '+present(excess)+' تومان بیش از مبلغ فاکتور است. آیا می‌خواهید تاکسیران بستانکار شود؟\\nاگر خیر را انتخاب کنید، ثبت اصلاحیه متوقف می‌شود.')){
+          event.preventDefault();
+          return;
+        }
+        if(approval)approval.value='1';
       }
     });
     calculate();
