@@ -226,7 +226,7 @@ function finance_preset_data(int $tenant,array $f,bool $export=false): array {
            COUNT(*) invoice_count,COALESCE(SUM(i.total_amount),0) sales,
            COALESCE(SUM(COALESCE(pmt.paid,0)),0) received,
            COALESCE(SUM(GREATEST(0,i.total_amount-COALESCE(pmt.paid,0))),0) due,
-           COALESCE(SUM(GREATEST(0,COALESCE(pmt.paid,0)-i.total_amount)),0) credit
+           COALESCE(SUM('.invoice_approved_credit_sql('i','COALESCE(pmt.paid,0)').'),0) credit
            FROM invoices i JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id
            '.$paymentJoin.' WHERE i.company_id=?'
            .substr($sql,strpos($sql,' WHERE i.company_id=?')+strlen(' WHERE i.company_id=?')).'
