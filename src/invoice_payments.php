@@ -26,7 +26,15 @@ function invoice_credit_approvals_ready(): bool {
 }
 function invoice_confirm_overpayment(int $tenant,int $invoiceId,int $total,int $paid,array $input,string $reason): void {
     $surplus=max(0,$paid-$total);
-    if($surplus===0)return;
+    if($surplus===0){
+        // Revoke any earlier consent after the surplus disappears, so it
+        // cannot silently reactivate after another invoice/payment revision.
+        if(invoice_credit_approvals_ready()){
+            if(!db()->inTransaction())throw new LogicException('Credit revocation requires transaction.');
+            query('DELETE FROM invoice_credit_approvals WHERE company_id=? AND invoice_id=?',[$tenant,$invoiceId]);
+        }
+        return;
+    }
     if(!invoice_credit_approvals_ready())
         throw new RuntimeException('برای تأیید بستانکاری ابتدا مهاجرت ۰۳۷ را نصب کنید.');
     if(($input['approve_customer_credit']??'')!=='1')
