@@ -17,14 +17,14 @@ function database_table_exists(string $table): bool {
 function invoice_void_refunds_ready(): bool {return true;}
 function query(string $sql,array $params=[]): CashboxTestResult {
     $GLOBALS['cashbox_test_queries'][]=[$sql,$params];
+    if(str_contains($sql,'SELECT s.opening_cash')){
+        return new CashboxTestResult('100');
+    }
     if(str_contains($sql,'COUNT(p.id) receipts')){
         return new CashboxTestResult(['receipts'=>0,'cash'=>'0','pos'=>'0']);
     }
     if(str_contains($sql,'FROM cash_shift_adjustments a WHERE')){
         return new CashboxTestResult(['incoming'=>'0','outgoing'=>'0']);
-    }
-    if(str_contains($sql,'SELECT s.opening_cash')){
-        return new CashboxTestResult('100');
     }
     throw new RuntimeException('Unexpected SQL in cashbox regression: '.$sql);
 }
