@@ -179,7 +179,7 @@ function invoice_payment_amount(mixed $value): int {
     if ($amount<=0) throw new RuntimeException('مبلغ هر پرداخت باید بیشتر از صفر باشد.');
     return $amount;
 }
-function invoice_payment_rows(array $posted, int $total, bool $allowPartial=false): array {
+function invoice_payment_rows(array $posted, int $total, bool $allowPartial=false, bool $allowApprovedExcess=false): array {
     if ($allowPartial && $posted===[]) return [];
     if (!array_is_list($posted) || !$posted || count($posted)>50) {
         throw new RuntimeException('حداقل یک و حداکثر ۵۰ تراکنش پرداخت قابل ثبت است.');
@@ -190,7 +190,7 @@ function invoice_payment_rows(array $posted, int $total, bool $allowPartial=fals
         $method=(string)($entry['method']??'');
         if (!in_array($method,['cash','pos'],true)) throw new RuntimeException('روش پرداخت نامعتبر است.');
         $amount=invoice_payment_amount($entry['amount']??'');
-        if ($amount>$total-$sum) throw new RuntimeException('مجموع تراکنش‌ها بیشتر از مبلغ فاکتور است.');
+        if (!$allowApprovedExcess && $amount>$total-$sum) throw new RuntimeException('مجموع تراکنش‌ها بیشتر از مبلغ فاکتور است؛ ابتدا تأیید بستانکاری را انتخاب کنید.');
         $terminalValue=trim(ascii_digits((string)($entry['terminal']??'')));
         if ($terminalValue!=='' && !preg_match('/^[1-9][0-9]{0,18}$/D',$terminalValue)) throw new RuntimeException('شناسه کارتخوان نامعتبر است.');
         if ($terminalValue!=='' && (strlen($terminalValue)>strlen((string)PHP_INT_MAX)
@@ -215,8 +215,11 @@ function invoice_payment_rows(array $posted, int $total, bool $allowPartial=fals
         $rows[]=['method'=>$method,'amount'=>$amount,'tracking'=>$method==='pos'?$tracking:'','reference'=>$method==='pos'?$reference:'','terminal'=>$terminal];
         $sum+=$amount;
     }
-    if (!$allowPartial && $sum!==$total) {
+    if (!$allowPartial && $sum<$total) {
         throw new RuntimeException('برای ثبت فاکتور باید جمع پرداخت‌ها با مبلغ نهایی برابر باشد.');
+    }
+    if ($sum>$total && !$allowApprovedExcess) {
+        throw new RuntimeException('دریافتی مازاد تنها با تأیید صریح بستانکاری مجاز است.');
     }
     return $rows;
 }
