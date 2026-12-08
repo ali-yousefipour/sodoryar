@@ -1704,7 +1704,7 @@ function render_invoices(int $tenant, int $limit): void {
             $voidId='invoiceVoid'.(int)$r['id'];
             if (can('invoices.void') && database_table_exists('invoice_voids')) {
                 echo ' <button type="button" class="small danger" data-dialog-open="'.$voidId.'">ابطال</button>';
-                echo '<dialog class="app-dialog" id="'.$voidId.'"><form class="stack" method="post">'.csrf_field().'<input type="hidden" name="action" value="void"><input type="hidden" name="invoice_id" value="'.(int)$r['id'].'"><h2>ابطال فاکتور</h2><p>این عملیات برگشت‌ناپذیر است. در صورت دریافت وجه، ابتدا استرداد واقعی تمام مبالغ را انجام دهید.</p>'.render_invoice_void_refund_fields($actualPayments).'<label>دلیل ابطال<textarea name="reason" required minlength="5" maxlength="500"></textarea></label><div class="dialog-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button class="danger">تأیید ابطال</button></div></form></dialog>';
+                echo '<dialog class="app-dialog" id="'.$voidId.'"><form class="stack" method="post">'.csrf_field().'<input type="hidden" name="action" value="void"><input type="hidden" name="invoice_id" value="'.(int)$r['id'].'"><h2>ابطال فاکتور</h2><p>این عملیات برگشت‌ناپذیر است. فاکتور و دریافت‌های آن از محاسبات مالی عملیاتی حذف می‌شوند؛ ثبت استرداد واقعی وجه اختیاری و مستقل است.</p>'.render_invoice_void_refund_fields($actualPayments).'<label>دلیل ابطال<textarea name="reason" required minlength="5" maxlength="500"></textarea></label><div class="dialog-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button class="danger">تأیید ابطال</button></div></form></dialog>';
             }
         }
         echo '</td></tr>';
