@@ -39,20 +39,10 @@ function driver_account_data(int $tenant,int $customerId,int $page=1): array {
         FROM invoices i'.$paymentJoin.'
         WHERE i.company_id=? AND i.customer_id=?'.$scope.$valid.'
         ORDER BY i.id DESC LIMIT 30 OFFSET '.(int)$offset,[$tenant,$customerId])->fetchAll();
-    $balances=query('SELECT COALESCE(SUM(GREATEST(i.total_amount-'.$paidExpr.',0)),0) due,COALESCE(SUM(GREATEST('.$paidExpr.'-i.total_amount,0)),0) credit FROM invoices i'.$paymentJoin.' WHERE i.company_id=? AND i.customer_id=?'.$scope.$valid,[$tenant,$customerId])->fetch();
+    $balances=query('SELECT COALESCE(SUM(GREATEST(i.total_amount-'.$paidExpr.',0)),0) due,COALESCE(SUM('.invoice_approved_credit_sql('i',$paidExpr).'),0) credit FROM invoices i'.$paymentJoin.' WHERE i.company_id=? AND i.customer_id=?'.$scope.$valid,[$tenant,$customerId])->fetch();
     $summary=array_merge($summary,$balances);
-    // Voiding a sale does not erase funds actually received. Treat amounts
-    // retained after cancellation as customer credit, not sales turnover.
+    // Canceled invoices are archived only; they do not create customer credit.
     $summary['void_retained']=0;
-    if($ledger && database_table_exists('invoice_voids')){
-        $retained=query('SELECT COALESCE(SUM('.invoice_net_payment_sql('p').'),0)
-            FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id AND i.company_id=p.company_id
-            JOIN invoice_voids v ON v.company_id=i.company_id AND v.invoice_id=i.id
-            WHERE i.company_id=? AND i.customer_id=? AND p.voided_at IS NULL'.$scope,
-            [$tenant,$customerId])->fetchColumn();
-        $summary['void_retained']=invoice_checked_total($retained);
-        $summary['credit']=invoice_checked_sum(invoice_checked_total($summary['credit']),$summary['void_retained']);
-    }
     $history=[];
     if($ledger) {
         $history=query('SELECT p.id,p.amount,p.payment_method,p.paid_at,p.tracking_number,
@@ -77,7 +67,7 @@ function render_driver_account(int $tenant,int $customerId): void {
     echo '<div class="stats"><article class="stat"><span>تعداد فاکتور معتبر</span><b>'.fa_digits((string)$data['summary']['invoices']).'</b></article>'
       .'<article class="stat"><span>جمع خدمات و فاکتورها</span><b>'.money_toman($invoiced).'</b></article>'
       .'<article class="stat"><span>دریافتی فاکتورهای معتبر</span><b>'.money_toman($paid).'</b></article>'
-      .'<article class="stat"><span>مانده مطالبات</span><b>' .money_toman($data['summary']['due']).'</b></article><article class="stat"><span>بستانکاری مشتری</span><b>'.money_toman($data['summary']['credit']).'</b><small>از این مبلغ، '.money_toman($data['summary']['void_retained']??0).' وجه دریافت‌شده فاکتورهای ابطالی هنوز مسترد نشده است.</small></article></div>';
+      .'<article class="stat"><span>مانده مطالبات</span><b>' .money_toman($data['summary']['due']).'</b></article><article class="stat"><span>بستانکاری تأییدشده</span><b>'.money_toman($data['summary']['credit']).'</b><small>فقط مازاد دریافتِ تأییدشده؛ اسناد ابطالی محاسبه نمی‌شوند.</small></article></div>';
     echo '<div class="card"><h2>مشخصات پرونده</h2><p>خط فعالیت: '.e($customer['line_area']?:'ثبت نشده')
       .' | کد خط: '.e($customer['line_code']?:'ثبت نشده').'</p>'
       .'<p>نشانی: '.e($customer['address']?:'ثبت نشده').'</p></div>';
