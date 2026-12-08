@@ -52,10 +52,11 @@ function cashbox_start_shift(int $tenant,int $operator,int $register,int $openin
 function cashbox_shift_totals(int $tenant,int $shift): array {
     // Voided invoice slips and their matching void-refund movements are
     // audit records only; they do not participate in operational shift totals.
-    $valid=database_table_exists('invoice_voids')
+    $valid=function_exists('database_table_exists')&&database_table_exists('invoice_voids')
         ? ' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=p.company_id AND v.invoice_id=p.invoice_id)'
         : '';
-    $ignoreVoidRefund=database_table_exists('invoice_voids')&&invoice_void_refunds_ready()
+    $ignoreVoidRefund=function_exists('database_table_exists')&&database_table_exists('invoice_voids')
+        &&function_exists('invoice_void_refunds_ready')&&invoice_void_refunds_ready()
         ? ' AND NOT EXISTS (SELECT 1 FROM invoice_void_refunds rf JOIN invoice_voids v ON v.company_id=rf.company_id AND v.invoice_id=rf.invoice_id WHERE rf.company_id=a.company_id AND rf.cash_adjustment_id=a.id)'
         : '';
     $money=query("SELECT COUNT(p.id) receipts,
@@ -75,10 +76,11 @@ function cashbox_shift_totals(int $tenant,int $shift): array {
 function cashbox_expected_cash(int $tenant,int $shift): int {
     // Operational settlement excludes the canceled sale and its canceled
     // invoice refund counterpart, avoiding double subtraction after voiding.
-    $valid=database_table_exists('invoice_voids')
+    $valid=function_exists('database_table_exists')&&database_table_exists('invoice_voids')
         ? ' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=p.company_id AND v.invoice_id=p.invoice_id)'
         : '';
-    $ignoreVoidRefund=database_table_exists('invoice_voids')&&invoice_void_refunds_ready()
+    $ignoreVoidRefund=function_exists('database_table_exists')&&database_table_exists('invoice_voids')
+        &&function_exists('invoice_void_refunds_ready')&&invoice_void_refunds_ready()
         ? ' AND NOT EXISTS (SELECT 1 FROM invoice_void_refunds rf JOIN invoice_voids v ON v.company_id=rf.company_id AND v.invoice_id=rf.invoice_id WHERE rf.company_id=a.company_id AND rf.cash_adjustment_id=a.id)'
         : '';
     $value=query("SELECT s.opening_cash
