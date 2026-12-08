@@ -18,13 +18,18 @@ function pos_provider_name(array $input): string {
 
 function database_table_exists(string $table): bool {
     static $cache=[];
-    if (!in_array($table,['user_profiles','invoice_voids','invoice_payments','branches','user_branch_assignments','banks','pos_branch_assignments','company_bank_accounts','pos_account_registry'],true)) return false;
+    if (!in_array($table,['user_profiles','invoice_voids','invoice_payments','branches','user_branch_assignments','banks','pos_branch_assignments','company_bank_accounts','pos_account_registry','invoice_credit_approvals'],true)) return false;
     if (!array_key_exists($table,$cache)) {
         try { query('SELECT 1 FROM '.$table.' LIMIT 0'); $cache[$table]=true; }
         catch (PDOException $ex) {
             // A temporarily unavailable database must never make voided invoices
             // appear valid by silently disabling the accounting exclusion.
-            if ((string)$ex->getCode()==='42S02') $cache[$table]=false;
+            if ((string)$ex->getCode()==='42S02') {
+                // Optional migrations can be installed during isolated CI execution;
+                // do not cache absence indefinitely for the credit-approval table.
+                if($table==='invoice_credit_approvals')return false;
+                $cache[$table]=false;
+            }
             else throw $ex;
         }
     }
