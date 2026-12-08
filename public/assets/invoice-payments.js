@@ -5,6 +5,12 @@ document.addEventListener('DOMContentLoaded',()=>{
   if(!form||!host)return;
   const add=document.getElementById('invoiceAddPayment');
   const error=document.getElementById('invoicePaymentError');
+  const creditNotice=document.createElement('p');
+  creditNotice.className='alert warning invoice-credit-notice';
+  creditNotice.setAttribute('role','status');
+  creditNotice.setAttribute('aria-live','polite');
+  creditNotice.hidden=true;
+  host.insertAdjacentElement('afterend',creditNotice);
   const allowPartial=form.querySelector('#invoiceAllowPartial');
   const noInitial=form.querySelector('#invoiceNoInitialPayment');
   const format=new Intl.NumberFormat('fa-IR');
@@ -60,6 +66,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     set('[data-payable-total]',due);set('[data-payment-paid]',paid);
     set('[data-payment-remaining]',remaining>0n?remaining:0n);
     set('[data-payment-count]',BigInt(rows.length));
+    creditNotice.hidden=paid<=due;
+    if(paid>due)creditNotice.textContent='هشدار: جمع دریافتی '+format.format(paid-due)+' تومان بیشتر از مبلغ فاکتور است. در زمان ذخیره، برای بستانکار شدن تاکسیران تأیید شما درخواست می‌شود؛ بدون تأیید، ثبت انجام نخواهد شد.';
     error.hidden=true;
   };
   const createRow=(method,proposed)=>{
