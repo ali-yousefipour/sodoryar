@@ -36,6 +36,8 @@ function bank_map_legacy_receipt(array $input): void {
         query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
         $p=query("SELECT p.* FROM invoice_payments p WHERE p.company_id=? AND p.id=? AND p.payment_method='pos' AND p.voided_at IS NULL FOR UPDATE",[$tenant,$id])->fetch();
         if(!$p)throw new RuntimeException('دریافت کارتخوان پیدا نشد.');
+        if(database_table_exists('invoice_voids')&&query('SELECT 1 FROM invoice_voids WHERE company_id=? AND invoice_id=?',[$tenant,$p['invoice_id']])->fetchColumn())
+            throw new RuntimeException('فاکتور ابطال‌شده در تطبیق مالی جدید لحاظ نمی‌شود.');
         invoice_assert_branch_access($tenant,(int)$p['invoice_id']);
         $a=bank_account_require($tenant,$account);
         if($a['branch_id']!==null&&(int)$a['branch_id']!==(int)$p['branch_id'])throw new RuntimeException('حساب مقصد متعلق به شعبه دریافت نیست.');
@@ -46,10 +48,12 @@ function bank_map_legacy_receipt(array $input): void {
 }
 /** Expected bank movements are separate from observed statements. */
 function bank_expected_sql(): string {
-    $valid=database_table_exists('invoice_voids')?" AND (NOT EXISTS(SELECT 1 FROM invoice_voids v WHERE v.company_id=p.company_id AND v.invoice_id=p.invoice_id) OR EXISTS(SELECT 1 FROM invoice_void_refunds rf WHERE rf.company_id=p.company_id AND rf.payment_id=p.id))":"";
+    $valid=database_table_exists('invoice_voids')?
+        " AND NOT EXISTS(SELECT 1 FROM invoice_voids v WHERE v.company_id=p.company_id AND v.invoice_id=p.invoice_id)":"";
     return "SELECT p.company_id,s.account_id,'invoice_pos' event_type,p.id event_id,DATE(p.paid_at) event_date,'credit' direction,p.amount,CONVERT(COALESCE(p.tracking_number,'') USING utf8mb4) COLLATE utf8mb4_unicode_ci reference
         FROM invoice_payments p JOIN invoice_payment_bank_snapshot s ON s.company_id=p.company_id AND s.payment_id=p.id WHERE p.payment_method='pos' AND p.voided_at IS NULL".$valid."
-        UNION ALL SELECT rf.company_id,s.account_id,'invoice_refund',rf.id,DATE(rf.refunded_at),'debit',rf.amount,CONVERT(rf.reference USING utf8mb4) COLLATE utf8mb4_unicode_ci FROM invoice_void_refunds rf JOIN invoice_payment_bank_snapshot s ON s.company_id=rf.company_id AND s.payment_id=rf.payment_id WHERE rf.method='pos'
+        UNION ALL SELECT rf.company_id,s.account_id,'invoice_refund',rf.id,DATE(rf.refunded_at),'debit',rf.amount,CONVERT(rf.reference USING utf8mb4) COLLATE utf8mb4_unicode_ci FROM invoice_void_refunds rf JOIN invoice_payment_bank_snapshot s ON s.company_id=rf.company_id AND s.payment_id=rf.payment_id WHERE rf.method='pos'".(database_table_exists('invoice_voids')?
+            " AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=rf.company_id AND v.invoice_id=rf.invoice_id)":"")."
         UNION ALL SELECT p.company_id,p.account_id,'expense_payment',p.id,DATE(p.posted_at),'debit',p.amount,CONVERT(COALESCE(p.tracking,'') USING utf8mb4) COLLATE utf8mb4_unicode_ci FROM expense_payments p WHERE p.method='bank' AND p.posted_at IS NOT NULL
         UNION ALL SELECT s.company_id,s.account_id,'expense_settlement',s.id,DATE(s.created_at),'debit',s.amount,CAST(s.id AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci FROM expense_settlements s WHERE s.method='bank'
         UNION ALL SELECT r.company_id,r.account_id,'expense_return',r.id,r.return_date,'credit',r.amount,CONVERT(r.reference USING utf8mb4) COLLATE utf8mb4_unicode_ci FROM expense_returns r WHERE r.method='bank'";
