@@ -10,7 +10,6 @@ import zipfile
 import os
 import pathlib
 import re
-import shutil
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
@@ -118,18 +117,9 @@ def log_in(browser, name: str):
 
 
 def main() -> None:
-    chrome = next(
-        (path for name in ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser")
-         if (path := shutil.which(name))),
-        None,
-    )
-    if not chrome:
-        raise RuntimeError("A Chromium/Chrome binary is required")
-
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
-            executable_path=chrome, headless=True,
-            args=["--no-sandbox", "--disable-dev-shm-usage"],
+            headless=True,args=["--no-sandbox","--disable-dev-shm-usage"],
         )
         context_a, manager_a = log_in(browser, "ci_manager_a")
         # All sidebar categories begin folded, regardless of the active route.
