@@ -125,36 +125,69 @@ function expense_list_context(int $tenant,array $filter): array {
     $context['filters']=$parts?implode(' | ',$parts):'همه';$context['generated']=jalali_datetime(date('Y-m-d H:i:s'));
     return $context;
 }
+
+/** Keyset pages keep a large workbook export bounded and stable within its read transaction. */
+function expense_export_batch(int $tenant,array $filter,?array $cursor=null,int $limit=500): array {
+    $limit=max(1,min(1000,$limit));[$where,$args]=expense_list_where($tenant,$filter);
+    if($cursor!==null){$where.=' AND (e.expense_date<? OR (e.expense_date=? AND e.id<?))';array_push($args,$cursor['date'],$cursor['date'],$cursor['id']);}
+    return query('SELECT e.*,b.name branch_name,c.name category_name,u.full_name FROM expenses e JOIN branches b ON b.id=e.branch_id AND b.company_id=e.company_id JOIN expense_categories c ON c.id=e.category_id AND c.company_id=e.company_id JOIN users u ON u.id=e.created_by AND u.company_id=e.company_id WHERE '.$where.' ORDER BY e.expense_date DESC,e.id DESC LIMIT '.$limit,$args)->fetchAll();
+}
+function expense_export_summary(int $tenant,array $filter): array {
+    [$totals,$groups]=expense_list_summary([],[]);$cursor=null;
+    while($batch=expense_export_batch($tenant,$filter,$cursor)){
+        $facts=expense_document_facts($tenant,$batch);[$nextTotals,$nextGroups]=expense_list_summary($batch,$facts);
+        foreach($totals as $key=>$value)$totals[$key]=expense_report_add($value,$nextTotals[$key]);
+        foreach($nextGroups as $type=>$entries)foreach($entries as $id=>$entry){
+            if(!isset($groups[$type][$id]))$groups[$type][$id]=['name'=>$entry['name'],'cost'=>0];
+            $groups[$type][$id]['cost']=expense_report_add($groups[$type][$id]['cost'],$entry['cost']);
+        }
+        $last=$batch[array_key_last($batch)];$cursor=['date'=>$last['expense_date'],'id'=>(string)$last['id']];
+    }
+    return [$totals,$groups];
+}
+function expense_export_list_rows(int $tenant,array $filter,array $context,array $totals): \Generator {
+    $cursor=null;$number=0;
+    while($batch=expense_export_batch($tenant,$filter,$cursor)){
+        $facts=expense_document_facts($tenant,$batch);
+        foreach($batch as $x){$number++;$f=$facts[$x['id']];yield [$number,(string)$x['id'],jalali_datetime($x['expense_date'],true),jalali_datetime($x['created_at']),$context['company'],$x['branch_name'],$x['title'],$x['category_name'],$x['full_name'],$x['subtotal']??$x['total_amount'],$x['extra_amount']??0,$x['discount_amount']??0,$x['total_amount'],$f['methods'],$f['settled'],$f['due'],$f['returns'],expense_status($x['approval_status']),expense_settlement_labels()[$f['settlement']],$x['notes']??''];}
+        $last=$batch[array_key_last($batch)];$cursor=['date'=>$last['expense_date'],'id'=>(string)$last['id']];
+    }
+    if($number===0)yield ['هیچ سندی مطابق فیلترها یافت نشد.'];
+    $last=array_fill(0,20,'');$last[0]='جمع کل ثبت‌ها';$last[12]=$totals['registered'];$last[14]=$totals['settled'];$last[15]=$totals['due'];$last[16]=$totals['returns'];yield $last;
+}
+function expense_export_item_rows(int $tenant,array $filter,int $itemCount): \Generator {
+    if($itemCount===0){yield ['قلمی مطابق فیلترها یافت نشد.'];return;}
+    [$where,$args]=expense_list_where($tenant,$filter);$lastId='0';
+    while(true){
+        $batch=query('SELECT it.id,it.expense_id,e.title expense_title,it.title,it.description,it.quantity,it.unit,it.unit_price,it.line_total FROM expense_items it JOIN expenses e ON e.id=it.expense_id AND e.company_id=it.company_id WHERE '.$where.' AND it.id>? ORDER BY it.id LIMIT 2000',array_merge($args,[$lastId]))->fetchAll();
+        if(!$batch)break;
+        foreach($batch as $item)yield [(string)$item['expense_id'],$item['expense_title'],$item['title'],$item['description']??'',$item['quantity'],$item['unit'],$item['unit_price'],$item['line_total']];
+        $lastId=(string)$batch[array_key_last($batch)]['id'];
+    }
+}
 function expense_export(int $tenant): never {
     if(!expenses_ready())throw new RuntimeException('ساختار هزینه‌ها آماده نیست.');
     require_permission('expenses.view');require_permission('expenses.export');
-    db()->beginTransaction();
+    db()->beginTransaction();$xlsxPath=null;
     try{
-        $filter=expense_list_filters($_GET);$rows=expense_rows($tenant,10001);
-        if(count($rows)>10000)throw new RuntimeException('بازه گزارش را محدود کنید؛ حداکثر ۱۰٬۰۰۰ سند.');
-        $facts=expense_document_facts($tenant,$rows);[$totals,$groups]=expense_list_summary($rows,$facts);$context=expense_list_context($tenant,$filter);
-        $data=[];$items=[];$ids=[];
-        foreach($rows as $i=>$x){
-            $f=$facts[$x['id']];$ids[]=(int)$x['id'];
-            $data[]=[$i+1,(string)$x['id'],jalali_datetime($x['expense_date'],true),jalali_datetime($x['created_at']),$context['company'],$x['branch_name'],$x['title'],$x['category_name'],$x['full_name'],$x['subtotal']??$x['total_amount'],$x['extra_amount']??0,$x['discount_amount']??0,$x['total_amount'],$f['methods'],$f['settled'],$f['due'],$f['returns'],expense_status($x['approval_status']),expense_settlement_labels()[$f['settlement']],$x['notes']??''];
-        }
-        foreach(array_chunk($ids,500) as $chunk){
-            $in=implode(',',array_fill(0,count($chunk),'?'));
-            foreach(query("SELECT it.*,e.title expense_title FROM expense_items it JOIN expenses e ON e.id=it.expense_id AND e.company_id=it.company_id WHERE it.company_id=? AND it.expense_id IN ($in) ORDER BY it.expense_id,it.id LIMIT 100001",array_merge([$tenant],$chunk))->fetchAll() as $it){
-                if(count($items)>=100000)throw new RuntimeException('ریز اقلام بیش از ۱۰۰٬۰۰۰ ردیف است؛ فیلتر را محدود کنید.');
-                $items[]=[(string)$it['expense_id'],$it['expense_title'],$it['title'],$it['description']??'',$it['quantity'],$it['unit'],$it['unit_price'],$it['line_total']];
-            }
-        }
+        $filter=expense_list_filters($_GET);[$totals,$groups]=expense_export_summary($tenant,$filter);$context=expense_list_context($tenant,$filter);
+        $titles=['گزارش هزینه‌های شرکت','شرکت: '.$context['company'].' | '.$context['branch'].' | '.$context['period'],'زمان تهیه: '.$context['generated'].' | فیلترها: '.$context['filters']];
+        $documentLimit=1048576-count($titles)-2;
+        if($totals['count']>$documentLimit)throw new RuntimeException('تعداد اسناد از سقف فنی یک برگه XLSX بیشتر است؛ گزارش را با فیلترهای محدودتر در چند فایل دریافت کنید.');
+        [$where,$whereArgs]=expense_list_where($tenant,$filter);
+        $itemCount=(int)query('SELECT COUNT(*) FROM expense_items it JOIN expenses e ON e.id=it.expense_id AND e.company_id=it.company_id WHERE '.$where,$whereArgs)->fetchColumn();
+        if($itemCount>1048575)throw new RuntimeException('تعداد ریزاقلام از سقف فنی یک برگه XLSX بیشتر است؛ گزارش را با فیلترهای محدودتر در چند فایل دریافت کنید.');
         $summary=[['شرکت',$context['company'],''],['بازه',$context['period'],''],['شعبه',$context['branch'],''],['فیلترها',$context['filters'],''],['زمان تهیه',$context['generated'],''],['واحد','تومان','']];
         foreach(expense_summary_labels() as $key=>$label)$summary[]=[$label,'',$totals[$key]];
         foreach($groups as $type=>$entries)foreach($entries as $group)$summary[]=[$type==='branch'?'هزینه معتبر شعبه':'هزینه معتبر دسته‌بندی',$group['name'],$group['cost']];
-        if(!$data)$data[]=['هیچ سندی مطابق فیلترها یافت نشد.'];
-        if(!$items)$items[]=['قلمی مطابق فیلترها یافت نشد.'];
-        $last=array_fill(0,20,'');$last[0]='جمع کل ثبت‌ها';$last[12]=$totals['registered'];$last[14]=$totals['settled'];$last[15]=$totals['due'];$last[16]=$totals['returns'];$data[]=$last;
+        $rows=static fn(): \Generator=>expense_export_list_rows($tenant,$filter,$context,$totals);
+        $items=static fn(): \Generator=>expense_export_item_rows($tenant,$filter,$itemCount);
+        $additional=[
+            ['name'=>'ریز اقلام هزینه‌ها','headers'=>['شماره سند','عنوان هزینه','کالا یا خدمت','شرح','تعداد','واحد','قیمت واحد','مبلغ کل قلم'],'rows'=>$items,'numeric'=>[4,6,7]],
+            ['name'=>'خلاصه گزارش','headers'=>['شاخص','شرح','مقدار'],'rows'=>$summary,'numeric'=>[2]]
+        ];
+        $xlsxPath=build_excel_xlsx_file(['ردیف','شماره سند','تاریخ هزینه','تاریخ ثبت','شرکت','شعبه','عنوان هزینه','دسته‌بندی','ثبت‌کننده','جمع اقلام','هزینه جانبی','تخفیف','مبلغ نهایی (تومان)','روش پرداخت','تسویه خالص','مانده قابل پرداخت','برگشت وجه','وضعیت سند','وضعیت تسویه','توضیحات'],$rows,[0,9,10,11,12,14,15,16],$additional,'فهرست هزینه‌ها',$titles,true);
         db()->commit();
-    }catch(Throwable $ex){if(db()->inTransaction())db()->rollBack();throw $ex;}
-    export_excel_xlsx('sodoryar-expenses',['ردیف','شماره سند','تاریخ هزینه','تاریخ ثبت','شرکت','شعبه','عنوان هزینه','دسته‌بندی','ثبت‌کننده','جمع اقلام','هزینه جانبی','تخفیف','مبلغ نهایی (تومان)','روش پرداخت','تسویه خالص','مانده قابل پرداخت','برگشت وجه','وضعیت سند','وضعیت تسویه','توضیحات'],$data,[0,9,10,11,12,14,15,16],[
-        ['name'=>'ریز اقلام هزینه‌ها','headers'=>['شماره سند','عنوان هزینه','کالا یا خدمت','شرح','تعداد','واحد','قیمت واحد','مبلغ کل قلم'],'rows'=>$items,'numeric'=>[4,6,7]],
-        ['name'=>'خلاصه گزارش','headers'=>['شاخص','شرح','مقدار'],'rows'=>$summary,'numeric'=>[2]]
-    ],'گزارش هزینه‌ها - '.$context['company'].' - '.$context['period'],'فهرست هزینه‌ها');
+    }catch(Throwable $ex){if(db()->inTransaction())db()->rollBack();if($xlsxPath!==null)@unlink($xlsxPath);throw $ex;}
+    send_excel_xlsx_file($xlsxPath,'sodoryar-expenses','گزارش هزینه‌ها - '.$context['company'].' - '.$context['period']);
 }

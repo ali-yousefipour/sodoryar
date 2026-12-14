@@ -11,6 +11,7 @@ require $root.'/src/expenses_page.php';
 require $root.'/src/expense_financial_forms.php';
 require $root.'/src/expense_reports.php';
 require $root.'/src/expense_report_center.php';
+require $root.'/src/expense_pdf.php';
 foreach(range(1,2) as $pass)foreach(range(23,29) as $version){
     $files=glob($root.'/database/migrations/'.sprintf('%03d',$version).'_*.sql');
     integration_assert(count($files)===1,'Missing or ambiguous expense migration '.$version);
@@ -105,6 +106,11 @@ integration_assert(expense_create($approvedEdit)===$draftId&&expense_create($app
 integration_assert((int)query('SELECT id FROM expense_payments WHERE expense_id=?',[$draftId])->fetchColumn()===$oldPaymentId,'Metadata edit reposted payment');
 integration_assert((string)query('SELECT title FROM expenses WHERE id=?',[$draftId])->fetchColumn()==='CI approved correction','Approved edit not applied');
 integration_assert((int)query("SELECT COUNT(*) FROM activity_logs WHERE company_id=? AND action='expense.revision.before'",[$companyA])->fetchColumn()>0,'Expense edit audit missing');
+$savedGet=$_GET;$_GET=['page'=>'expenses','export'=>'print'];
+[$printContext,$printTable]=expense_print_payload($companyA);$_GET=$savedGet;
+$expectedPrintCost=(string)query("SELECT COALESCE(SUM(total_amount),0) FROM expenses WHERE company_id=? AND approval_status='approved' AND classification='expense'",[$companyA])->fetchColumn();
+preg_match('/<tfoot><tr>.*?<\\/tr><\\/tfoot>/s',$printTable,$printFooter);
+integration_assert(isset($printFooter[0])&&str_contains($printFooter[0],money($expectedPrintCost)),'Group print footer included non-approved or void expense values');
 // Verify pending edits, full amount corrections and cash corrections without duplicate movements.
 $pendingInput=expense_test_input($branch,$category,'personal',null,1000);
 $pendingId=expense_create($pendingInput);

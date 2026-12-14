@@ -5,7 +5,6 @@ import base64
 import io
 import pathlib
 import re
-import shutil
 import zipfile
 import xml.etree.ElementTree as ET
 from playwright.sync_api import expect, sync_playwright
@@ -17,11 +16,8 @@ ORIGIN, OUTPUT = financial.ORIGIN, financial.OUTPUT
 
 
 def main():
-    chrome = next((p for n in ('google-chrome-stable', 'google-chrome', 'chromium', 'chromium-browser') if (p := shutil.which(n))), None)
-    if not chrome:
-        raise RuntimeError('Chromium is required')
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=chrome, headless=True, args=['--no-sandbox', '--disable-dev-shm-usage'])
+        browser = pw.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
         context, page = financial.log_in(browser, 'ci_manager_a')
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))

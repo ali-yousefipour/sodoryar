@@ -88,7 +88,8 @@ function expense_print_payload(int $tenant): array {
             $facts=expense_document_facts($tenant,$rows);[$totals]=expense_list_summary($rows,$facts);
             $context=expense_list_context($tenant,$filter);$records=[];
             foreach($rows as $i=>$x)$records[]=['row'=>fa_digits($i+1),'document_id'=>$x['id'],'date'=>$x['expense_date'],'title'=>$x['title'],'category'=>$x['category_name'],'branch'=>$x['branch_name'],'user'=>$x['full_name'],'method'=>$facts[$x['id']]['methods'],'status'=>$x['approval_status'],'amount'=>$x['total_amount']];
-            $table=expense_center_table($records,['row'=>'ردیف','document_id'=>'سند','date'=>'تاریخ','title'=>'عنوان','category'=>'دسته‌بندی','branch'=>'شعبه','user'=>'ثبت‌کننده','method'=>'پرداخت','status'=>'وضعیت','amount'=>'مبلغ (تومان)'],['amount'=>$totals['registered']]);
+            // The footer is the active, approved expense total; drafts and void records stay informational.
+            $table=expense_center_table($records,['row'=>'ردیف','document_id'=>'سند','date'=>'تاریخ','title'=>'عنوان','category'=>'دسته‌بندی','branch'=>'شعبه','user'=>'ثبت‌کننده','method'=>'پرداخت','status'=>'وضعیت','amount'=>'مبلغ (تومان)'],['amount'=>$totals['cost']]);
             $table.='<h3>خلاصه مالی</h3><table><tbody>';
             foreach(expense_summary_labels() as $key=>$label)$table.='<tr><th>'.e($label).'</th><td>'.e(money($totals[$key])).'</td></tr>';
             $table.='</tbody></table>';$format='A4-L';$filename='expense-report.pdf';

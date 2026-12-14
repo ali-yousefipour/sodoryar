@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import pathlib
 import re
-import shutil
 import sys
 
 from playwright.sync_api import sync_playwright
@@ -79,20 +78,11 @@ def fixture() -> str:
 
 
 def main() -> None:
-    browser_path = next(
-        (p for executable in ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser")
-         if (p := shutil.which(executable))),
-        None,
-    )
-    if not browser_path:
-        raise RuntimeError("Chromium/Chrome binary is required for browser UI and print QA")
-
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(
-            executable_path=browser_path,
-            headless=True,
-            args=["--no-sandbox", "--disable-dev-shm-usage"],
-        )
+        try:
+            browser = playwright.chromium.launch(headless=True,args=["--no-sandbox","--disable-dev-shm-usage"])
+        except Exception as exc:
+            raise RuntimeError("Install the Playwright Chromium browser with `python -m playwright install chromium` before browser UI and print QA") from exc
         page = browser.new_page(viewport={"width": 360, "height": 800}, device_scale_factor=1)
         errors: list[str] = []
         page.on("pageerror", lambda error: errors.append(str(error)))
