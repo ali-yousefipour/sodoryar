@@ -1025,6 +1025,9 @@ if($page==='expense_reports'&&$tenant&&isset($_GET['export'])){
 if($page==='expense_attachment'&&$tenant){
     try{expense_serve_attachment((int)$tenant,(int)($_GET['id']??0));}catch(Throwable $ex){http_response_code(404);$error=public_operation_error($ex);}
 }
+if ($page==='expenses' && ($_GET['export']??'')==='pdf' && $tenant) {
+    try { expense_print_pdf((int)$tenant); } catch(Throwable $ex) { error_log((string)$ex); $error=public_operation_error($ex); }
+}
 if ($page==='expenses' && ($_GET['export']??'')==='xlsx' && $tenant) {
     try { expense_export((int)$tenant); } catch(Throwable $ex) { error_log((string)$ex); $error=public_operation_error($ex); }
 }

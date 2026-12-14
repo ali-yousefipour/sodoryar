@@ -106,6 +106,17 @@
         const source = row.querySelector('[data-source]');
         lines.push(row.querySelector('[data-method]').selectedOptions[0].text + ' — ' + (source.disabled ? 'ثبت‌کننده سند' : source.selectedOptions[0]?.text || '') + ' — ' + fmt.format(amount(row.querySelector('[data-amount]').value)) + ' تومان');
       }
+      if (sources.draft) {
+        const prior = amount(sources.draft.total);
+        lines.push('مبلغ قبلی: ' + fmt.format(prior) + ' تومان', 'اختلاف مبلغ: ' + fmt.format(total - prior) + ' تومان');
+        if (sources.draft.status === 'approved') {
+          const previous = {cash:0n,bank:0n,personal:0n}, next = {cash:0n,bank:0n,personal:0n};
+          for (const p of sources.draft.payments) previous[p.method] += amount(p.amount);
+          for (const row of form.querySelectorAll('[data-payment]')) next[row.querySelector('[data-method]').value] += amount(row.querySelector('[data-amount]').value);
+          for (const [key,label] of [['cash','صندوق'],['bank','بانک'],['personal','پرداخت شخصی']]) lines.push(label + ': ' + fmt.format(previous[key]) + ' ← ' + fmt.format(next[key]) + ' تومان؛ اختلاف تخصیص: ' + fmt.format(next[key]-previous[key]));
+          lines.push('این ارقام اختلاف تخصیص هستند، نه مانده واقعی حساب. ثبت نهایی منوط به کنترل تسویه، صندوق و دوره مالی است.');
+        }
+      }
       lines.push('جمع کل: ' + fmt.format(total) + ' تومان'); $('expensePreview').textContent = lines.join('\n');
     }
   }
