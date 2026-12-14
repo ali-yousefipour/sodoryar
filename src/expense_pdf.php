@@ -1,6 +1,17 @@
 <?php
 declare(strict_types=1);
 
+/** Resolve the company's existing print template logo; never load a remote URL. */
+function expense_pdf_company_logo(int $tenant): string {
+    $logo=(string)query('SELECT logo_path FROM print_templates WHERE company_id=? ORDER BY is_default DESC,id DESC LIMIT 1',[$tenant])->fetchColumn();
+    if(!preg_match('/^[a-f0-9]{32}\\.(png|jpg)$/D',$logo))return '';
+    $path=dirname(__DIR__).'/uploads/template-logos/'.$logo;
+    if(!is_file($path)||!is_readable($path)||filesize($path)>5242880)return '';
+    $info=@getimagesize($path);
+    if(!$info||!in_array($info['mime']??'',['image/png','image/jpeg'],true))return '';
+    $bytes=file_get_contents($path);
+    return $bytes===false?'':'data:'.$info['mime'].';base64,'.base64_encode($bytes);
+}
 function expense_report_pdf_bytes(array $context,string $table,string $format='A4-L'): string {
     $autoload=dirname(__DIR__).'/vendor/autoload.php';
     if(!is_file($autoload))throw new RuntimeException('کتابخانه PDF روی میزبان نصب نشده است.');
@@ -18,6 +29,7 @@ function expense_report_pdf_bytes(array $context,string $table,string $format='A
     $pdf->SetHTMLHeader('<div style="font-family:vazirmatn;color:#26234d;text-align:right">'.e($context['company']).' | صدوریار</div>');
     $pdf->SetHTMLFooter('<div style="font-family:vazirmatn;text-align:center">صفحه {PAGENO} از {nbpg}</div>');
     $html='<html lang="fa" dir="rtl"><head><style>body{font-family:vazirmatn;direction:rtl;color:#173c3c}h1{font-size:16pt;color:#26234d}table{width:100%;border-collapse:collapse;direction:rtl}th,td{border:1px solid #d9e2e0;padding:6px;text-align:right;vertical-align:top}thead th,tfoot th{background:#ecebf4;color:#26234d}p{font-size:9pt}</style></head><body>';
+    if(!empty($context['logo']))$html.='<img src="'.e($context['logo']).'" style="max-width:30mm;max-height:16mm" alt="">';
     $html.='<h1>'.e($context['title']).'</h1><p>'.e($context['company'].' | '.$context['branch'].' | '.$context['period']).'</p>';
     if(isset($context['generated']))$html.='<p>زمان تهیه: '.e($context['generated']).'</p>';
     if(isset($context['filters']))$html.='<p>فیلترها: '.e($context['filters']).'</p>';
@@ -76,6 +88,7 @@ function expense_print_pdf(int $tenant): never {
             foreach(expense_summary_labels() as $key=>$label)$table.='<tr><th>'.e($label).'</th><td>'.e(money($totals[$key])).'</td></tr>';
             $table.='</tbody></table>';$format='A4-L';$filename='expense-report.pdf';
         }
+        $context['logo']=expense_pdf_company_logo($tenant);
         db()->commit();
     }catch(Throwable $ex){if(db()->inTransaction())db()->rollBack();throw $ex;}
     $bytes=expense_report_pdf_bytes($context,$table,$format);

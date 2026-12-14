@@ -120,6 +120,9 @@ def main():
         foreign_context, foreign = financial.log_in(browser, 'ci_manager_b')
         foreign.goto(f'{ORIGIN}/?page=expenses&detail={detail}')
         expect(foreign.get_by_text('سند یافت نشد یا دسترسی مجاز نیست.', exact=True)).to_be_visible()
+        denied_print = foreign.request.get(f'{ORIGIN}/?page=expenses&export=pdf&detail={detail}')
+        assert denied_print.status == 404 and not denied_print.body().startswith(b'%PDF-')
+
         # Approved document metadata remains editable, without repeating its settlements.
         page.goto(f'{ORIGIN}/?page=expenses')
         approved_row = page.locator('tr').filter(has_text='CI browser personal tea')
@@ -175,6 +178,8 @@ def main():
         page.wait_for_function('window.__expensePrinted === true')
         expect(page.get_by_role('link', name='receipt.png', exact=True)).to_be_visible()
         expect(page.get_by_text('CI corrected draft with receipt', exact=False).first).to_be_visible()
+        expect(page.get_by_text('نسخه‌های ثبت‌شده سند (قبل و بعد از اصلاح)', exact=True)).to_be_visible()
+
         # Every report exports the same complete totals shown in its filtered UI.
         page.goto(f'{ORIGIN}/?page=expense_reports')
         # The specialized report keeps exports reachable and tables scrollable.
