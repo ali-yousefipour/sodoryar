@@ -67,7 +67,7 @@ def main():
         page.locator('#expenseSave').click()
         expect(page.get_by_text('هزینه در انتظار تأیید ثبت شد.', exact=True)).to_be_visible()
         row = page.locator('tr').filter(has_text='CI browser personal tea')
-        row.get_by_role('link', name='جزئیات و چاپ').click()
+        row.get_by_role('link', name='مشاهده جزئیات').click()
         detail = re.search(r'detail=(\d+)', page.url).group(1)
         review = page.locator('form').filter(has=page.locator('input[name="action"][value="review"]'))
         review.locator('input[name="reason"]').fill('CI browser approval')
@@ -105,6 +105,18 @@ def main():
         with zipfile.ZipFile(io.BytesIO(response.body())) as archive:
             sheet = archive.read('xl/worksheets/sheet1.xml').decode()
             assert 'CI browser personal tea' in sheet and '200000' in sheet
+            assert 'xl/worksheets/sheet2.xml' in archive.namelist()
+            assert 'xl/worksheets/sheet3.xml' in archive.namelist()
+            workbook = archive.read('xl/workbook.xml').decode()
+            assert 'فهرست هزینه‌ها' in workbook and 'ریز اقلام هزینه‌ها' in workbook and 'خلاصه گزارش' in workbook
+            assert 't="n"><v>200000</v>' in sheet
+        group_print = page.request.get(f'{ORIGIN}/?page=expenses&export=pdf&q=CI%20browser%20personal%20tea&method=personal')
+        assert group_print.status == 200 and group_print.body().startswith(b'%PDF-') and len(group_print.body()) > 1000
+        assert 'inline' in group_print.headers.get('content-disposition', '')
+        doc_print = page.request.get(f'{ORIGIN}/?page=expenses&export=pdf&detail={detail}')
+        assert doc_print.status == 200 and doc_print.body().startswith(b'%PDF-') and len(doc_print.body()) > 1000
+        assert b'/FontFile2' in doc_print.body()
+
         foreign_context, foreign = financial.log_in(browser, 'ci_manager_b')
         foreign.goto(f'{ORIGIN}/?page=expenses&detail={detail}')
         expect(foreign.get_by_text('سند یافت نشد یا دسترسی مجاز نیست.', exact=True)).to_be_visible()
@@ -123,7 +135,7 @@ def main():
         page.locator('input[name="correction_confirmed"]').check()
         page.locator('#expenseSave').click()
         expect(page.get_by_text('اصلاحات سند هزینه ذخیره شد.', exact=True)).to_be_visible()
-        page.locator('tr').filter(has_text='CI browser corrected personal tea').get_by_role('link', name='جزئیات و چاپ').click()
+        page.locator('tr').filter(has_text='CI browser corrected personal tea').get_by_role('link', name='مشاهده جزئیات').click()
         assert re.search(r'detail=(\d+)', page.url).group(1) == detail, 'Correction created another expense'
         expect(page.get_by_text('مانده قابل بازپرداخت به', exact=False)).to_contain_text('۱۷۰٬۰۰۰')
         expect(page.get_by_role('cell', name='CI real bank return', exact=True)).to_be_visible()
@@ -144,7 +156,7 @@ def main():
         expect(page.locator('#expensePreview')).to_contain_text('۱۱۵٬۰۰۰')
         page.locator('#expenseDraft').click()
         expect(page.get_by_text('پیش‌نویس هزینه ذخیره شد.', exact=True)).to_be_visible()
-        page.locator('tr').filter(has_text='CI editable draft with receipt').get_by_role('link', name='جزئیات و چاپ').click()
+        page.locator('tr').filter(has_text='CI editable draft with receipt').get_by_role('link', name='مشاهده جزئیات').click()
         draft_detail = re.search(r'detail=(\d+)', page.url).group(1)
         attachment = page.get_by_role('link', name='receipt.png', exact=True).get_attribute('href')
         attachment_response = page.request.get(f'{ORIGIN}/{attachment}')

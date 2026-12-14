@@ -37,7 +37,10 @@ function render_expense_financial_actions(int $tenant,array $x): void {
     <label>دلیل ابطال<textarea name="reason" required minlength="5" maxlength="500"></textarea></label>
     <label><input type="checkbox" required> ابطال و آثار مالی آن را تأیید می‌کنم.</label><button type="submit">ثبت ابطال</button></form></details></section>
     <?php endif;?>
-    <section class="card"><h2>تاریخچه سند</h2><div class="table-wrap"><table><thead><tr><th>تاریخ</th><th>رویداد</th><th>کاربر</th><th>توضیح</th></tr></thead><tbody>
-    <?php $labels=['submitted'=>'ثبت هزینه','approved'=>'تأیید','rejected'=>'رد','settled'=>'تسویه','void'=>'ابطال'];foreach(query('SELECT ev.*,u.full_name FROM expense_events ev LEFT JOIN users u ON u.id=ev.actor_id WHERE ev.company_id=? AND ev.expense_id=? ORDER BY ev.id',[$tenant,$id])->fetchAll() as $ev):?><tr><td><?=e(jalali_datetime($ev['created_at']))?></td><td><?=e($labels[$ev['event_type']]??$ev['event_type'])?></td><td><?=e($ev['full_name']??'—')?></td><td><?=e($ev['reason']??'—')?></td></tr><?php endforeach;?></tbody></table></div></section>
+    <section class="card"><h2>تاریخچه سند</h2>
+    <?php $labels=['submitted'=>'ثبت هزینه','approved'=>'تأیید','rejected'=>'رد','settled'=>'تسویه','void'=>'ابطال','draft.saved'=>'ذخیره پیش‌نویس','draft.updated'=>'ویرایش پیش‌نویس','document.updated'=>'اصلاح سند','payment.corrected'=>'اصلاح ثبت پرداخت','payment.returned'=>'برگشت واقعی پرداخت','settlement.returned'=>'برگشت تسویه','change.requested'=>'درخواست اصلاح','attachment.added'=>'افزودن مستند'];
+    $events=query("SELECT ev.*,u.full_name FROM expense_events ev LEFT JOIN users u ON u.id=ev.actor_id AND (u.company_id=ev.company_id OR u.role='superadmin') WHERE ev.company_id=? AND ev.expense_id=? ORDER BY ev.id DESC",[$tenant,$id])->fetchAll();?>
+    <?php if(!$events):?><p>رویدادی ثبت نشده است.</p><?php else:?><ol class="expense-timeline"><?php foreach($events as $ev):?><li><strong><?=e($labels[$ev['event_type']]??$ev['event_type'])?></strong> · <?=e($ev['full_name']??'—')?><time><?=e(jalali_datetime($ev['created_at']))?></time><?php if($ev['reason']):?><p><?=e($ev['reason'])?></p><?php endif;?></li><?php endforeach;?></ol><?php endif;?>
+    </section>
     <?php
 }

@@ -228,3 +228,26 @@
 .expense-edit-notice { padding: 10px 12px; border: 1px solid #bf995b; border-radius: 8px; }
 .expense-edit-unavailable { font-size: .85em; color: inherit; }
 @media (max-width: 768px) { .expense-edit-link { min-height: 44px; } }
+
+.expense-document { max-width: 100%; width: auto; }
+.expense-document-heading { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; border-bottom:1px solid #ded8eb; padding-bottom:12px; }
+.expense-document-heading h2 { margin:4px 0; }
+.expense-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(148px,1fr)); gap:10px; margin:16px 0; }
+.expense-metrics>div { background:var(--surface,#f8f6fc); border:1px solid #ded8eb; border-radius:10px; padding:12px; min-width:0; }
+.expense-metrics strong,.expense-metrics small { display:block; overflow-wrap:anywhere; }
+.expense-metrics strong { margin-top:6px; font-size:1rem; }
+.expense-document-meta { display:grid; grid-template-columns:repeat(auto-fit,minmax(155px,1fr)); gap:10px; margin:12px 0; }
+.expense-document-meta>div { border:1px solid #ded8eb; border-radius:8px; padding:10px; }
+.expense-document-meta dt { font-size:.85em; }
+.expense-document-meta dd { margin:4px 0 0; font-weight:600; overflow-wrap:anywhere; }
+.expense-document-notes,.expense-item-desc { white-space:pre-wrap; overflow-wrap:anywhere; }
+.expense-item-desc { display:block; margin-top:4px; font-weight:normal; }
+.expense-status { display:inline-block; padding:3px 9px; border-radius:999px; background:#edeaf3; color:#473c63; white-space:nowrap; font-size:.85em; }
+.expense-status[data-state=approved] { color:#14533e; background:#e5f4ed; }
+.expense-status[data-state=pending] { color:#765010; background:#fff2d8; }
+.expense-status[data-state=void],.expense-status[data-state=rejected] { color:#8b2632; background:#fae7e9; }
+.expense-timeline { padding-inline-start:20px; margin-block:10px; border-inline-start:2px solid #ded8eb; }
+.expense-timeline li { margin-block:12px; padding-inline-start:6px; }
+.expense-timeline time { display:block; font-size:.85em; }
+.expense-dialog input[type=checkbox] { width:18px; height:18px; min-height:18px; vertical-align:middle; }
+@media(max-width:480px){.expense-metrics,.expense-document-meta { grid-template-columns:repeat(2,minmax(0,1fr)); }.expense-metrics>div,.expense-document-meta>div { padding:8px; }}

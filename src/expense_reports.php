@@ -53,12 +53,108 @@ function expense_dashboard(int $tenant,string $monthStart,string $today): void {
     <div class="stats"><?php foreach($cards as [$title,$value,$url,$description]):?><article class="stat"><a href="<?=e($url)?>"><span><?=e($title)?></span><strong><?=e($value)?></strong></a><small><?=e($description)?></small></article><?php endforeach;?></div></section>
     <?php
 }
+function expense_settlement_labels(): array {
+    return ['none'=>'فاقد تسویه شخصی','unpaid'=>'تسویه‌نشده','partial'=>'تسویه جزئی','settled'=>'تسویه کامل'];
+}
+/** One batched financial projection for the list, detail, print and workbook.
+ * Only approved documents affect cost and outstanding employee balances.
+ * Historic payments and returns remain visible separately even after cancellation.
+ */
+function expense_document_facts(int $tenant,array $rows): array {
+    if($tenant!==tenant_id())throw new RuntimeException('شرکت مجاز نیست.');
+    $facts=[];$ids=[];
+    foreach($rows as $x){
+        if((int)$x['company_id']!==$tenant)throw new RuntimeException('سند شرکت نامعتبر است.');
+        $id=(int)$x['id'];$ids[]=$id;$facts[$id]=['cash'=>0,'bank'=>0,'personal'=>0,'paid'=>0,'settled_gross'=>0,'settlement_return'=>0,'returns'=>0,'due'=>0,'settled'=>0,'methods'=>'','settlement'=>'none','cost'=>0];
+    }
+    $extensions=expense_extensions_ready();$returns=expense_returns_ready();
+    foreach(array_chunk($ids,500) as $chunk){
+        $in=implode(',',array_fill(0,count($chunk),'?'));$params=array_merge([$tenant],$chunk);
+        foreach(query("SELECT expense_id,method,COALESCE(SUM(CASE WHEN posted_at IS NOT NULL THEN amount ELSE 0 END),0) amount FROM expense_payments WHERE company_id=? AND expense_id IN ($in) GROUP BY expense_id,method",$params)->fetchAll() as $p){
+            $id=(int)$p['expense_id'];$m=$p['method'];$facts[$id][$m]=expense_report_add(0,$p['amount']);
+            $facts[$id]['methods'].=($facts[$id]['methods']!==''?'، ':'').expense_method($m);
+        }
+        if($extensions)foreach(query("SELECT expense_id,SUM(amount) amount FROM expense_settlements WHERE company_id=? AND expense_id IN ($in) GROUP BY expense_id",$params)->fetchAll() as $p)$facts[(int)$p['expense_id']]['settled_gross']=expense_report_add(0,$p['amount']);
+        if($returns)foreach(query("SELECT expense_id,SUM(amount) amount,SUM(CASE WHEN settlement_id IS NOT NULL THEN amount ELSE 0 END) settled FROM expense_returns WHERE company_id=? AND expense_id IN ($in) GROUP BY expense_id",$params)->fetchAll() as $p){
+            $id=(int)$p['expense_id'];$facts[$id]['returns']=expense_report_add(0,$p['amount']);$facts[$id]['settlement_return']=expense_report_add(0,$p['settled']);
+        }
+    }
+    foreach($rows as $x){
+        $f=&$facts[$x['id']];$f['paid']=expense_report_add(expense_report_add($f['cash'],$f['bank']),$f['personal']);
+        $f['settled']=expense_report_add($f['settled_gross'],-$f['settlement_return']);
+        if($x['approval_status']==='approved'){
+            $f['cost']=$x['classification']==='expense'?expense_report_add(0,$x['total_amount']):0;
+            $f['due']=expense_report_add($f['personal'],-$f['settled']);
+            if($f['due']<0||$f['settled']<0)throw new RuntimeException('مغایرت تسویه سند هزینه؛ بررسی مالی لازم است.');
+            if($f['personal']>0)$f['settlement']=$f['due']===0?'settled':($f['settled']>0?'partial':'unpaid');
+        }
+        if($f['methods']==='')$f['methods']='—';unset($f);
+    }
+    return $facts;
+}
+function expense_list_summary(array $rows,array $facts): array {
+    $totals=array_fill_keys(['count','registered','approved','pending','void','cost','cash','bank','personal','settled_gross','settled','due','returns'],0);$groups=['branch'=>[],'category'=>[]];
+    foreach($rows as $x){
+        $f=$facts[$x['id']];$totals['count']++;
+        $totals['registered']=expense_report_add($totals['registered'],$x['total_amount']);
+        if(in_array($x['approval_status'],['approved','pending','void'],true))$totals[$x['approval_status']]=expense_report_add($totals[$x['approval_status']],$x['total_amount']);
+        foreach(['cost','due','settled_gross','settled','returns'] as $key)$totals[$key]=expense_report_add($totals[$key],$f[$key]);
+        if($x['approval_status']==='approved')foreach(['cash','bank','personal'] as $key)$totals[$key]=expense_report_add($totals[$key],$f[$key]);
+        foreach(['branch'=>['branch_id','branch_name'],'category'=>['category_id','category_name']] as $key=>[$id,$label]){
+            $group=(string)$x[$id];if(!isset($groups[$key][$group]))$groups[$key][$group]=['name'=>$x[$label],'cost'=>0];
+            $groups[$key][$group]['cost']=expense_report_add($groups[$key][$group]['cost'],$f['cost']);
+        }
+    }
+    return [$totals,$groups];
+}
+function expense_summary_labels(): array {
+    return ['count'=>'تعداد اسناد','registered'=>'کل ثبت‌ها (شامل ابطال، صرفاً اطلاع)','approved'=>'اسناد تأییدشده','pending'=>'در انتظار تأیید','void'=>'اسناد ابطال‌شده (اطلاع)','cost'=>'هزینه جاری معتبر','cash'=>'پرداخت نقدی اسناد معتبر','bank'=>'پرداخت بانکی اسناد معتبر','personal'=>'پرداخت شخصی اسناد معتبر','settled_gross'=>'مجموع تسویه واقعی','settled'=>'تسویه خالص پس از برگشت','due'=>'مانده بدهی کارکنان','returns'=>'برگشت واقعی وجه'];
+}
+function expense_list_context(int $tenant,array $filter): array {
+    $context=expense_center_context($tenant,$filter);$context['title']='گزارش هزینه‌های شرکت';
+    $parts=[];
+    foreach(['q'=>'جستجو','category_id'=>'دسته‌بندی','user_id'=>'ثبت‌کننده','method'=>'روش پرداخت','status'=>'وضعیت','settlement'=>'تسویه'] as $key=>$label){
+        $value=$filter[$key];if($value==='')continue;
+        $value=match($key){
+            'method'=>expense_method($value),'status'=>expense_status($value),'settlement'=>expense_settlement_labels()[$value],
+            'category_id'=>(string)query('SELECT name FROM expense_categories WHERE company_id=? AND id=?',[$tenant,$value])->fetchColumn(),
+            'user_id'=>(string)query('SELECT full_name FROM users WHERE company_id=? AND id=?',[$tenant,$value])->fetchColumn(),
+            default=>$value,
+        };$parts[]=$label.': '.($value!==''?$value:'—');
+    }
+    $context['filters']=$parts?implode(' | ',$parts):'همه';$context['generated']=jalali_datetime(date('Y-m-d H:i:s'));
+    return $context;
+}
 function expense_export(int $tenant): never {
     if(!expenses_ready())throw new RuntimeException('ساختار هزینه‌ها آماده نیست.');
-    require_permission('expenses.export');
-    $rows=expense_rows($tenant,10001);
-    if(count($rows)>10000)throw new RuntimeException('بازه گزارش را محدود کنید.');
-    $data=array_map(static fn($x)=>[(string)$x['id'],jalali_datetime($x['expense_date'],true),$x['branch_name'],$x['title'],$x['category_name'],$x['full_name'],expense_status($x['approval_status']),$x['total_amount']],$rows);
-    export_excel_xlsx('sodoryar-expenses',['شماره سند','تاریخ','شعبه','عنوان','دسته‌بندی','ثبت‌کننده','وضعیت','مبلغ (تومان)'],$data,[7]);
-    exit;
+    require_permission('expenses.view');require_permission('expenses.export');
+    db()->beginTransaction();
+    try{
+        $filter=expense_list_filters($_GET);$rows=expense_rows($tenant,10001);
+        if(count($rows)>10000)throw new RuntimeException('بازه گزارش را محدود کنید؛ حداکثر ۱۰٬۰۰۰ سند.');
+        $facts=expense_document_facts($tenant,$rows);[$totals,$groups]=expense_list_summary($rows,$facts);$context=expense_list_context($tenant,$filter);
+        $data=[];$items=[];$ids=[];
+        foreach($rows as $i=>$x){
+            $f=$facts[$x['id']];$ids[]=(int)$x['id'];
+            $data[]=[$i+1,(string)$x['id'],jalali_datetime($x['expense_date'],true),jalali_datetime($x['created_at']),$context['company'],$x['branch_name'],$x['title'],$x['category_name'],$x['full_name'],$x['subtotal']??$x['total_amount'],$x['extra_amount']??0,$x['discount_amount']??0,$x['total_amount'],$f['methods'],$f['settled'],$f['due'],$f['returns'],expense_status($x['approval_status']),expense_settlement_labels()[$f['settlement']],$x['notes']??''];
+        }
+        foreach(array_chunk($ids,500) as $chunk){
+            $in=implode(',',array_fill(0,count($chunk),'?'));
+            foreach(query("SELECT it.*,e.title expense_title FROM expense_items it JOIN expenses e ON e.id=it.expense_id AND e.company_id=it.company_id WHERE it.company_id=? AND it.expense_id IN ($in) ORDER BY it.expense_id,it.id LIMIT 100001",array_merge([$tenant],$chunk))->fetchAll() as $it){
+                if(count($items)>=100000)throw new RuntimeException('ریز اقلام بیش از ۱۰۰٬۰۰۰ ردیف است؛ فیلتر را محدود کنید.');
+                $items[]=[(string)$it['expense_id'],$it['expense_title'],$it['title'],$it['description']??'',$it['quantity'],$it['unit'],$it['unit_price'],$it['line_total']];
+            }
+        }
+        $summary=[['شرکت',$context['company'],''],['بازه',$context['period'],''],['شعبه',$context['branch'],''],['فیلترها',$context['filters'],''],['زمان تهیه',$context['generated'],''],['واحد','تومان','']];
+        foreach(expense_summary_labels() as $key=>$label)$summary[]=[$label,'',$totals[$key]];
+        foreach($groups as $type=>$entries)foreach($entries as $group)$summary[]=[$type==='branch'?'هزینه معتبر شعبه':'هزینه معتبر دسته‌بندی',$group['name'],$group['cost']];
+        if(!$data)$data[]=['هیچ سندی مطابق فیلترها یافت نشد.'];
+        if(!$items)$items[]=['قلمی مطابق فیلترها یافت نشد.'];
+        $last=array_fill(0,20,'');$last[0]='جمع کل ثبت‌ها';$last[12]=$totals['registered'];$last[14]=$totals['settled'];$last[15]=$totals['due'];$last[16]=$totals['returns'];$data[]=$last;
+        db()->commit();
+    }catch(Throwable $ex){if(db()->inTransaction())db()->rollBack();throw $ex;}
+    export_excel_xlsx('sodoryar-expenses',['ردیف','شماره سند','تاریخ هزینه','تاریخ ثبت','شرکت','شعبه','عنوان هزینه','دسته‌بندی','ثبت‌کننده','جمع اقلام','هزینه جانبی','تخفیف','مبلغ نهایی (تومان)','روش پرداخت','تسویه خالص','مانده قابل پرداخت','برگشت وجه','وضعیت سند','وضعیت تسویه','توضیحات'],$data,[0,9,10,11,12,14,15,16],[
+        ['name'=>'ریز اقلام هزینه‌ها','headers'=>['شماره سند','عنوان هزینه','کالا یا خدمت','شرح','تعداد','واحد','قیمت واحد','مبلغ کل قلم'],'rows'=>$items,'numeric'=>[4,6,7]],
+        ['name'=>'خلاصه گزارش','headers'=>['شاخص','شرح','مقدار'],'rows'=>$summary,'numeric'=>[2]]
+    ],'گزارش هزینه‌ها - '.$context['company'].' - '.$context['period'],'فهرست هزینه‌ها');
 }
