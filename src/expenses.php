@@ -36,7 +36,7 @@ function expense_event(int $tenant,int $id,string $event,string $reason=''): voi
 }
 /** Posted documents require a company manager; unposted documents may be corrected by their owner. */
 function expense_can_edit(array $x): bool {
-    return !is_super() && can('expenses.create') && isset($x['version'])
+    return can('expenses.create') && isset($x['version'])
         && in_array($x['approval_status'],['draft','rejected','pending','approved'],true)
         && (expense_manager() || ((int)$x['created_by']===(int)user()['id'] && $x['approval_status']!=='approved'));
 }
@@ -57,7 +57,7 @@ function expense_create(array $input): int {
     require_permission('expenses.create');
     if(!expenses_ready())throw new RuntimeException('ساختار هزینه‌ها آماده نیست.');
     $tenant=tenant_id();$actor=(int)user()['id'];
-    if(is_super())throw new RuntimeException('ثبت هزینه باید توسط کاربر همان شرکت انجام شود.');
+    if(is_super()&&(int)($input['id']??0)<=0)throw new RuntimeException('ثبت هزینه باید توسط کاربر همان شرکت انجام شود.');
     $branch=branch_require($tenant,$actor,$input['branch_id']??null);
     $category=filter_var($input['category_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
     $date=jalali_to_gregorian_date((string)($input['expense_date']??''));$d=DateTimeImmutable::createFromFormat('!Y-m-d',$date);
@@ -131,7 +131,7 @@ function expense_create(array $input): int {
                             audit('expense.revision.cash_offset',json_encode(['expense_id'=>$id,'version'=>$version,'payment_id'=>$oldPayment['id'],'adjustment_id'=>$offset],JSON_THROW_ON_ERROR),$tenant);
                         }
                     }
-                    $postedCorrection=true;$paymentOwner=$actor;
+                    $postedCorrection=true; // Retain original owner's cash shifts for corrections.
                 }
             }elseif(array_filter($oldPayments,static fn($p)=>$p['posted_at']!==null)){
                 throw new RuntimeException('سند دارای پرداخت قطعی ناسازگار است.');

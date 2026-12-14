@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 function expense_workflow_ready(): bool {
-    return (int)query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('expense_policies','expense_branch_approvers','expense_mutation_requests','expense_attachments')")->fetchColumn()===4;
+    return (int)query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('expense_policies','expense_branch_approvers','expense_mutation_requests','expense_attachments')")->fetchColumn()===4
+        && (int)query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='expenses' AND COLUMN_NAME IN ('version','subtotal','extra_amount','discount_amount')")->fetchColumn()===4;
 }
 function expense_policy(int $tenant): array {
     if(!expense_workflow_ready())return ['approval_mode'=>'all','approval_threshold'=>'0'];
@@ -53,6 +54,7 @@ function expense_branch_approver_save(int $tenant,array $input): void {
 
 function expense_attach(int $tenant,int $id,array $file): void {
     require_permission('expenses.create');
+    if(is_super())throw new RuntimeException('افزودن پیوست جدید باید توسط کاربر شرکت انجام شود.');
     if(!expense_workflow_ready())throw new RuntimeException('مهاجرت پیوست هزینه ۰۲۹ لازم است.');
     $x=query('SELECT * FROM expenses WHERE company_id=? AND id=?',[$tenant,$id])->fetch();
     if(!$x||(!expense_can_edit($x)&&(int)$x['created_by']!==(int)user()['id']))throw new RuntimeException('پیوست سند دیگری مجاز نیست.');

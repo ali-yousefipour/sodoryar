@@ -220,3 +220,11 @@
  .expense-report-print>nav[aria-label="صفحه‌بندی گزارش هزینه"]{display:none!important}
  .expense-report-results{overflow:visible;scrollbar-gutter:auto}
 }
+
+/* Keep document operations visible in the horizontally scrollable mobile table. */
+.expense-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 132px; }
+.expense-edit-link { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 4px 12px; border: 1px solid #6855a4; border-radius: 8px; color: #503d85; font-weight: 700; white-space: nowrap; text-decoration: none; }
+.expense-edit-link:hover, .expense-edit-link:focus-visible { background: #ede8fa; text-decoration: underline; }
+.expense-edit-notice { padding: 10px 12px; border: 1px solid #bf995b; border-radius: 8px; }
+.expense-edit-unavailable { font-size: .85em; color: inherit; }
+@media (max-width: 768px) { .expense-edit-link { min-height: 44px; } }
