@@ -41,6 +41,13 @@ function render_expense_financial_actions(int $tenant,array $x): void {
     <?php $labels=['submitted'=>'ثبت هزینه','approved'=>'تأیید','rejected'=>'رد','settled'=>'تسویه','void'=>'ابطال','draft.saved'=>'ذخیره پیش‌نویس','draft.updated'=>'ویرایش پیش‌نویس','document.updated'=>'اصلاح سند','payment.corrected'=>'اصلاح ثبت پرداخت','payment.returned'=>'برگشت واقعی پرداخت','settlement.returned'=>'برگشت تسویه','change.requested'=>'درخواست اصلاح','attachment.added'=>'افزودن مستند'];
     $events=query("SELECT ev.*,u.full_name FROM expense_events ev LEFT JOIN users u ON u.id=ev.actor_id AND (u.company_id=ev.company_id OR u.role='superadmin') WHERE ev.company_id=? AND ev.expense_id=? ORDER BY ev.id DESC",[$tenant,$id])->fetchAll();?>
     <?php if(!$events):?><p>رویدادی ثبت نشده است.</p><?php else:?><ol class="expense-timeline"><?php foreach($events as $ev):?><li><strong><?=e($labels[$ev['event_type']]??$ev['event_type'])?></strong> · <?=e($ev['full_name']??'—')?><time><?=e(jalali_datetime($ev['created_at']))?></time><?php if($ev['reason']):?><p><?=e($ev['reason'])?></p><?php endif;?></li><?php endforeach;?></ol><?php endif;?>
+    <?php
+    // Revision records are scoped both by company and exact document ID.
+    $revisions=query("SELECT l.id,l.action,l.details,l.created_at,u.full_name FROM activity_logs l LEFT JOIN users u ON u.id=l.user_id AND (u.company_id=l.company_id OR u.role='superadmin') WHERE l.company_id=? AND l.action IN ('expense.revision.before','expense.revision.after') AND JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(l.details),l.details,'{}'),'$.expense_id'))=? AND JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(l.details),l.details,'{}'),'$.kind'))='document' ORDER BY l.id DESC LIMIT 200",[$tenant,(string)$id])->fetchAll();
+    ?>
+    <?php if($revisions):?><details><summary>نسخه‌های ثبت‌شده سند (قبل و بعد از اصلاح)</summary><div class="table-wrap"><table><thead><tr><th>نسخه</th><th>مرحله</th><th>زمان اصلاح</th><th>کاربر</th><th>عنوان</th><th>تاریخ هزینه</th><th>مبلغ</th></tr></thead><tbody>
+    <?php foreach($revisions as $revision):$snapshot=json_decode($revision['details'],true);$doc=$snapshot['data']??[];?><tr><td><?=e(fa_digits($snapshot['version']??''))?></td><td><?=$revision['action']==='expense.revision.before'?'قبل از اصلاح':'بعد از اصلاح'?></td><td><?=e(jalali_datetime($revision['created_at']))?></td><td><?=e($revision['full_name']??'—')?></td><td><?=e($doc['title']??'—')?></td><td><?=e(jalali_datetime($doc['expense_date']??null,true))?></td><td><?=money_toman($doc['total_amount']??0)?></td></tr><?php endforeach;?>
+    </tbody></table></div></details><?php endif;?>
     </section>
     <?php
 }

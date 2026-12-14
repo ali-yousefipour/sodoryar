@@ -108,7 +108,7 @@ function expense_create(array $input): int {
             accounting_assert_write_open($tenant,$original['expense_date']);
             if(!$cat['is_active']&&(int)$original['category_id']!==$category)throw new RuntimeException('دسته‌بندی غیرفعال است.');
             if((int)$original['category_id']===$category)$cat['classification']=$original['classification'];
-            if(in_array($original['approval_status'],['pending','approved'],true)&&mb_strlen($reason)<5)throw new RuntimeException('دلیل اصلاح سند حداقل ۵ نویسه باشد.');
+            if(mb_strlen($reason)<5)throw new RuntimeException('دلیل اصلاح سند حداقل ۵ نویسه باشد.');
             $id=$edit;$paymentOwner=(int)$original['created_by'];
             $oldPayments=query('SELECT * FROM expense_payments WHERE company_id=? AND expense_id=? ORDER BY id FOR UPDATE',[$tenant,$id])->fetchAll();
             $oldItems=query('SELECT * FROM expense_items WHERE company_id=? AND expense_id=? ORDER BY id FOR UPDATE',[$tenant,$id])->fetchAll();
@@ -118,6 +118,27 @@ function expense_create(array $input): int {
                 $approval='approved';
                 $keepPayments=$branch===(int)$original['branch_id']&&expense_allocation_key($alloc)===expense_allocation_key(expense_saved_allocations($oldPayments));
                 foreach($oldPayments as $oldPayment)if($oldPayment['posted_at']===null)throw new RuntimeException('پرداخت سند قطعی ناسازگار است.');
+                if(!$keepPayments&&$branch===(int)$original['branch_id']&&expense_extensions_ready()&&expense_returns_ready()){
+                    // A corrected employee expense may change the liability, not the actual
+                    // historical settlement. Preserve all original cash/bank rows and the
+                    // personal allocation ID/date whenever only one personal amount changes.
+                    $oldPersonal=array_values(array_filter($oldPayments,static fn($p)=>$p['method']==='personal'));
+                    $newPersonal=array_values(array_filter($alloc,static fn($p)=>$p[0]==='personal'));
+                    $oldOther=array_values(array_filter(expense_saved_allocations($oldPayments),static fn($p)=>$p[0]!=='personal'));
+                    $newOther=array_values(array_filter($alloc,static fn($p)=>$p[0]!=='personal'));
+                    if(count($oldPersonal)===1&&count($newPersonal)===1&&expense_allocation_key($oldOther)===expense_allocation_key($newOther)){
+                        $p=$oldPersonal[0];$new=$newPersonal[0];
+                        if(query('SELECT payment_id FROM expense_reversals WHERE company_id=? AND expense_id=? LIMIT 1',[$tenant,$id])->fetch())throw new RuntimeException('سند دارای ابطال پرداخت قابل اصلاح نیست.');
+                        if(query('SELECT id FROM expense_returns WHERE company_id=? AND payment_id=? LIMIT 1',[$tenant,$p['id']])->fetch())throw new RuntimeException('پرداخت شخصی دارای برگشت قابل بازنویسی نیست.');
+                        $previous=invoice_checked_total($p['amount']);$due=expense_employee_due($tenant,$id);
+                        if($due>$previous)throw new RuntimeException('مانده تسویه نامعتبر است.');
+                        $netSettled=$previous-$due;
+                        if($new[1]<$netSettled)throw new RuntimeException('مبلغ اصلاح‌شده کمتر از تسویه واقعی خالص است؛ ابتدا اضافه‌پرداخت را با ثبت برگشت واقعی تعیین تکلیف کنید.');
+                        accounting_assert_write_open($tenant,date('Y-m-d'));accounting_assert_write_open($tenant,substr($p['posted_at'],0,10));
+                        query('UPDATE expense_payments SET amount=?,tracking=? WHERE company_id=? AND expense_id=? AND id=?',[$new[1],$new[3]?:null,$tenant,$id,$p['id']]);
+                        $keepPayments=true;$postedCorrection=true;
+                    }
+                }
                 if(!$keepPayments){
                     if(!expense_extensions_ready()||!expense_returns_ready())throw new RuntimeException('زیرساخت کنترل سوابق مالی آماده نیست.');
                     foreach(['expense_settlements','expense_returns','expense_reversals'] as $table)
@@ -137,6 +158,10 @@ function expense_create(array $input): int {
                 throw new RuntimeException('سند دارای پرداخت قطعی ناسازگار است.');
             }
             query('UPDATE expenses SET branch_id=?,category_id=?,expense_date=?,title=?,notes=?,classification=?,total_amount=?,approval_status=?,version=version+1'.($original['approval_status']==='approved'?'':',reviewed_by=NULL,reviewed_at=NULL,review_note=NULL').' WHERE company_id=? AND id=?',[$branch,$category,$date,$title,$notes,$cat['classification'],$total,$approval,$tenant,$id]);
+            if($original['approval_status']==='approved'&&$postedCorrection){
+                // A manager's explicit, audited confirmation is the re-approval of the correction.
+                query('UPDATE expenses SET reviewed_by=?,reviewed_at=NOW(),review_note=? WHERE company_id=? AND id=?',[$actor,$reason,$tenant,$id]);
+            }
             query('DELETE FROM expense_items WHERE company_id=? AND expense_id=?',[$tenant,$id]);
             if(!$keepPayments)query('DELETE FROM expense_payments WHERE company_id=? AND expense_id=?',[$tenant,$id]);
         }else{
