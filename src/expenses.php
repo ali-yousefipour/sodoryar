@@ -59,7 +59,7 @@ function expense_create(array $input): int {
     $tenant=tenant_id();$actor=(int)user()['id'];
     if(is_super())throw new RuntimeException('ثبت هزینه باید توسط کاربر همان شرکت انجام شود.');
     $branch=branch_require($tenant,$actor,$input['branch_id']??null);
-    $category=filter_var($input['category_id']??null,FILTER_VALIDATE_INT);
+    $category=filter_var($input['category_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
     $date=jalali_to_gregorian_date((string)($input['expense_date']??''));$d=DateTimeImmutable::createFromFormat('!Y-m-d',$date);
     $title=trim((string)($input['title']??''));$notes=trim((string)($input['notes']??''));
     $key=(string)($input['request_key']??'');
@@ -83,7 +83,10 @@ function expense_create(array $input): int {
         $alloc[]=[$method,$amount,$method==='personal'?null:$source,$tracking];$sum+=$amount;
     }
     if($mode!=='draft'&&$sum!==$total)throw new RuntimeException('جمع پرداخت‌ها باید برابر مبلغ هزینه باشد.');
-    $hash=hash('sha256',json_encode([$branch,$category,$date,$title,$notes,$items,$alloc,$extra,$discount,$mode,$edit,$version,$actor,$reason,(string)($input['correction_confirmed']??'')],JSON_THROW_ON_ERROR));
+    $hashPayload=[$branch,$category,$date,$title,$notes,$items,$alloc,$extra,$discount,$mode,$edit,$version];
+    // Preserve the established create-request hash for safe retries across deployment.
+    if($edit>0)array_push($hashPayload,$actor,$reason,(string)($input['correction_confirmed']??''));
+    $hash=hash('sha256',json_encode($hashPayload,JSON_THROW_ON_ERROR));
     db()->beginTransaction();
     try{
         query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();

@@ -15,8 +15,7 @@
   }
   function closeDialog() {
     dialog.close();
-    if (sources.draft) { window.location.assign('?page=expenses'); return; }
-    opener?.focus();
+    if (!sources.draft) opener?.focus();
   }
   const digits = value => String(value).replace(/[۰-۹]/g, c => String(c.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 1632));
   function amount(value) {
