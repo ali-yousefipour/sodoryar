@@ -116,12 +116,41 @@ def main():
         doc_print = page.request.get(f'{ORIGIN}/?page=expenses&export=pdf&detail={detail}')
         assert doc_print.status == 200 and doc_print.body().startswith(b'%PDF-') and len(doc_print.body()) > 1000
         assert b'/FontFile2' in doc_print.body()
+        # Main print controls use a standalone HTML view, not mPDF or global print CSS.
+        # Verify real document content, both print orientations and the browser print button.
+        for url, title, orientation in [
+            (f'{ORIGIN}/?page=expenses&export=print&detail={detail}', 'سند هزینه', 'portrait'),
+            (f'{ORIGIN}/?page=expenses&export=print&q=CI%20browser%20personal%20tea&method=personal', 'گزارش هزینه‌های شرکت', 'landscape'),
+        ]:
+            print_view = page.context.new_page()
+            print_view.add_init_script('window.print = () => { window.__nativePrintCalled = true; };')
+            response = print_view.goto(url)
+            assert response.status == 200 and 'text/html' in response.headers.get('content-type', '')
+            expect(print_view.locator('main.expense-print-sheet h1')).to_contain_text(title)
+            expect(print_view.locator('main.expense-print-sheet')).to_contain_text('CI browser personal tea')
+            expect(print_view.locator('main.expense-print-sheet')).to_contain_text('۲۰۰٬۰۰۰')
+            expect(print_view.locator('body')).to_have_class(orientation)
+            expect(print_view.locator('.sidebar')).to_have_count(0)
+            expect(print_view.locator('.expense-print-toolbar')).to_be_visible()
+            print_view.get_by_role('button', name='چاپ / ذخیره PDF').click()
+            print_view.wait_for_function('window.__nativePrintCalled === true')
+            print_view.emulate_media(media='print')
+            expect(print_view.locator('.expense-print-toolbar')).to_be_hidden()
+            expect(print_view.locator('main.expense-print-sheet h1')).to_be_visible()
+            browser_pdf = print_view.pdf(prefer_css_page_size=True, print_background=True)
+            assert browser_pdf.startswith(b'%PDF-') and len(browser_pdf) > 1000
+            (OUTPUT / f'expense-native-print-{orientation}.pdf').write_bytes(browser_pdf)
+            print_view.close()
+
 
         foreign_context, foreign = financial.log_in(browser, 'ci_manager_b')
         foreign.goto(f'{ORIGIN}/?page=expenses&detail={detail}')
         expect(foreign.get_by_text('سند یافت نشد یا دسترسی مجاز نیست.', exact=True)).to_be_visible()
         denied_print = foreign.request.get(f'{ORIGIN}/?page=expenses&export=pdf&detail={detail}')
         assert denied_print.status == 404 and not denied_print.body().startswith(b'%PDF-')
+        denied_native = foreign.request.get(f'{ORIGIN}/?page=expenses&export=print&detail={detail}')
+        assert denied_native.status == 404 and 'expense-print-sheet' not in denied_native.text()
+
 
         # Approved document metadata remains editable, without repeating its settlements.
         page.goto(f'{ORIGIN}/?page=expenses')
