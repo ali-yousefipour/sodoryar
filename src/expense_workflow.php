@@ -54,8 +54,9 @@ function expense_branch_approver_save(int $tenant,array $input): void {
 function expense_attach(int $tenant,int $id,array $file): void {
     require_permission('expenses.create');
     if(!expense_workflow_ready())throw new RuntimeException('مهاجرت پیوست هزینه ۰۲۹ لازم است.');
-    $x=query('SELECT created_by FROM expenses WHERE company_id=? AND id=?',[$tenant,$id])->fetch();
-    if(!$x||(int)$x['created_by']!==(int)user()['id'])throw new RuntimeException('پیوست سند دیگری مجاز نیست.');
+    $x=query('SELECT * FROM expenses WHERE company_id=? AND id=?',[$tenant,$id])->fetch();
+    if(!$x||(!expense_can_edit($x)&&(int)$x['created_by']!==(int)user()['id']))throw new RuntimeException('پیوست سند دیگری مجاز نیست.');
+    branch_require($tenant,(int)user()['id'],(int)$x['branch_id']);
     if(($file['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK||($file['size']??0)>5242880||!is_uploaded_file($file['tmp_name']??''))throw new RuntimeException('پیوست معتبر با حداکثر حجم ۵ مگابایت انتخاب کنید.');
     $mime=(new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);$extensions=['image/jpeg'=>'jpg','image/png'=>'png','application/pdf'=>'pdf'];
     if(!isset($extensions[$mime]))throw new RuntimeException('فقط JPEG، PNG یا PDF مجاز است.');

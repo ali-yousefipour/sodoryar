@@ -5,6 +5,7 @@
   const sources = JSON.parse($('expenseSources').textContent), fmt = new Intl.NumberFormat('fa-IR');
   const sections = [...form.querySelectorAll('[data-exp-step]')];
   let step = 0, itemIndex = 0, paymentIndex = 0, submitting = false;
+  form.noValidate = true; // validate each visible wizard step, including confirmation, before posting
   const error = $('expenseWizardError'), stepStatus = $('expenseStep'), opener = $('expenseOpen');
   function showError(message) {
     if (!error) return;
@@ -14,7 +15,7 @@
   }
   function closeDialog() {
     dialog.close();
-    opener?.focus();
+    if (!sources.draft) opener?.focus();
   }
   const digits = value => String(value).replace(/[۰-۹]/g, c => String(c.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 1632));
   function amount(value) {
@@ -119,7 +120,7 @@
   opener?.addEventListener('click', () => { dialog.showModal(); show(0); });
   $('expenseCancel').onclick = closeDialog;
   dialog.querySelector('[data-expense-close]')?.addEventListener('click', closeDialog);
-  dialog.addEventListener('close', () => { if (opener) opener.focus(); });
+  dialog.addEventListener('close', () => { if (sources.draft) window.location.assign('?page=expenses'); else if (opener) opener.focus(); });
   $('expenseBack').onclick = () => show(step - 1);
   $('expenseNext').onclick = () => {
     if (!validate()) return;
@@ -132,7 +133,9 @@
   form.addEventListener('submit', event => {
     if (step !== 3 || submitting) { event.preventDefault(); return; }
     for (let index = 0; index < 3; index++) { step = index; if (!validate()) { event.preventDefault(); show(index); return; } }
-    step = 3; submitting = true;
+    step = 3;
+    if (!validate()) { event.preventDefault(); return; }
+    submitting = true;
     for (const button of form.querySelectorAll('button[type="submit"]')) button.setAttribute('aria-disabled', 'true');
   });
   if (sources.draft) {
