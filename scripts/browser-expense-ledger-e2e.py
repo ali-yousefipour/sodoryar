@@ -108,6 +108,25 @@ def main():
         foreign_context, foreign = financial.log_in(browser, 'ci_manager_b')
         foreign.goto(f'{ORIGIN}/?page=expenses&detail={detail}')
         expect(foreign.get_by_text('سند یافت نشد یا دسترسی مجاز نیست.', exact=True)).to_be_visible()
+        # Approved document metadata remains editable, without repeating its settlements.
+        page.goto(f'{ORIGIN}/?page=expenses')
+        approved_row = page.locator('tr').filter(has_text='CI browser personal tea')
+        approved_row.get_by_role('link', name='ویرایش', exact=True).click()
+        expect(page.locator('#expenseDialog')).to_be_visible()
+        expect(page.get_by_label('عنوان', exact=True)).to_have_value('CI browser personal tea')
+        page.get_by_label('عنوان', exact=True).fill('CI browser corrected personal tea')
+        page.locator('textarea[name="edit_reason"]').fill('CI correct approved title')
+        for _ in range(3):
+            page.locator('#expenseNext').click()
+        expect(page.locator('#expensePreview')).to_contain_text('۲۰۰٬۰۰۰')
+        expect(page.locator('#expenseDraft')).to_have_count(0)
+        page.locator('input[name="correction_confirmed"]').check()
+        page.locator('#expenseSave').click()
+        expect(page.get_by_text('اصلاحات سند هزینه ذخیره شد.', exact=True)).to_be_visible()
+        page.locator('tr').filter(has_text='CI browser corrected personal tea').get_by_role('link', name='جزئیات و چاپ').click()
+        assert re.search(r'detail=(\d+)', page.url).group(1) == detail, 'Correction created another expense'
+        expect(page.get_by_text('مانده قابل بازپرداخت به', exact=False)).to_contain_text('۱۷۰٬۰۰۰')
+        expect(page.get_by_role('cell', name='CI real bank return', exact=True)).to_be_visible()
         # The receipt remains private and draft edits preserve identity before submission.
         page.goto(f'{ORIGIN}/?page=expenses')
         page.locator('#expenseOpen').click()
@@ -131,10 +150,11 @@ def main():
         attachment_response = page.request.get(f'{ORIGIN}/{attachment}')
         assert attachment_response.status == 200 and attachment_response.body() == png
         assert foreign.request.get(f'{ORIGIN}/{attachment}').status == 404, 'Cross-tenant receipt download leaked'
-        page.get_by_role('link', name='ویرایش و ارسال مجدد هزینه').click()
+        page.get_by_role('link', name='ویرایش هزینه', exact=True).click()
         expect(page.locator('#expenseDialog')).to_be_visible()
         expect(page.get_by_label('عنوان', exact=True)).to_have_value('CI editable draft with receipt')
         page.get_by_label('عنوان', exact=True).fill('CI corrected draft with receipt')
+        page.locator('textarea[name="edit_reason"]').fill('CI correct draft title')
         for _ in range(3):
             page.locator('#expenseNext').click()
         page.add_init_script('window.print = () => { window.__expensePrinted = true; };')
