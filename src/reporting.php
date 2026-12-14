@@ -348,61 +348,134 @@ function export_excel_xml(string $name, array $headers, array $rows): never {
     echo '</Table></Worksheet></Workbook>'; exit;
 }
 
-/** Native XLSX with styled RTL header; does not need Composer or a third-party package. */
-function export_excel_xlsx(string $name, array $headers, array $rows, array $numericColumns=[],array $additionalSheets=[],string $downloadLabel='',string $firstSheetName='گزارش صدوریار'): never {
-    if (!class_exists(ZipArchive::class)) throw new RuntimeException('برای خروجی XLSX باید افزونه ZIP در PHP هاست فعال باشد.');
-    if (!$headers || count($headers)>26) throw new RuntimeException('ساختار ستون‌های گزارش نامعتبر است.');
+/** Build a native XLSX workbook with bounded memory; row providers may be arrays or factories. */
+function build_excel_xlsx_file(array $headers,mixed $rows,array $numericColumns=[],array $additionalSheets=[],string $firstSheetName='گزارش صدوریار',array $presentationRows=[],bool $totalRow=false): string {
+    if(!class_exists(ZipArchive::class))throw new RuntimeException('برای خروجی XLSX باید افزونه ZIP در PHP هاست فعال باشد.');
+    if(!$headers||count($headers)>26)throw new RuntimeException('ساختار ستون‌های گزارش نامعتبر است.');
     $tmp=tempnam(sys_get_temp_dir(),'sodoryar_xlsx_');
-    if ($tmp===false) throw new RuntimeException('امکان ساخت فایل موقت گزارش وجود ندارد.');
-    $zip=new ZipArchive();
-    if ($zip->open($tmp,ZipArchive::OVERWRITE)!==true) { @unlink($tmp); throw new RuntimeException('ساخت فایل اکسل ناموفق بود.'); }
-    $xml=static fn(mixed $value): string=>htmlspecialchars((string)($value??''),ENT_XML1|ENT_QUOTES,'UTF-8');
-    $buildSheet=static function(array $headers,array $rows,array $numericColumns)use($xml):string {
-    if(!$headers||count($headers)>26)throw new RuntimeException('ستون‌های برگه نامعتبر است.');
-    $line=static function(array $cells,int $number,bool $header=false) use($xml,$numericColumns): string {
-        $result='<row r="'.$number.'">';
-        foreach(array_values($cells) as $index=>$value) {
-            $cell=chr(65+$index).$number;
-            // Excel stores only 15 significant integer digits; larger financial values must stay exact text.
-            if (!$header && in_array($index,$numericColumns,true) && is_numeric($value) && !preg_match('/^-?[0-9]{16,}$/D',(string)$value)) {
-                $result.='<c r="'.$cell.'" s="2" t="n"><v>'.$xml($value).'</v></c>';
-            } else {
-                $result.='<c r="'.$cell.'" s="'.($header?'1':'0').'" t="inlineStr"><is><t xml:space="preserve">'.$xml($value).'</t></is></c>';
-            }
+    if($tmp===false)throw new RuntimeException('امکان ساخت فایل موقت گزارش وجود ندارد.');
+    $zip=new ZipArchive();$sheetFiles=[];$zipOpen=false;
+    $xml=static function(mixed $value): string {
+        $text=(string)($value??'');$text=preg_replace('/[^\x{9}\x{A}\x{D}\x{20}-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]/u','',$text)??'';
+        return htmlspecialchars($text,ENT_XML1|ENT_QUOTES,'UTF-8');
+    };
+    $columnName=static fn(int $zeroBased): string=>chr(65+$zeroBased);
+    $addXml=static function(ZipArchive $archive,string $path,string $contents): void {
+        if(!$archive->addFromString($path,$contents))throw new RuntimeException('ذخیره بخش اکسل ناموفق بود.');
+    };
+    $buildSheet=static function(array $sheetHeaders,mixed $sheetRows,array $sheetNumeric,array $titles,bool $autoFilter,bool $hasTotalRow)use(&$sheetFiles,$xml,$columnName): string {
+        $columnCount=count($sheetHeaders);
+        if(!$sheetHeaders||$columnCount>26)throw new RuntimeException('ستون‌های برگه نامعتبر است.');
+        $iterable=$sheetRows instanceof Closure?$sheetRows():$sheetRows;
+        if(!is_iterable($iterable))throw new RuntimeException('ردیف‌های برگه نامعتبر است.');
+        if(count($titles)>10)throw new RuntimeException('سربرگ برگه اکسل طولانی است.');
+        foreach($titles as $title)if(!is_scalar($title))throw new RuntimeException('سربرگ برگه اکسل نامعتبر است.');
+        $dataPath=tempnam(sys_get_temp_dir(),'sodoryar_rows_');$sheetPath=tempnam(sys_get_temp_dir(),'sodoryar_sheet_');
+        if($dataPath===false||$sheetPath===false){if($dataPath!==false)@unlink($dataPath);if($sheetPath!==false)@unlink($sheetPath);throw new RuntimeException('امکان ساخت برگه موقت اکسل وجود ندارد.');}
+        $sheetFiles[]=$dataPath;$sheetFiles[]=$sheetPath;
+        $data=fopen($dataPath,'wb');
+        if($data===false)throw new RuntimeException('نوشتن برگه موقت اکسل ناموفق بود.');
+        $widths=array_fill(0,$columnCount,8.0);
+        $measure=static function(mixed $value): float {
+            $parts=preg_split('/\R/u',(string)($value??''))?:[(string)($value??'')];$width=0.0;
+            foreach($parts as $part)$width=max($width,function_exists('mb_strwidth')?(float)mb_strwidth($part,'UTF-8'):(float)strlen($part));
+            return $width;
+        };
+        $rowNo=1;
+        foreach($titles as $index=>$title){
+            $style=$index===0?3:4;$height=$index===0?'28':'22';
+            $line='<row r="'.$rowNo.'" ht="'.$height.'" customHeight="1"><c r="A'.$rowNo.'" s="'.$style.'" t="inlineStr"><is><t xml:space="preserve">'.$xml($title).'</t></is></c></row>';
+            if(fwrite($data,$line)===false){fclose($data);throw new RuntimeException('نوشتن سربرگ اکسل ناموفق بود.');}
+            $rowNo++;
         }
-        return $result.'</row>';
+        $headerRow=$rowNo;
+        foreach(array_values($sheetHeaders) as $index=>$header)$widths[$index]=max($widths[$index],$measure($header));
+        $header='<row r="'.$headerRow.'" ht="30" customHeight="1">';
+        foreach(array_values($sheetHeaders) as $index=>$headerValue)$header.='<c r="'.$columnName($index).$headerRow.'" s="1" t="inlineStr"><is><t xml:space="preserve">'.$xml($headerValue).'</t></is></c>';
+        $header.='</row>';
+        if(fwrite($data,$header)===false){fclose($data);throw new RuntimeException('نوشتن سربرگ ستون‌های اکسل ناموفق بود.');}
+        $rowNo=$headerRow+1;
+        foreach($iterable as $row){
+            if(!is_array($row)||count($row)>$columnCount){fclose($data);throw new RuntimeException('تعداد ستون‌های یکی از ردیف‌های اکسل معتبر نیست.');}
+            if($rowNo>1048576){fclose($data);throw new RuntimeException('تعداد ردیف‌ها از سقف فنی برگه XLSX بیشتر است.');}
+            $cells='<row r="'.$rowNo.'">';
+            foreach(array_values($row) as $index=>$value){
+                $text=(string)($value??'');$widths[$index]=max($widths[$index],$measure($text));$cell=$columnName($index).$rowNo;
+                // Excel retains only 15 significant digits; longer financial integers stay exact text.
+                if(in_array($index,$sheetNumeric,true)&&is_numeric($value)&&!preg_match('/^-?[0-9]{16,}$/D',$text))$cells.='<c r="'.$cell.'" s="2" t="n"><v>'.$xml($text).'</v></c>';
+                else $cells.='<c r="'.$cell.'" s="0" t="inlineStr"><is><t xml:space="preserve">'.$xml($text).'</t></is></c>';
+            }
+            $cells.='</row>';
+            if(fwrite($data,$cells)===false){fclose($data);throw new RuntimeException('نوشتن داده‌های اکسل ناموفق بود.');}
+            $rowNo++;
+        }
+        if(!fclose($data))throw new RuntimeException('بستن فایل موقت اکسل ناموفق بود.');
+        $stream=fopen($sheetPath,'wb');
+        if($stream===false)throw new RuntimeException('ساخت ساختار برگه اکسل ناموفق بود.');
+        $freeze=$headerRow;$nextRow=$headerRow+1;
+        $prefix='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="'.$freeze.'" topLeftCell="A'.$nextRow.'" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="22"/><cols>';
+        foreach($widths as $index=>$width)$prefix.='<col min="'.($index+1).'" max="'.($index+1).'" width="'.number_format(min(62,max(10,$width+2)),1,'.','').'" customWidth="1"/>';
+        $prefix.='</cols><sheetData>';
+        if(fwrite($stream,$prefix)===false){fclose($stream);throw new RuntimeException('ساخت ساختار برگه اکسل ناموفق بود.');}
+        $data=fopen($dataPath,'rb');
+        if($data===false){fclose($stream);throw new RuntimeException('خواندن داده‌های موقت اکسل ناموفق بود.');}
+        $copied=stream_copy_to_stream($data,$stream);fclose($data);
+        if($copied===false){fclose($stream);throw new RuntimeException('انتقال داده‌های برگه اکسل ناموفق بود.');}
+        $suffix='</sheetData>';
+        if($autoFilter){$last=$rowNo-1;if($hasTotalRow&&$last>$headerRow)$last--;$last=max($headerRow,$last);$suffix.='<autoFilter ref="A'.$headerRow.':'.$columnName($columnCount-1).$last.'"/>' ;}
+        if($titles){$suffix.='<mergeCells count="'.count($titles).'">';foreach(array_keys($titles) as $index)$suffix.='<mergeCell ref="A'.($index+1).':'.$columnName($columnCount-1).($index+1).'"/>';$suffix.='</mergeCells>';}
+        $suffix.='</worksheet>';
+        $written=fwrite($stream,$suffix);$closed=fclose($stream);
+        if($written===false||!$closed)throw new RuntimeException('بستن برگه اکسل ناموفق بود.');
+        return $sheetPath;
     };
-    $sheet='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="22"/><cols>';
-    foreach($headers as $i=>$header) $sheet.='<col min="'.($i+1).'" max="'.($i+1).'" width="25" customWidth="1"/>';
-    $sheet.='</cols><sheetData>'.$line($headers,1,true);
-    foreach($rows as $i=>$row) $sheet.=$line(array_values($row),$i+2);
-    $sheet.='</sheetData><autoFilter ref="A1:'.chr(64+count($headers)).(count($rows)+1).'"/></worksheet>';
-    return $sheet;
-    };
-    try {
-    $sheets=array_merge([['name'=>$firstSheetName,'headers'=>$headers,'rows'=>$rows,'numeric'=>$numericColumns]],$additionalSheets);
-    if(count($sheets)>10)throw new RuntimeException('تعداد برگه‌های گزارش نامعتبر است.');
-    $overrides='';$sheetTags='';$relationships='';
-    foreach($sheets as $i=>$data){
-        $id=$i+1;$nameXml=$xml($data['name']);
-        $overrides.='<Override PartName="/xl/worksheets/sheet'.$id.'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
-        $sheetTags.='<sheet name="'.$nameXml.'" sheetId="'.$id.'" r:id="rId'.$id.'"/>';
-        $relationships.='<Relationship Id="rId'.$id.'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'.$id.'.xml"/>';
-        if(!$zip->addFromString('xl/worksheets/sheet'.$id.'.xml',$buildSheet($data['headers'],$data['rows'],$data['numeric'])))throw new RuntimeException('ساخت برگه اکسل ناموفق بود.');
+    try{
+        if($zip->open($tmp,ZipArchive::OVERWRITE)!==true)throw new RuntimeException('ساخت فایل اکسل ناموفق بود.');
+        $zipOpen=true;
+        $sheets=array_merge([['name'=>$firstSheetName,'headers'=>$headers,'rows'=>$rows,'numeric'=>$numericColumns,'presentation_rows'=>$presentationRows,'total_row'=>$totalRow]],$additionalSheets);
+        if(count($sheets)>10)throw new RuntimeException('تعداد برگه‌های گزارش نامعتبر است.');
+        $overrides='';$sheetTags='';$relationships='';
+        foreach($sheets as $index=>$sheet){
+            $id=$index+1;$sheetName=(string)($sheet['name']??'');
+            if($sheetName===''||mb_strlen($sheetName)>31||preg_match('/[\\\\\/?*:\[\]]/u',$sheetName))throw new RuntimeException('نام برگه اکسل معتبر نیست.');
+            $overrides.='<Override PartName="/xl/worksheets/sheet'.$id.'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
+            $sheetTags.='<sheet name="'.$xml($sheetName).'" sheetId="'.$id.'" r:id="rId'.$id.'"/>';
+            $relationships.='<Relationship Id="rId'.$id.'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'.$id.'.xml"/>';
+            $sheetFile=$buildSheet((array)($sheet['headers']??[]),$sheet['rows']??[],(array)($sheet['numeric']??[]),(array)($sheet['presentation_rows']??[]),(bool)($sheet['auto_filter']??true),(bool)($sheet['total_row']??false));
+            if(!$zip->addFile($sheetFile,'xl/worksheets/sheet'.$id.'.xml'))throw new RuntimeException('ساخت برگه اکسل ناموفق بود.');
+        }
+        $styleId=count($sheets)+1;
+        $addXml($zip,'[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'.$overrides.'<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>');
+        $addXml($zip,'_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+        $addXml($zip,'xl/workbook.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'.$sheetTags.'</sheets></workbook>');
+        $addXml($zip,'xl/_rels/workbook.xml.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'.$relationships.'<Relationship Id="rId'.$styleId.'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+        $addXml($zip,'xl/styles.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="3"><font><sz val="11"/><name val="Vazirmatn"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Vazirmatn"/></font><font><b/><sz val="15"/><color rgb="FF26234D"/><name val="Vazirmatn"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF125B6A"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF1EFF8"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FFDAE0E8"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf><xf numFmtId="3" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFill="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf></cellXfs></styleSheet>');
+        if(!$zip->close())throw new RuntimeException('ذخیره فایل اکسل ناموفق بود.');
+        $zipOpen=false;
+        return $tmp;
+    }catch(Throwable $ex){
+        if($zipOpen)$zip->close();
+        @unlink($tmp);
+        foreach($sheetFiles as $file)@unlink($file);
+        throw $ex;
+    }finally{
+        foreach($sheetFiles as $file)@unlink($file);
     }
-    $styleId=count($sheets)+1;
-    $zip->addFromString('[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'.$overrides.'<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>');
-    $zip->addFromString('_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
-    $zip->addFromString('xl/workbook.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'.$sheetTags.'</sheets></workbook>');
-    $zip->addFromString('xl/_rels/workbook.xml.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'.$relationships.'<Relationship Id="rId'.$styleId.'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
-    $zip->addFromString('xl/styles.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Vazirmatn"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Vazirmatn"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF125B6A"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>');
-     if (!$zip->close()) { @unlink($tmp); throw new RuntimeException('ذخیره فایل اکسل ناموفق بود.'); }
+}
+
+function send_excel_xlsx_file(string $tmp,string $name,string $downloadLabel=''): never {
+    if(!is_file($tmp))throw new RuntimeException('فایل اکسل برای دریافت آماده نیست.');
+    $safeName=preg_replace('/[^A-Za-z0-9._-]+/','-',basename($name))?:'sodoryar-report';
     header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    header('Content-Disposition: attachment; filename="'.$name.'.xlsx"'.($downloadLabel!==''?"; filename*=UTF-8''".rawurlencode($downloadLabel.'.xlsx'):''));
-    header('Content-Length: '.filesize($tmp));
-    header('Cache-Control: private, no-store');
-    readfile($tmp); @unlink($tmp); exit;
-    }catch(Throwable $ex){$zip->close();@unlink($tmp);throw $ex;}
+    header('Content-Disposition: attachment; filename="'.$safeName.'.xlsx"'.($downloadLabel!==''?"; filename*=UTF-8''".rawurlencode($downloadLabel.'.xlsx'):''));
+    header('Content-Length: '.filesize($tmp));header('Cache-Control: private, no-store');header('X-Content-Type-Options: nosniff');
+    readfile($tmp);@unlink($tmp);exit;
+}
+
+/** Native XLSX; text cells remain inline strings to prevent formula injection. */
+function export_excel_xlsx(string $name,array $headers,mixed $rows,array $numericColumns=[],array $additionalSheets=[],string $downloadLabel='',string $firstSheetName='گزارش صدوریار',array $presentationRows=[],bool $totalRow=false): never {
+    $tmp=build_excel_xlsx_file($headers,$rows,$numericColumns,$additionalSheets,$firstSheetName,$presentationRows,$totalRow);
+    send_excel_xlsx_file($tmp,$name,$downloadLabel);
 }
 
 function render_report_filters(string $page, array $filter, bool $invoice=true): void {
