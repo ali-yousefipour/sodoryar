@@ -1,0 +1,39 @@
+@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700&display=swap');
+*{box-sizing:border-box}
+html{background:#f3f2f6;color:#232335;font:14px/1.65 Vazirmatn,Tahoma,Arial,sans-serif}
+body{margin:0;padding:16px}
+.expense-print-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;max-width:1100px;margin:0 auto 14px}
+.expense-print-toolbar button,.expense-print-toolbar a{display:inline-flex;align-items:center;min-height:44px;border:1px solid #5a478b;border-radius:8px;padding:8px 14px;background:white;color:#4e3a7c;text-decoration:none;font:inherit;cursor:pointer}
+.expense-print-toolbar button{background:#514080;color:white}
+.expense-print-toolbar button:focus-visible,.expense-print-toolbar a:focus-visible{outline:3px solid #8b75c3;outline-offset:2px}
+.expense-print-sheet{margin:auto;max-width:1100px;background:white;padding:20px;border:1px solid #d6d4df;border-radius:8px;overflow-wrap:anywhere}
+.portrait .expense-print-sheet{max-width:800px}
+.expense-print-sheet header{border-bottom:2px solid #56506b;padding-bottom:10px;margin-bottom:16px}
+.expense-print-sheet h1{font-size:1.5rem;margin:4px 0}
+.expense-print-sheet h3{margin:16px 0 6px}
+.expense-print-sheet p{margin:4px 0 10px;white-space:pre-wrap}
+.expense-print-company{font-weight:700}
+.expense-print-logo{float:left;max-width:110px;max-height:65px;object-fit:contain}
+.expense-print-sheet table{width:100%;border-collapse:collapse;margin:8px 0 14px;table-layout:auto}
+.expense-print-sheet th,.expense-print-sheet td{border:1px solid #d2d2dc;padding:6px;text-align:right;vertical-align:top;overflow-wrap:anywhere}
+.expense-print-sheet th{background:#efedf5;font-weight:700}
+.expense-print-signatures td{height:65px}
+.expense-print-void{color:#8d2638;border:2px solid currentColor;text-align:center;font-weight:bold;font-size:1.2em}
+.expense-print-notice{max-width:1100px;margin:0 auto 12px;padding:10px;background:#fff3df;border-radius:8px}
+.expense-print-unit{font-size:.9em}
+@media(max-width:650px){body{padding:8px}.expense-print-sheet{padding:10px;font-size:11px}.expense-print-sheet th,.expense-print-sheet td{padding:3px}.expense-print-logo{max-width:65px}}
+@media print{
+ html,body{background:white!important;color:black!important;margin:0!important;padding:0!important;font-size:10pt}
+ .expense-print-toolbar,.expense-print-notice{display:none!important}
+ .expense-print-sheet{border:0!important;border-radius:0!important;max-width:none!important;width:100%!important;margin:0!important;padding:0!important;font-size:10pt;overflow:visible!important}
+ .expense-print-sheet header{break-inside:avoid}
+ .expense-print-sheet table{break-inside:auto;page-break-inside:auto}
+ .expense-print-sheet thead{display:table-header-group}
+ .expense-print-sheet tfoot{display:table-row-group}
+ .expense-print-sheet tr,.expense-print-signatures{break-inside:avoid;page-break-inside:avoid}
+ .expense-print-sheet th,.expense-print-sheet td{padding:4px;color:black!important}
+ .expense-print-sheet h3{break-after:avoid}
+ .expense-print-sheet h1,.expense-print-sheet h3,.expense-print-sheet p{orphans:2;widows:2}
+ .expense-print-logo{max-width:30mm;max-height:16mm}
+ .expense-print-void{color:black}
+}

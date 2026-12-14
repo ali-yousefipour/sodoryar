@@ -17,7 +17,12 @@ function expense_report_pdf_bytes(array $context,string $table,string $format='A
     if(!is_file($autoload))throw new RuntimeException('کتابخانه PDF روی میزبان نصب نشده است.');
     require_once $autoload;
     $temp=dirname(__DIR__).'/storage/pdf-cache';
-    if(!is_dir($temp)&&!mkdir($temp,0700,true)&&!is_dir($temp))throw new RuntimeException('مسیر موقت PDF در دسترس نیست.');
+    if((!is_dir($temp)&&!@mkdir($temp,0700,true)&&!is_dir($temp))||!is_writable($temp)){
+        // Shared hosting may prohibit writes under the deployed private tree.
+        $temp=rtrim(sys_get_temp_dir(),DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.'sodoryar-pdf-'.hash('sha256',dirname(__DIR__));
+        if((!is_dir($temp)&&!@mkdir($temp,0700,true)&&!is_dir($temp))||!is_writable($temp)||is_link($temp))
+            throw new RuntimeException('مسیر موقت PDF در دسترس نیست.');
+    }
     $pdf=new \Mpdf\Mpdf([
         'mode'=>'utf-8','format'=>$format,'tempDir'=>$temp,'margin_top'=>22,'margin_bottom'=>18,
         'fontDir'=>[__DIR__.'/fonts'],
@@ -44,8 +49,8 @@ function expense_report_pdf(array $context,string $table): never {
     echo $bytes;exit;
 }
 
-/** Open the PDF in the browser's print viewer, independent of the application layout. */
-function expense_print_pdf(int $tenant): never {
+/** Authorize and collect a consistent read-only snapshot before selecting a print renderer. */
+function expense_print_payload(int $tenant): array {
     require_permission('expenses.view');
     if(!expenses_ready())throw new RuntimeException('ساختار هزینه‌ها آماده نیست.');
     $detail=(int)($_GET['detail']??0);
@@ -88,9 +93,47 @@ function expense_print_pdf(int $tenant): never {
             foreach(expense_summary_labels() as $key=>$label)$table.='<tr><th>'.e($label).'</th><td>'.e(money($totals[$key])).'</td></tr>';
             $table.='</tbody></table>';$format='A4-L';$filename='expense-report.pdf';
         }
-        $context['logo']=expense_pdf_company_logo($tenant);
+        // Logo is decorative: a legacy template or unreadable image must not block printing.
+        try{$context['logo']=expense_pdf_company_logo($tenant);}catch(Throwable $ex){
+            error_log('Sodoryar expense print logo unavailable: '.get_class($ex).' code='.$ex->getCode());$context['logo']='';
+        }
         db()->commit();
     }catch(Throwable $ex){if(db()->inTransaction())db()->rollBack();throw $ex;}
-    $bytes=expense_report_pdf_bytes($context,$table,$format);
+    return [$context,$table,$format,$filename];
+}
+/** Browser-native print view: no dependency on mPDF, Composer, GD, or PDF temp storage. */
+function expense_print_html(array $context,string $table,string $format,bool $fallback=false): never {
+    $landscape=$format==='A4-L';
+    $query=array_intersect_key($_GET,array_flip(['detail','q','branch','from','to','status','category_id','user_id','method','settlement']));
+    $pdfLink='?'.http_build_query(array_merge($query,['page'=>'expenses','export'=>'pdf']));
+    $back='?'.http_build_query(array_merge($query,['page'=>'expenses']));
+    header('Content-Type: text/html; charset=UTF-8');header('Cache-Control: private, no-store');
+    $table=str_replace('style="page-break-inside:avoid"','class="expense-print-signatures"',$table);
+    echo '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'.e($context['title']).'</title><link rel="stylesheet" href="assets/expense-print.css?v=1"><link rel="stylesheet" href="assets/'.($landscape?'expense-print-landscape':'expense-print-portrait').'.css?v=1"><script src="assets/expense-print.js?v=1" defer></script></head><body class="'.($landscape?'landscape':'portrait').'">';
+    echo '<nav class="expense-print-toolbar" aria-label="عملیات چاپ"><button type="button" data-expense-print>چاپ / ذخیره PDF</button><a href="'.e($back).'">بازگشت</a>';
+    if(!$fallback)echo '<a href="'.e($pdfLink).'">دریافت PDF سرور</a>';
+    echo '</nav>';
+    if($fallback)echo '<p class="expense-print-notice" role="status">تولید PDF سرور در دسترس نیست؛ از چاپ یا ذخیره PDF مرورگر استفاده کنید.</p>';
+    echo '<main class="expense-print-sheet"><header>';
+    if(!empty($context['logo']))echo '<img class="expense-print-logo" src="'.e($context['logo']).'" alt="لوگوی شرکت">';
+    echo '<p class="expense-print-company">'.e($context['company']).'</p><h1>'.e($context['title']).'</h1><p>'.e($context['branch'].' | '.$context['period']).'</p>';
+    if(isset($context['generated']))echo '<p>زمان تهیه: '.e($context['generated']).'</p>';
+    if(isset($context['filters']))echo '<p>فیلترها: '.e($context['filters']).'</p>';
+    echo '</header>';
+    if(!empty($context['void']))echo '<p class="expense-print-void">باطل‌شده</p>';
+    echo $table.'<p class="expense-print-unit">واحد مبالغ: تومان</p></main></body></html>';exit;
+}
+function expense_print_pdf(int $tenant): never {
+    [$context,$table,$format,$filename]=expense_print_payload($tenant);
+    if(($_GET['export']??'')==='print')expense_print_html($context,$table,$format);
+    try{
+        $bytes=expense_report_pdf_bytes($context,$table,$format);
+        if(!str_starts_with($bytes,'%PDF-'))throw new RuntimeException('خروجی PDF معتبر نیست.');
+    }catch(Throwable $ex){
+        // Only rendering failures are recoverable. Authorization, data or financial errors
+        // above must never be suppressed or replaced with an incomplete document.
+        error_log('Sodoryar expense PDF renderer: '.get_class($ex).' code='.$ex->getCode());
+        expense_print_html($context,$table,$format,true);
+    }
     header('Content-Type: application/pdf');header('Content-Disposition: inline; filename="'.$filename.'"');header('Content-Length: '.strlen($bytes));header('Cache-Control: private, no-store');header('X-Content-Type-Options: nosniff');echo $bytes;exit;
 }
