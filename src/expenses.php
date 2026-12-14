@@ -34,6 +34,24 @@ function expense_items_normalize(array $input): array {
 function expense_event(int $tenant,int $id,string $event,string $reason=''): void {
     query('INSERT INTO expense_events(company_id,expense_id,actor_id,event_type,reason) VALUES(?,?,?,?,?)',[$tenant,$id,(int)user()['id'],$event,$reason]);
 }
+/** Posted documents require a company manager; unposted documents may be corrected by their owner. */
+function expense_can_edit(array $x): bool {
+    return !is_super() && can('expenses.create') && isset($x['version'])
+        && in_array($x['approval_status'],['draft','rejected','pending','approved'],true)
+        && (expense_manager() || ((int)$x['created_by']===(int)user()['id'] && $x['approval_status']!=='approved'));
+}
+function expense_allocation_key(array $alloc): array {
+    $keys=array_map(static fn($p)=>json_encode([$p[0],(string)$p[1],$p[2]===null?null:(int)$p[2],(string)$p[3]],JSON_THROW_ON_ERROR),$alloc);
+    sort($keys,SORT_STRING);return $keys;
+}
+function expense_saved_allocations(array $rows): array {
+    return array_map(static fn($p)=>[$p['method'],invoice_checked_total($p['amount']),$p['method']==='cash'?(int)$p['cash_shift_id']:($p['method']==='bank'?(int)$p['account_id']:null),(string)($p['tracking']??'')],$rows);
+}
+/** Keep audit entries small enough for the existing TEXT column, including maximum-size documents. */
+function expense_revision_audit(int $tenant,int $id,int $version,string $phase,array $document,array $items,array $payments): void {
+    foreach(['document'=>[$document],'item'=>$items,'payment'=>$payments] as $kind=>$rows)
+        foreach($rows as $row) audit('expense.revision.'.$phase,json_encode(['expense_id'=>$id,'version'=>$version,'kind'=>$kind,'data'=>$row],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),$tenant);
+}
 function expense_create(array $input): int {
     require_login();
     require_permission('expenses.create');
@@ -46,7 +64,8 @@ function expense_create(array $input): int {
     $title=trim((string)($input['title']??''));$notes=trim((string)($input['notes']??''));
     $key=(string)($input['request_key']??'');
     $mode=(string)($input['mode']??'submit');$edit=(int)($input['id']??0);$version=(int)($input['version']??0);
-    $workflow=expense_workflow_ready();
+    $workflow=expense_workflow_ready();$reason=trim((string)($input['edit_reason']??''));
+    if(mb_strlen($reason)>500)throw new RuntimeException('دلیل اصلاح حداکثر ۵۰۰ نویسه است.');
     if(!in_array($mode,['draft','submit'],true)||(($edit>0||$mode==='draft')&&!$workflow))throw new RuntimeException('گردش پیش‌نویس نیازمند مهاجرت ۰۲۹ است.');
     if(!$category||!$d||$d->format('Y-m-d')!==$date||$date>date('Y-m-d')||$title===''||mb_strlen($title)>180||mb_strlen($notes)>4000||!preg_match('/^[a-f0-9]{64}$/D',$key))throw new RuntimeException('اطلاعات سند معتبر نیست.');
     [$items,$subtotal]=expense_items_normalize((array)($input['items']??[]));
@@ -64,7 +83,7 @@ function expense_create(array $input): int {
         $alloc[]=[$method,$amount,$method==='personal'?null:$source,$tracking];$sum+=$amount;
     }
     if($mode!=='draft'&&$sum!==$total)throw new RuntimeException('جمع پرداخت‌ها باید برابر مبلغ هزینه باشد.');
-    $hash=hash('sha256',json_encode([$branch,$category,$date,$title,$notes,$items,$alloc,$extra,$discount,$mode,$edit,$version],JSON_THROW_ON_ERROR));
+    $hash=hash('sha256',json_encode([$branch,$category,$date,$title,$notes,$items,$alloc,$extra,$discount,$mode,$edit,$version,$actor,$reason,(string)($input['correction_confirmed']??'')],JSON_THROW_ON_ERROR));
     db()->beginTransaction();
     try{
         query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
@@ -75,34 +94,67 @@ function expense_create(array $input): int {
             if($old){if(!hash_equals($old['request_hash'],$hash))throw new RuntimeException('درخواست تکراری مغایر است.');db()->commit();return (int)$old['expense_id'];}
         }
         accounting_assert_write_open($tenant,$date);
-        $cat=query('SELECT classification FROM expense_categories WHERE id=? AND company_id=? AND is_active=1',[$category,$tenant])->fetch();
+        $cat=query('SELECT classification,is_active FROM expense_categories WHERE id=? AND company_id=?',[$category,$tenant])->fetch();
         if(!$cat)throw new RuntimeException('دسته‌بندی معتبر نیست.');
         $approval=expense_approval_status(expense_policy($tenant),$total,$mode);
+        $keepPayments=false;$postedCorrection=false;$paymentOwner=$actor;
         if($edit>0){
             $original=query('SELECT * FROM expenses WHERE company_id=? AND id=? FOR UPDATE',[$tenant,$edit])->fetch();
-            if(!$original||(int)$original['created_by']!==$actor||!in_array($original['approval_status'],['draft','rejected'],true)||(int)$original['version']!==$version)throw new RuntimeException('فقط آخرین نسخه پیش‌نویس یا سند ردشده خودتان قابل ویرایش است.');
+            if(!$original||!expense_can_edit($original)||(int)$original['version']!==$version)throw new RuntimeException('سند قابل ویرایش نیست یا نسخه آن تغییر کرده است.');
             branch_require($tenant,$actor,(int)$original['branch_id']);
             accounting_assert_write_open($tenant,$original['expense_date']);
-            if(query('SELECT id FROM expense_payments WHERE company_id=? AND expense_id=? AND posted_at IS NOT NULL LIMIT 1',[$tenant,$edit])->fetch())throw new RuntimeException('سند دارای پرداخت قطعی قابل ویرایش نیست.');
-            $id=$edit;
-            query('UPDATE expenses SET branch_id=?,category_id=?,expense_date=?,title=?,notes=?,classification=?,total_amount=?,approval_status=?,reviewed_by=NULL,reviewed_at=NULL,review_note=NULL,version=version+1 WHERE company_id=? AND id=?',[$branch,$category,$date,$title,$notes,$cat['classification'],$total,$approval,$tenant,$id]);
+            if(!$cat['is_active']&&(int)$original['category_id']!==$category)throw new RuntimeException('دسته‌بندی غیرفعال است.');
+            if((int)$original['category_id']===$category)$cat['classification']=$original['classification'];
+            if(in_array($original['approval_status'],['pending','approved'],true)&&mb_strlen($reason)<5)throw new RuntimeException('دلیل اصلاح سند حداقل ۵ نویسه باشد.');
+            $id=$edit;$paymentOwner=(int)$original['created_by'];
+            $oldPayments=query('SELECT * FROM expense_payments WHERE company_id=? AND expense_id=? ORDER BY id FOR UPDATE',[$tenant,$id])->fetchAll();
+            $oldItems=query('SELECT * FROM expense_items WHERE company_id=? AND expense_id=? ORDER BY id FOR UPDATE',[$tenant,$id])->fetchAll();
+            expense_revision_audit($tenant,$id,$version,'before',$original,$oldItems,$oldPayments);
+            if($original['approval_status']==='approved'){
+                if($mode!=='submit'||($input['correction_confirmed']??null)!=='1')throw new RuntimeException('اصلاح سند قطعی نیازمند تأیید صحت مستندات واقعی است.');
+                $approval='approved';
+                $keepPayments=$branch===(int)$original['branch_id']&&expense_allocation_key($alloc)===expense_allocation_key(expense_saved_allocations($oldPayments));
+                foreach($oldPayments as $oldPayment)if($oldPayment['posted_at']===null)throw new RuntimeException('پرداخت سند قطعی ناسازگار است.');
+                if(!$keepPayments){
+                    if(!expense_extensions_ready()||!expense_returns_ready())throw new RuntimeException('زیرساخت کنترل سوابق مالی آماده نیست.');
+                    foreach(['expense_settlements','expense_returns','expense_reversals'] as $table)
+                        if(query('SELECT expense_id FROM '.$table.' WHERE company_id=? AND expense_id=? LIMIT 1',[$tenant,$id])->fetch())throw new RuntimeException('اصلاح پرداخت سند دارای تسویه، برگشت یا ابطال فقط از مسیر اصلاح مالی مستند مجاز است.');
+                    accounting_assert_write_open($tenant,date('Y-m-d'));
+                    foreach($oldPayments as $oldPayment){
+                        accounting_assert_write_open($tenant,substr($oldPayment['posted_at'],0,10));
+                        if($oldPayment['method']==='cash'){
+                            // Correct erroneous bookkeeping only in an open shift, never reopen a settled shift.
+                            $offset=expense_cash_entry($tenant,(int)$original['branch_id'],(int)$oldPayment['cash_shift_id'],invoice_checked_total($oldPayment['amount']),'in','اصلاح ثبت صندوق هزینه '.$id);
+                            audit('expense.revision.cash_offset',json_encode(['expense_id'=>$id,'version'=>$version,'payment_id'=>$oldPayment['id'],'adjustment_id'=>$offset],JSON_THROW_ON_ERROR),$tenant);
+                        }
+                    }
+                    $postedCorrection=true;$paymentOwner=$actor;
+                }
+            }elseif(array_filter($oldPayments,static fn($p)=>$p['posted_at']!==null)){
+                throw new RuntimeException('سند دارای پرداخت قطعی ناسازگار است.');
+            }
+            query('UPDATE expenses SET branch_id=?,category_id=?,expense_date=?,title=?,notes=?,classification=?,total_amount=?,approval_status=?,version=version+1'.($original['approval_status']==='approved'?'':',reviewed_by=NULL,reviewed_at=NULL,review_note=NULL').' WHERE company_id=? AND id=?',[$branch,$category,$date,$title,$notes,$cat['classification'],$total,$approval,$tenant,$id]);
             query('DELETE FROM expense_items WHERE company_id=? AND expense_id=?',[$tenant,$id]);
-            query('DELETE FROM expense_payments WHERE company_id=? AND expense_id=? AND posted_at IS NULL',[$tenant,$id]);
+            if(!$keepPayments)query('DELETE FROM expense_payments WHERE company_id=? AND expense_id=?',[$tenant,$id]);
         }else{
+            if(!$cat['is_active'])throw new RuntimeException('دسته‌بندی غیرفعال است.');
             query('INSERT INTO expenses(company_id,branch_id,category_id,created_by,expense_date,title,notes,classification,total_amount,request_key,request_hash,approval_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[$tenant,$branch,$category,$actor,$date,$title,$notes,$cat['classification'],$total,$key,$hash,$approval]);
             $id=(int)db()->lastInsertId();
         }
         if($workflow)query('UPDATE expenses SET subtotal=?,extra_amount=?,discount_amount=? WHERE company_id=? AND id=?',[$subtotal,$extra,$discount,$tenant,$id]);
         foreach($items as $r)query('INSERT INTO expense_items(company_id,expense_id,title,description,quantity,unit,unit_price,line_total) VALUES(?,?,?,?,?,?,?,?)',array_merge([$tenant,$id],$r));
-        foreach($alloc as [$method,$amount,$source,$tracking]){
-            if($method==='cash'&&!query("SELECT s.id FROM cash_shifts s JOIN cash_registers r ON r.id=s.register_id AND r.company_id=s.company_id WHERE s.id=? AND s.company_id=? AND s.operator_id=? AND s.status='open' AND r.branch_id=? AND r.is_active=1 FOR UPDATE",[$source,$tenant,$actor,$branch])->fetch())throw new RuntimeException('صندوق فعال متعلق به شما و شعبه نیست.');
+        if(!$keepPayments)foreach($alloc as [$method,$amount,$source,$tracking]){
+            if($method==='cash'&&!query("SELECT s.id FROM cash_shifts s JOIN cash_registers r ON r.id=s.register_id AND r.company_id=s.company_id WHERE s.id=? AND s.company_id=? AND s.operator_id=? AND s.status='open' AND r.branch_id=? AND r.is_active=1 FOR UPDATE",[$source,$tenant,$paymentOwner,$branch])->fetch())throw new RuntimeException('صندوق فعال متعلق به شما و شعبه نیست.');
             if($method==='bank'&&!query('SELECT id FROM company_bank_accounts WHERE id=? AND company_id=? AND is_active=1 AND (branch_id IS NULL OR branch_id=?)',[$source,$tenant,$branch])->fetch())throw new RuntimeException('حساب مجاز نیست.');
             if($method==='bank'&&query("SELECT p.id FROM expense_payments p JOIN expenses e ON e.id=p.expense_id AND e.company_id=p.company_id WHERE p.company_id=? AND p.method='bank' AND p.account_id=? AND p.tracking=? AND p.expense_id<>? AND (p.posted_at IS NOT NULL OR e.approval_status='pending') LIMIT 1 FOR UPDATE",[$tenant,$source,$tracking,$id])->fetch())throw new RuntimeException('مرجع بانکی در سند دیگری ثبت شده است.');
             query('INSERT INTO expense_payments(company_id,expense_id,method,amount,account_id,cash_shift_id,tracking) VALUES(?,?,?,?,?,?,?)',[$tenant,$id,$method,$amount,$method==='bank'?$source:null,$method==='cash'?$source:null,$tracking?:null]);
         }
-        if($approval==='approved')expense_post_payments($tenant,['id'=>$id,'branch_id'=>$branch,'created_by'=>$actor,'expense_date'=>$date],$actor);
+        if($approval==='approved'&&!$keepPayments)expense_post_payments($tenant,['id'=>$id,'branch_id'=>$branch,'created_by'=>$paymentOwner,'expense_date'=>$date],$actor);
+        if($edit>0){
+            expense_revision_audit($tenant,$id,$version+1,'after',query('SELECT * FROM expenses WHERE company_id=? AND id=?',[$tenant,$id])->fetch(),query('SELECT * FROM expense_items WHERE company_id=? AND expense_id=? ORDER BY id',[$tenant,$id])->fetchAll(),query('SELECT * FROM expense_payments WHERE company_id=? AND expense_id=? ORDER BY id',[$tenant,$id])->fetchAll());
+        }
         if($workflow)query('INSERT INTO expense_mutation_requests(company_id,request_key,request_hash,expense_id) VALUES(?,?,?,?)',[$tenant,$key,$hash,$id]);
-        expense_event($tenant,$id,$edit>0?'draft.updated':($mode==='draft'?'draft.saved':'submitted'));db()->commit();return $id;
+        expense_event($tenant,$id,$edit>0?($postedCorrection?'payment.corrected':'document.updated'):($mode==='draft'?'draft.saved':'submitted'),$reason);db()->commit();return $id;
     }catch(Throwable $ex){if(db()->inTransaction())db()->rollBack();throw $ex;}
 }
 function expense_post_payments(int $tenant,array $x,int $actor): void {

@@ -98,7 +98,13 @@ $submitInput=array_replace($editInput,['mode'=>'submit','version'=>2,'request_ke
 expense_create($submitInput);expense_review($draftId,'rejected','CI return to author');
 $resubmit=array_replace($submitInput,['version'=>(int)query('SELECT version FROM expenses WHERE id=?',[$draftId])->fetchColumn(),'request_key'=>bin2hex(random_bytes(32))]);
 expense_create($resubmit);expense_review($draftId,'approved','CI corrected and approved');
-expense_expect_blocked(fn()=>expense_create(array_replace($resubmit,['version'=>(int)query('SELECT version FROM expenses WHERE id=?',[$draftId])->fetchColumn(),'request_key'=>bin2hex(random_bytes(32))])),'Approved document was editable');
+expense_expect_blocked(fn()=>expense_create(array_replace($resubmit,['version'=>(int)query('SELECT version FROM expenses WHERE id=?',[$draftId])->fetchColumn(),'request_key'=>bin2hex(random_bytes(32))])),'Approved document was editable without explicit confirmation and reason');
+$approvedEdit=array_replace($resubmit,['version'=>(int)query('SELECT version FROM expenses WHERE id=?',[$draftId])->fetchColumn(),'request_key'=>bin2hex(random_bytes(32)),'title'=>'CI approved correction','edit_reason'=>'CI documented correction','correction_confirmed'=>'1']);
+$oldPaymentId=(int)query('SELECT id FROM expense_payments WHERE expense_id=?',[$draftId])->fetchColumn();
+integration_assert(expense_create($approvedEdit)===$draftId&&expense_create($approvedEdit)===$draftId,'Approved edit duplicated document');
+integration_assert((int)query('SELECT id FROM expense_payments WHERE expense_id=?',[$draftId])->fetchColumn()===$oldPaymentId,'Metadata edit reposted payment');
+integration_assert((string)query('SELECT title FROM expenses WHERE id=?',[$draftId])->fetchColumn()==='CI approved correction','Approved edit not applied');
+integration_assert((int)query("SELECT COUNT(*) FROM activity_logs WHERE company_id=? AND action='expense.revision.before'",[$companyA])->fetchColumn()>0,'Expense edit audit missing');
 expense_policy_save($companyA,['approval_mode'=>'none','approval_threshold'=>'0']);
 $automatic=expense_create(expense_test_input($branch,$category,'personal',null,20000));
 integration_assert((string)query('SELECT approval_status FROM expenses WHERE id=?',[$automatic])->fetchColumn()==='approved','No-approval policy did not finalize');
