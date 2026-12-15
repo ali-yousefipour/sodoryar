@@ -61,13 +61,13 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
 .manager-filters .form-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:end}
 .manager-filters label{display:grid;gap:5px}
 .manager-filters .jalali-field{display:flex;gap:4px;flex-wrap:wrap}
-.manager-filters .jalali-field button{font-size:12px}
+.manager-filters .jalali-field button{font-size:13px}
 .manager-results .heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
 .manager-results .table-wrap{max-height:min(70dvh,900px);overflow:auto}
 .manager-results table{min-width:1300px}
 .manager-results th{white-space:nowrap}
 .manager-results td{vertical-align:middle}
-.manager-secondary{display:block;color:var(--sd-muted);font-size:11px;direction:ltr;text-align:right}
+.manager-secondary{display:block;color:var(--sd-muted);font-size:13px;direction:ltr;text-align:right}
 .manager-service{max-width:220px;overflow-wrap:anywhere}
 .manager-pagination{display:flex;gap:12px;align-items:center;justify-content:center;padding:17px 0 3px}
 .manager-pagination .button-link{min-height:38px;display:inline-flex;align-items:center;padding:7px 14px}
@@ -76,7 +76,7 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
 @media print{.manager-filters,.manager-pagination,.manager-heading .button-link{display:none!important}}
 
 .manager-quick-filters{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:12px 0}
-.manager-quick-filters .button-link{min-height:36px;display:inline-flex;align-items:center;padding:6px 12px;font-size:12px}
+.manager-quick-filters .button-link{min-height:40px;display:inline-flex;align-items:center;padding:7px 12px;font-size:13px}
 @media(max-width:650px){.manager-quick-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.manager-quick-filters .button-link{justify-content:center;text-align:center}}
 
 .manager-export-config>summary{cursor:pointer;font-weight:850;color:var(--sd-deep);font-size:14px}
@@ -98,51 +98,51 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
 
 .manager-trend-list{display:grid;gap:10px}
 .manager-trend-row{display:grid;grid-template-columns:120px minmax(0,1fr);gap:12px;align-items:center;border-bottom:1px solid var(--sd-border);padding:7px 0}
-.manager-trend-row>span{font-weight:750;font-size:12px}
+.manager-trend-row>span{font-weight:750;font-size:13px}
 .manager-trend-bars{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-.manager-trend-bars label{display:grid;grid-template-columns:70px minmax(0,1fr) 145px;gap:8px;align-items:center;font-size:11px}
+.manager-trend-bars label{display:grid;grid-template-columns:70px minmax(0,1fr) 145px;gap:8px;align-items:center;font-size:13px}
 .manager-trend-bars progress{width:100%;height:11px;accent-color:var(--sd-brand)}
 .manager-trend-bars .manager-receipt-progress{accent-color:var(--sd-success)}
-.manager-trend-bars small{white-space:nowrap;text-align:end;font-size:11px}
+.manager-trend-bars small{white-space:nowrap;text-align:end;font-size:12px}
 @media(max-width:1000px){.manager-trend-row{grid-template-columns:1fr}.manager-trend-bars label{grid-template-columns:60px minmax(0,1fr) 115px}}
 @media(max-width:600px){.manager-trend-bars{grid-template-columns:1fr;gap:7px}.manager-trend-bars label{grid-template-columns:60px minmax(0,1fr) 120px}}
 
-/* Compact desktop density; keep mobile tap targets and paper output intact. */
+/* Shared application scale; preserve receipt and invoice paper output. */
 @media screen {
- .app-shell{font-size:12px;line-height:1.65}
- .app-shell .main-wrap>.content{font-size:12px;line-height:1.65;padding:14px 18px;gap:12px}
+ .app-shell{font-size:14px;line-height:1.75}
+ .app-shell .main-wrap>.content{font-size:14px;line-height:1.75;padding:16px 20px;gap:14px}
  .app-shell .main-wrap>.topbar{min-height:56px;padding:8px 16px}
  .app-shell .topbar .topbar-title strong{font-size:15px;line-height:1.5}
- .app-shell .topbar .topbar-title small{font-size:10px}
- .app-shell .content :where(h1,.heading h1,.manager-heading h1){font-size:19px;line-height:1.5;margin-block:0 8px}
- .app-shell .content :where(h2,.heading h2,.card:not(.receipt):not(.invoice-paper)>h2){font-size:15px;line-height:1.55;margin-block:0 6px}
- .app-shell .content h3{font-size:13px;line-height:1.5}
- .app-shell .main-wrap>.content .card:not(.receipt):not(.invoice-paper){padding:12px 15px;border-radius:13px;margin-block-end:12px}
+ .app-shell .topbar .topbar-title small{font-size:12px}
+ .app-shell .content :where(h1,.heading h1,.manager-heading h1){font-size:22px;line-height:1.5;margin-block:0 8px}
+ .app-shell .content :where(h2,.heading h2,.card:not(.receipt):not(.invoice-paper)>h2){font-size:17px;line-height:1.6;margin-block:0 8px}
+ .app-shell .content h3{font-size:15px;line-height:1.55}
+ .app-shell .main-wrap>.content .card:not(.receipt):not(.invoice-paper){padding:15px 17px;border-radius:15px;margin-block-end:14px}
  .app-shell .content .card>.heading{padding-bottom:8px;margin-bottom:9px;gap:8px}
- .app-shell .content .muted{font-size:11px;line-height:1.65}
- .app-shell .content .stats{gap:8px;margin:8px 0 12px}
- .app-shell .content .stat,.app-shell .content .sy-user-metrics>.stat{min-height:74px;padding:10px 12px;border-radius:11px;gap:3px}
- .app-shell .content .stat span,.app-shell .content .sy-user-metrics>.stat>span{font-size:11px;line-height:1.5}
+ .app-shell .content .muted{font-size:13px;line-height:1.7}
+ .app-shell .content .stats{gap:10px;margin:10px 0 14px}
+ .app-shell .content .stat,.app-shell .content .sy-user-metrics>.stat{min-height:82px;padding:12px 14px;border-radius:13px;gap:5px}
+ .app-shell .content .stat span,.app-shell .content .sy-user-metrics>.stat>span{font-size:13px;line-height:1.6}
  .app-shell .content .stat b,.app-shell .content .sy-user-metrics>.stat>b{font-size:20px;line-height:1.4}
- .app-shell .content .stat small{font-size:10px;line-height:1.5}
- .app-shell .content .dashboard-hero{padding:15px 18px;border-radius:13px;margin-bottom:10px;gap:12px}
- .app-shell .content .dashboard-hero h1{font-size:19px;line-height:1.5;margin:3px 0}
- .app-shell .content .dashboard-hero p{font-size:11px;line-height:1.6;margin:2px 0}
- .app-shell .content .hero-eyebrow{font-size:10px}
- .app-shell .content .hero-actions a{font-size:11px;padding:8px 12px;min-height:34px}
- .app-shell .content .sy-page-heading{padding:8px 0;gap:10px}
+ .app-shell .content .stat small{font-size:12px;line-height:1.6}
+ .app-shell .content .dashboard-hero{padding:18px 20px;border-radius:16px;margin-bottom:14px;gap:14px}
+ .app-shell .content .dashboard-hero h1{font-size:22px;line-height:1.5;margin:3px 0}
+ .app-shell .content .dashboard-hero p{font-size:13px;line-height:1.7;margin:3px 0}
+ .app-shell .content .hero-eyebrow{font-size:12px}
+ .app-shell .content .hero-actions a{font-size:13px;padding:9px 14px;min-height:42px}
+ .app-shell .content .sy-page-heading{padding:12px 0;gap:12px}
  .app-shell .content .sy-tabs{padding:4px;gap:4px;margin:9px 0;border-radius:10px}
- .app-shell .content .sy-tabs button{min-height:34px;font-size:12px;padding:6px 9px}
- .app-shell .content .form-grid{gap:9px 11px}
- .app-shell .content .stack{gap:9px}
- .app-shell .content form label,.app-shell .content fieldset legend{font-size:12px;line-height:1.6}
- .app-shell .content :where(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select,textarea){font-size:12px;line-height:1.55;min-height:36px;border-radius:8px;padding:6px 9px}
- .app-shell .content :where(button,.button-link){font-size:12px;line-height:1.5;min-height:34px;padding:6px 10px;border-radius:8px}
- .app-shell .content .status-chip{font-size:10px;padding:3px 8px}
- .app-shell .content table:not(.receipt table):not(.invoice-paper table) th{font-size:11px;padding:8px 10px;line-height:1.5}
- .app-shell .content table:not(.receipt table):not(.invoice-paper table) td{font-size:12px;padding:8px 10px;line-height:1.6}
- .app-shell .content fieldset{padding:10px;border-radius:10px}
- .app-shell .content .app-dialog{padding:16px;border-radius:14px}
+ .app-shell .content .sy-tabs button{min-height:40px;font-size:13px;padding:7px 10px}
+ .app-shell .content .form-grid{gap:12px 14px}
+ .app-shell .content .stack{gap:12px}
+ .app-shell .content form label,.app-shell .content fieldset legend{font-size:13px;line-height:1.8}
+ .app-shell .content :where(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select,textarea){font-size:var(--ui-text);line-height:1.65;min-height:var(--ui-control);border-radius:10px;padding:8px 11px}
+ .app-shell .content :where(button,.button-link){font-size:var(--ui-text);line-height:1.55;min-height:40px;padding:8px 12px;border-radius:9px}
+ .app-shell .content .status-chip{font-size:12px;padding:4px 9px}
+ .app-shell .content table:not(.receipt table):not(.invoice-paper table) th{font-size:13px;padding:9px 11px;line-height:1.6}
+ .app-shell .content table:not(.receipt table):not(.invoice-paper table) td{font-size:13px;padding:9px 11px;line-height:1.7}
+ .app-shell .content fieldset{padding:14px;border-radius:12px}
+ .app-shell .content .app-dialog{padding:18px;border-radius:16px}
  .app-shell .content .app-dialog h2{font-size:16px}
  .app-shell .content .app-dialog .dialog-actions{gap:6px}
  .app-shell .content .sy-subscription{
@@ -151,47 +151,47 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
    background:#f5fbfa;border-inline-start:3px solid #2b9b8e!important
  }
  .app-shell .content .sy-subscription-heading{flex:0 1 auto;gap:8px;justify-content:flex-start}
- .app-shell .content .sy-subscription-heading h2{font-size:12px!important;line-height:1.5}
+ .app-shell .content .sy-subscription-heading h2{font-size:15px!important;line-height:1.6}
  .app-shell .content .sy-subscription-values{display:flex;flex:1 1 auto;justify-content:flex-end;gap:7px;margin:0}
  .app-shell .content .sy-subscription-values>div{display:flex;flex-direction:column;justify-content:center;gap:1px;min-width:110px;padding:5px 10px;border-radius:8px;border:1px solid #dcece7;background:#fff}
- .app-shell .content .sy-subscription-values small{font-size:10px;line-height:1.5}
- .app-shell .content .sy-subscription-values strong{font-size:14px;line-height:1.4;white-space:nowrap}
- .app-shell .content .sy-subscription>p{flex:1 0 100%;margin:0;font-size:11px}
+ .app-shell .content .sy-subscription-values small{font-size:12px;line-height:1.6}
+ .app-shell .content .sy-subscription-values strong{font-size:15px;line-height:1.5;white-space:nowrap}
+ .app-shell .content .sy-subscription>p{flex:1 0 100%;margin:0;font-size:13px}
  .app-shell>.sidebar .brand{min-height:47px;padding:4px 6px;gap:6px}
  .app-shell>.sidebar .brand strong{font-size:18px}
- .app-shell>.sidebar .brand small{font-size:10px;line-height:1.5}
+ .app-shell>.sidebar .brand small{font-size:12px;line-height:1.6}
  .app-shell>.sidebar .brand-mark{width:36px;height:36px;flex-basis:36px}
  .app-shell>.sidebar .brand-mark img{width:100%;height:100%;object-fit:contain}
  .app-shell>.sidebar nav#primaryNav{gap:1px;padding-bottom:4px}
- .app-shell>.sidebar nav#primaryNav .nav-link{font-size:12px;line-height:1.5;min-height:34px;padding:4px 8px;gap:7px;margin-bottom:1px;border-radius:8px}
+ .app-shell>.sidebar nav#primaryNav .nav-link{font-size:13px;line-height:1.6;min-height:40px;padding:6px 9px;gap:8px;margin-bottom:1px;border-radius:9px}
  .app-shell>.sidebar nav#primaryNav .nav-link .nav-icon{width:24px;height:24px;min-width:24px;padding:4px;border-radius:7px}
- .app-shell>.sidebar .nav-section-label{font-size:10px;margin-top:4px;padding:5px 8px 3px}
- .app-shell>.sidebar .sidebar-search-field{min-height:33px}
- .app-shell>.sidebar .sidebar-search-field input[type=search]{font-size:11px;min-height:30px}
- .app-shell>.sidebar .sidebar-footer .sidebar-action{min-height:34px;font-size:11px;padding:5px 8px}
+ .app-shell>.sidebar .nav-section-label{font-size:12px;margin-top:5px;padding:6px 8px 4px}
+ .app-shell>.sidebar .sidebar-search-field{min-height:40px}
+ .app-shell>.sidebar .sidebar-search-field input[type=search]{font-size:12px;min-height:36px}
+ .app-shell>.sidebar .sidebar-footer .sidebar-action{min-height:40px;font-size:12px;padding:6px 9px}
 }
 @media screen and (min-width:901px){
  .app-shell:not(.sidebar-is-collapsed){grid-template-columns:220px minmax(0,1fr)}
  .app-shell:not(.sidebar-is-collapsed)>.sidebar{width:220px;padding:9px 10px;gap:5px}
 }
 @media screen and (max-width:900px){
- .app-shell .main-wrap>.content{padding:10px}
- .app-shell .main-wrap>.topbar{min-height:54px;padding:8px 10px}
+ .app-shell .main-wrap>.content{padding:16px}
+ .app-shell .main-wrap>.topbar{min-height:58px;padding:10px 14px}
  .app-shell>.sidebar nav#primaryNav .nav-link{min-height:44px}
  .app-shell .content :where(button,.button-link,input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select){min-height:44px}
  .app-shell .content .sy-subscription{gap:7px}
  .app-shell .content .sy-subscription-heading{flex:1 0 100%}
  .app-shell .content .sy-subscription-values{justify-content:stretch;flex:1 0 100%}
  .app-shell .content .sy-subscription-values>div{flex:1 1 0;min-width:0;padding:5px 7px}
- .app-shell .content .stat,.app-shell .content .sy-user-metrics>.stat{min-height:68px;padding:8px}
+ .app-shell .content .stat,.app-shell .content .sy-user-metrics>.stat{min-height:78px;padding:10px}
  .app-shell .content .stat b,.app-shell .content .sy-user-metrics>.stat>b{font-size:18px}
- .app-shell .content .dashboard-hero{padding:12px}
+ .app-shell .content .dashboard-hero{padding:16px}
 }
 
 /* Shared component density tokens, applied after module styles.
    No scaling transforms; real control dimensions and RTL layout. */
 @media screen {
- .app-shell{--ui-text:12px;--ui-label:11px;--ui-control:36px;--ui-radius:8px;--ui-gap:9px;--ui-pad:7px 10px}
+ .app-shell{--ui-text:14px;--ui-label:13px;--ui-control:40px;--ui-radius:10px;--ui-gap:12px;--ui-pad:8px 11px}
  .app-shell .content :is(form,dialog,.card,.manager-filters,.sd-table-toolbar) :is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select,textarea):not(.receipt *):not(.invoice-paper *){
   box-sizing:border-box;font-size:var(--ui-text)!important;line-height:1.6!important;min-height:var(--ui-control)!important;padding:var(--ui-pad)!important;border-radius:var(--ui-radius)!important;max-width:100%;min-width:0;
  }
@@ -206,22 +206,25 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
  }
  .app-shell .content .money-input-shell input[data-money-input]{font-size:var(--ui-text)!important;min-height:var(--ui-control)!important;padding:var(--ui-pad)!important}
  .app-shell .content :is(.form-grid,.company-form-grid,.invoice-details-grid,.manager-filters,.sd-table-toolbar){gap:var(--ui-gap);min-width:0}
- .app-shell .content :is(.company-panel-heading,.company-dialog-heading,.invoice-panel-heading,.invoice-driver-dialog-heading,.invoice-history-heading,.settings-panel-heading,.manager-heading) h2{font-size:15px!important;line-height:1.55!important}
- .app-shell .content :is(.company-panel-heading,.company-dialog-heading,.invoice-panel-heading,.settings-panel-heading) p{font-size:11px!important;line-height:1.65!important}
+  .app-shell .content :is(.company-panel-heading,.company-dialog-heading,.invoice-panel-heading,.invoice-driver-dialog-heading,.invoice-history-heading,.settings-panel-heading,.manager-heading) h2{font-size:17px!important;line-height:1.6!important}
+  .app-shell .content :is(.company-panel-heading,.company-dialog-heading,.invoice-panel-heading,.settings-panel-heading) p{font-size:13px!important;line-height:1.75!important}
+  .app-shell .content :is(.settings-page-kicker,.settings-index-link){font-size:13px!important}
+  .app-shell .content .settings-index>p{font-size:13px!important;line-height:1.8!important}
+  .app-shell .content :is(.settings-form .muted,.settings-savebar p){font-size:13px!important;line-height:1.8!important}
  .app-shell .content :is(.company-panel-heading,.settings-panel-heading){padding-bottom:9px;margin-bottom:10px}
  .app-shell .content :is(.company-form-panel,.settings-panel,.invoice-panel){padding:12px!important}
  .app-shell .content :is(.company-dialog-footer,.dialog-actions,.invoice-footer-actions){gap:7px}
  .app-shell .content .sd-table-toolbar{padding:8px;flex-wrap:wrap}
- .app-shell .content .sd-sort-button{min-height:34px!important;padding:6px 9px!important}
- .app-shell .content .sd-table-pager button{min-height:32px!important;padding:4px 9px!important}
- .app-shell .content .jalali-dialog button{min-height:32px!important;padding:4px 6px!important}
- .app-shell .content #invoiceWizard :is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select,textarea,button){font-size:12px!important;min-height:var(--ui-control)!important}
+ .app-shell .content .sd-sort-button{min-height:40px!important;padding:7px 10px!important}
+ .app-shell .content .sd-table-pager button{min-height:40px!important;padding:6px 10px!important}
+ .app-shell .content .jalali-dialog button{min-height:40px!important;padding:6px 8px!important}
+  .app-shell .content #invoiceWizard :is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select,textarea,button){font-size:var(--ui-text)!important;min-height:var(--ui-control)!important}
  .app-shell .content #invoiceWizard .invoice-footer-actions button{padding:6px 12px!important}
- .app-shell .content #invoiceWizard :is(.invoice-help,.lookup-result){font-size:11px!important}
+  .app-shell .content #invoiceWizard :is(.invoice-help,.lookup-result){font-size:13px!important}
  .app-shell .content .invoice-editor-compact textarea{min-height:64px!important}
 }
 @media screen and (max-width:900px){
- .app-shell{--ui-control:44px;--ui-text:13px;--ui-label:12px;--ui-gap:8px}
+  .app-shell{--ui-control:44px;--ui-text:14px;--ui-label:13px;--ui-gap:12px}
  .app-shell .content :is(.form-grid,.company-form-grid,.invoice-details-grid){grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
  .app-shell .content .sd-table-toolbar>*{min-width:0;max-width:100%}
  .app-shell .content .jalali-dialog button{min-height:40px!important}
@@ -232,18 +235,17 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
  .app-shell .content :is(.company-dialog-heading,.invoice-panel-heading,.settings-panel-heading){flex-wrap:wrap}
 }
 
-/* Dense desktop controls, including standalone toolbars and later module rules.
-   Keep multiline text and touch layouts usable; no print changes. */
+/* Comfortable desktop controls, including toolbars and module forms. */
 @media screen and (min-width:901px){
- .app-shell{--ui-control:30px;--ui-pad:4px 8px;--ui-gap:7px}
+ .app-shell{--ui-control:40px;--ui-pad:8px 11px;--ui-gap:11px}
  .app-shell .main-wrap>.content :is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select):not(.receipt *):not(.invoice-paper *){
-   box-sizing:border-box;height:30px!important;min-height:30px!important;font-size:12px!important;line-height:1.5!important;padding:4px 8px!important;margin-block:0;max-width:100%;border-radius:7px!important
+   box-sizing:border-box;height:auto!important;min-height:var(--ui-control)!important;font-size:var(--ui-text)!important;line-height:1.6!important;padding:7px 10px!important;margin-block:0;max-width:100%;border-radius:9px!important
  }
  .app-shell .main-wrap>.content select:not([multiple]):not([size]){padding-inline-end:23px!important}
  .app-shell .main-wrap>.content select:is([multiple],[size]){height:auto!important;min-height:64px!important}
- .app-shell .main-wrap>.content textarea:not(.receipt *):not(.invoice-paper *){min-height:52px!important;padding:5px 8px!important;font-size:12px!important;line-height:1.55!important}
+ .app-shell .main-wrap>.content textarea:not(.receipt *):not(.invoice-paper *){min-height:76px!important;padding:8px 10px!important;font-size:var(--ui-text)!important;line-height:1.65!important}
  .app-shell .main-wrap>.content :is(button,.button-link):not(.stat):not(.jalali-day):not(.receipt *):not(.invoice-paper *){
-   min-height:30px!important;font-size:12px!important;line-height:1.4!important;padding:4px 9px!important;border-radius:7px!important
+   min-height:40px!important;font-size:var(--ui-text)!important;line-height:1.55!important;padding:7px 11px!important;border-radius:9px!important
  }
  .app-shell .main-wrap>.content :is(.heading,.management-actions,.dialog-actions,.company-dialog-footer,.invoice-footer-actions,.invoice-page-actions,.company-hero-actions,.manager-quick-filters)>:is(button,.button-link,a.hero-button,a.hero-secondary){
    width:auto!important;flex:0 0 auto;min-width:0!important;max-width:100%;align-self:center
@@ -254,12 +256,12 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
  .app-shell .main-wrap>.content :is(.company-toolbar,.manager-filters,.sd-table-toolbar){gap:6px 9px;padding-block:6px;align-items:end}
  .app-shell .main-wrap>.content :is(.company-toolbar,.sd-table-toolbar) input[type=search]{width:clamp(150px,19vw,260px)!important}
  .app-shell .main-wrap>.content .sd-table-limit select,.app-shell .main-wrap>.content .sd-table-status select{width:auto!important;min-width:74px}
- .app-shell .main-wrap>.content .money-input-shell{min-height:30px;height:auto;border-radius:7px}
- .app-shell .main-wrap>.content .money-input-shell .money-input-unit{padding-inline:7px;font-size:10px}
+ .app-shell .main-wrap>.content .money-input-shell{min-height:40px;height:auto;border-radius:9px}
+ .app-shell .main-wrap>.content .money-input-shell .money-input-unit{padding-inline:9px;font-size:12px}
  .app-shell .main-wrap>.content .sd-sort-button{width:100%;padding:4px 8px!important;border-radius:0!important}
- .app-shell .main-wrap>.content :is(.company-jalali-field,.jalali-field) button[data-jalali-open]{min-height:30px!important}
+ .app-shell .main-wrap>.content :is(.company-jalali-field,.jalali-field) button[data-jalali-open]{min-height:40px!important}
  .app-shell .main-wrap>.content .jalali-dialog button{padding:3px 5px!important}
- .app-shell .main-wrap>.content #invoiceWizard textarea{height:auto!important;min-height:52px!important}
+ .app-shell .main-wrap>.content #invoiceWizard textarea{height:auto!important;min-height:76px!important}
  .app-shell .main-wrap>.content #invoiceWizard .payment-mode-group button{padding:4px 6px!important}
 }
 @media screen and (min-width:901px) and (pointer:coarse){
@@ -300,22 +302,22 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
 @media screen {
  .app-shell>#siteSidebar{background:linear-gradient(160deg,#30294f 0%,#252b45 58%,#193b46 100%);border-inline-end:1px solid #ffffff1c;box-shadow:none;gap:5px}
  #siteSidebar .brand{border-bottom:1px solid #ffffff20;border-radius:0;background:transparent;min-height:49px; padding:5px 3px 9px}
- #siteSidebar .brand strong{font-size:17px;line-height:1.4}
- #siteSidebar .brand small{font-size:10px;line-height:1.5;color:#d4d2e5}
+  #siteSidebar .brand strong{font-size:18px;line-height:1.45}
+  #siteSidebar .brand small{font-size:12px;line-height:1.6;color:#d4d2e5}
  #siteSidebar .sidebar-search{padding:5px 2px;gap:4px}
- #siteSidebar .sidebar-search>label{font-size:10px;font-weight:600;color:#d4d2e5}
+  #siteSidebar .sidebar-search>label{font-size:12px;font-weight:650;color:#d4d2e5}
  #siteSidebar .sidebar-search-field{border:1px solid #ffffff2e;background:#ffffff0b;border-radius:8px}
  #siteSidebar nav#primaryNav{gap:2px;scrollbar-width:thin;scrollbar-color:#ffffff33 transparent}
- #siteSidebar nav#primaryNav .nav-section-label{color:#bcb9d4;font-weight:600;font-size:10px;line-height:1.5;letter-spacing:0;margin:5px 0 0;padding:6px 7px 3px;border-top:1px solid #ffffff12}
- #siteSidebar nav#primaryNav .nav-link{justify-content:flex-start;font-size:12px;font-weight:600;min-height:34px;line-height:1.5;padding:4px 7px;border-radius:7px;gap:8px;margin:0;color:#eeedf7;background:transparent;border:1px solid transparent;box-shadow:none}
+  #siteSidebar nav#primaryNav .nav-section-label{color:#bcb9d4;font-weight:650;font-size:12px;line-height:1.7;letter-spacing:0;margin:6px 0 0;padding:6px 8px 4px;border-top:1px solid #ffffff12}
+  #siteSidebar nav#primaryNav .nav-link{justify-content:flex-start;font-size:13px;font-weight:650;min-height:40px;line-height:1.6;padding:6px 9px;border-radius:9px;gap:8px;margin:0;color:#eeedf7;background:transparent;border:1px solid transparent;box-shadow:none}
  #siteSidebar nav#primaryNav .nav-link .nav-icon{background:#ffffff0a;width:24px;height:24px;min-width:24px;flex:0 0 24px;padding:4px}
  #siteSidebar nav#primaryNav .nav-link:hover{background:#ffffff12;border-color:#ffffff1c}
  #siteSidebar nav#primaryNav .nav-link.active{color:#fff;background:#6653a4;border-color:#a696dd66;box-shadow:inset -3px 0 #81d6c5;font-weight:800}
  #siteSidebar nav#primaryNav .nav-link.active .nav-icon{background:#ffffff20;color:#fff}
  #siteSidebar nav#primaryNav .nav-link-label{min-width:0;overflow-wrap:anywhere}
  #siteSidebar .sidebar-footer{border-top:1px solid #ffffff20;padding-top:6px;gap:5px}
- #siteSidebar .sidebar-footer .sidebar-action{min-height:32px;font-size:11px;padding:4px 7px;border-radius:7px}
- #siteSidebar .sidebar-collapse-toggle{min-width:28px;min-height:28px;padding:3px;border-radius:7px}
+  #siteSidebar .sidebar-footer .sidebar-action{min-height:40px;font-size:12px;padding:6px 9px;border-radius:9px}
+  #siteSidebar .sidebar-collapse-toggle{min-width:40px;min-height:40px;padding:5px;border-radius:9px}
  .app-shell .content [data-sy-panel][hidden]{display:none!important}
  .app-shell .content .sy-resource-dialog{width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
  .app-shell .content .sy-resource-dialog>.heading{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e3e0eb;padding-bottom:9px;margin-bottom:12px}
@@ -353,8 +355,8 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
 }
 @media screen and (min-width:901px){
  .app-shell .main-wrap>.content #invoiceWizard{width:min(820px,calc(100vw - 32px));max-width:calc(100vw - 32px)}
- .app-shell .main-wrap>.content #invoiceWizard :is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select,button){min-height:36px!important}
- .app-shell .main-wrap>.content #invoiceWizard :is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select){height:36px!important}
+  .app-shell .main-wrap>.content #invoiceWizard :is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select,button){min-height:40px!important}
+  .app-shell .main-wrap>.content #invoiceWizard :is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select){height:auto!important}
 }
 @media screen and (max-width:760px){
  .app-shell .main-wrap>.content #invoiceWizard .invoice-details-grid{grid-template-columns:minmax(0,1fr)}
@@ -373,7 +375,7 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
    overflow-wrap:anywhere;white-space:normal;
  }
  .app-shell .main-wrap>.content #invoiceWizard #invoiceDriverStatus[data-status="found"]::before{
-   content:"تاکسیران تأیید شد";display:block;font-size:10px;font-weight:700;line-height:1.5;margin-bottom:3px;color:#176444
+    content:"تاکسیران تأیید شد";display:block;font-size:12px;font-weight:700;line-height:1.6;margin-bottom:4px;color:#176444
  }
  .app-shell .main-wrap>.content #invoiceWizard #invoiceDriverStatus:is([data-status="missing"],[data-status="error"]){
    display:block;padding:7px 9px;border:1px solid #efc3bd;border-radius:7px;background:#fff3f1;color:#922e28;font-weight:700;overflow-wrap:anywhere
@@ -385,17 +387,17 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
 @media screen {
  #siteSidebar .brand{display:flex;align-items:center;gap:8px;min-height:52px;padding:7px 2px 10px}
  #siteSidebar .brand>div:nth-child(2){min-width:0;flex:1}
- #siteSidebar .brand strong{font-size:17px;line-height:1.4}
- #siteSidebar .brand small{font-size:10px;line-height:1.55;white-space:normal}
- #siteSidebar .sidebar-collapse-toggle{width:32px;height:32px;min-height:32px;flex:0 0 32px;background:#ffffff12;border:1px solid #ffffff25;border-radius:8px}
+  #siteSidebar .brand strong{font-size:18px;line-height:1.45}
+  #siteSidebar .brand small{font-size:12px;line-height:1.65;white-space:normal}
+  #siteSidebar .sidebar-collapse-toggle{width:40px;height:40px;min-height:40px;flex:0 0 40px;background:#ffffff12;border:1px solid #ffffff25;border-radius:9px}
  #siteSidebar .sidebar-collapse-toggle:hover{background:#ffffff25}
  #siteSidebar .sidebar-collapse-toggle .nav-icon{width:18px;height:18px;padding:0;background:transparent}
- #siteSidebar nav#primaryNav .nav-group-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:30px;text-align:start;margin:5px 0 2px;padding:5px 8px;border:0;border-top:1px solid #ffffff12;border-radius:6px;background:transparent;color:#d1cde3;font-size:11px;font-weight:700;cursor:pointer}
+  #siteSidebar nav#primaryNav .nav-group-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:40px;text-align:start;margin:5px 0 2px;padding:7px 9px;border:0;border-top:1px solid #ffffff12;border-radius:8px;background:transparent;color:#d1cde3;font-size:13px;font-weight:700;cursor:pointer}
  #siteSidebar nav#primaryNav .nav-group-toggle:hover{background:#ffffff12;color:#fff}
  #siteSidebar .nav-group-chevron{width:14px;height:14px;flex:0 0 14px;fill:none;stroke:currentColor;stroke-width:1.8;transition:transform .18s ease}
  #siteSidebar .nav-group-toggle[aria-expanded=false] .nav-group-chevron{transform:rotate(90deg)}
- #siteSidebar nav#primaryNav .nav-link{min-height:34px;padding:5px 9px;gap:9px}
- #siteSidebar nav#primaryNav .nav-link-label{flex:1;min-width:0;font-size:12px;line-height:1.55;overflow-wrap:normal;white-space:normal}
+  #siteSidebar nav#primaryNav .nav-link{min-height:40px;padding:6px 9px;gap:9px}
+  #siteSidebar nav#primaryNav .nav-link-label{flex:1;min-width:0;font-size:13px;line-height:1.65;overflow-wrap:anywhere;white-space:normal}
  #siteSidebar nav#primaryNav [hidden]{display:none!important}
  #siteSidebar .nav-group-toggle:focus-visible,#siteSidebar .sidebar-collapse-toggle:focus-visible{outline:2px solid #e0bf72;outline-offset:2px}
 }
@@ -412,7 +414,7 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
  .app-shell.sidebar-is-collapsed>#siteSidebar nav#primaryNav .nav-link .nav-icon{width:25px;height:25px;flex-basis:25px;padding:4px}
 }
 @media screen and (max-width:900px){
- #siteSidebar nav#primaryNav .nav-group-toggle{min-height:44px;font-size:12px}
+  #siteSidebar nav#primaryNav .nav-group-toggle{min-height:44px;font-size:13px}
  #siteSidebar nav#primaryNav .nav-link{min-height:44px}
 }
 @media(prefers-reduced-motion:reduce){#siteSidebar .nav-group-chevron{transition:none}}
@@ -481,7 +483,7 @@ body:has(.login-wrap){background:var(--sd-paper);color:var(--sd-ink)}
 @media(max-width:420px){
  .invoice-editor-compact .invoice-editor-tabs.has-amount-tab{gap:4px;padding:7px 8px}
  .invoice-editor-compact .invoice-editor-tabs.has-amount-tab .invoice-editor-tab{
-  min-width:0;min-height:44px;padding:6px 3px;font-size:11px;
+   min-width:0;min-height:44px;padding:7px 4px;font-size:13px;
   line-height:1.55;white-space:normal;overflow-wrap:anywhere
  }
 }
@@ -494,7 +496,7 @@ dialog.app-dialog.invoice-editor-unified{
  height:min(94dvh,940px);max-height:calc(100dvh - 24px);
 }
 .invoice-editor-unified .invoice-editor-header{padding:14px 22px}
-.invoice-editor-unified .invoice-editor-header p{margin:2px 0;font-size:12px}
+.invoice-editor-unified .invoice-editor-header p{margin:3px 0;font-size:13px}
 .invoice-editor-unified .invoice-editor-body{padding:18px 22px 24px;min-height:0;overflow-y:auto;overflow-x:hidden}
 .invoice-editor-unified [data-invoice-unified-load]{min-width:0}
 .invoice-editor-unified .invoice-document-editor{margin:0;padding:0;box-shadow:none;border:0;background:transparent}
@@ -508,8 +510,8 @@ dialog.app-dialog.invoice-editor-unified{
 .invoice-editor-unified .invoice-edit-card>p{margin:3px 0 0;line-height:1.75}
 .invoice-editor-unified .invoice-edit-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .invoice-editor-unified .invoice-edit-overview>div{padding:10px 12px;border-radius:10px;background:#f7f8fb;min-width:0;display:grid;gap:4px}
-.invoice-editor-unified .invoice-edit-overview small{color:#66728b;font-size:11px}
-.invoice-editor-unified .invoice-edit-overview strong{font-size:12px;overflow-wrap:anywhere}
+.invoice-editor-unified .invoice-edit-overview small{color:#66728b;font-size:13px}
+.invoice-editor-unified .invoice-edit-overview strong{font-size:14px;overflow-wrap:anywhere}
 .invoice-editor-unified .invoice-edit-items,.invoice-editor-unified .invoice-edit-payments{display:grid;gap:9px;min-width:0}
 .invoice-editor-unified .invoice-edit-item{display:grid;grid-template-columns:30px minmax(110px,1.1fr) minmax(145px,1.7fr) minmax(110px,1fr) auto;align-items:end;gap:10px;padding:12px;border:1px solid #e6e8f0;border-radius:12px;background:#fbfcff}
 .invoice-editor-unified .invoice-edit-row-number{align-self:center;display:grid;place-items:center;width:30px;height:30px;border-radius:10px;background:#e9e9f8;font-weight:800;color:#364481}
@@ -520,11 +522,11 @@ dialog.app-dialog.invoice-editor-unified{
 .invoice-editor-unified .invoice-edit-payment{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;padding:12px;border:1px solid #e6e8f0;border-radius:12px;background:#fbfcff}
 .invoice-editor-unified .invoice-edit-payment small{grid-column:1/-1}
 .invoice-editor-unified .invoice-edit-finance{display:flex;flex-wrap:wrap;gap:9px}
-.invoice-editor-unified .invoice-edit-finance span{padding:8px 11px;background:#f4f6fb;border:1px solid #e6e9f1;border-radius:9px;font-size:12px}
+.invoice-editor-unified .invoice-edit-finance span{padding:8px 11px;background:#f4f6fb;border:1px solid #e6e9f1;border-radius:9px;font-size:13px}
 .invoice-editor-unified .invoice-revision-total-label{background:#f1f5ff;border:1px solid #d5def6;border-radius:12px;padding:12px!important}
 .invoice-editor-unified .invoice-edit-actions{position:sticky;bottom:-24px;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:14px 4px;background:#fff;border-top:1px solid #dfe3ed;box-shadow:0 -8px 20px #111c320a}
 .invoice-editor-unified .invoice-edit-actions button{min-height:46px;min-width:180px;font-weight:800}
-.invoice-editor-unified .invoice-edit-actions .muted{flex:1;font-size:12px}
+.invoice-editor-unified .invoice-edit-actions .muted{flex:1;font-size:13px}
 @media(max-width:850px){
  .invoice-editor-unified .invoice-edit-overview{grid-template-columns:repeat(2,minmax(0,1fr))}
  .invoice-editor-unified .invoice-edit-item{grid-template-columns:24px minmax(0,1fr) minmax(0,1fr)}

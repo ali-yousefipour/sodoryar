@@ -32,7 +32,7 @@ foreach([
     '.manager-workspace .manager-results .table-wrap:focus-visible',
     '.manager-workspace .manager-results .management-actions :is(button,.button-link){min-height:44px',
     '.manager-workspace .manager-filters .filter-actions>*{min-height:44px',
-    '.manager-workspace .manager-view-tab{font-size:12px;line-height:1.5;min-height:44px'
+     '.manager-workspace .manager-view-tab{font-size:13px;line-height:1.6;min-height:44px'
 ] as $contract){
     if(!str_contains($css,$contract))throw new RuntimeException('Mobile invoice-manager controls inaccessible: '.$contract);
 }
