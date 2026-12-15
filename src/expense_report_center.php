@@ -32,8 +32,22 @@ function expense_center_filters(array $input): array {
     $filter['columns']=$columns;
     return $filter;
 }
+function expense_center_branch_label(int $tenant,string $requested): string {
+    if($requested==='')return 'تمام شعب مجاز';
+    $id=filter_var($requested,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+    if($id===false)throw new RuntimeException('شعبه انتخاب‌شده فعال یا مجاز نیست.');
+    static $choices=[];
+    $actor=(int)user()['id'];$key=$tenant.':'.$actor;
+    if(!isset($choices[$key])){
+        $choices[$key]=[];
+        foreach(branch_choices($tenant,$actor) as $branch)$choices[$key][(string)$branch['id']]=(string)$branch['name'];
+    }
+    if(!isset($choices[$key][(string)$id]))throw new RuntimeException('شعبه انتخاب‌شده فعال یا مجاز نیست.');
+    return $choices[$key][(string)$id];
+}
 function expense_center_where(int $tenant,array $filter,string $date='e.expense_date'): array {
     if(!in_array($date,['e.expense_date','DATE(p.posted_at)','DATE(s.created_at)','r.return_date'],true))throw new LogicException('Unexpected report date column');
+    if($filter['branch']!=='')expense_center_branch_label($tenant,$filter['branch']);
     [$sql,$args]=expense_scope($tenant);
     foreach(['branch'=>'e.branch_id','user_id'=>'e.created_by','category_id'=>'e.category_id','status'=>'e.approval_status'] as $key=>$column)
         if($filter[$key]!==''){$sql.=' AND '.$column.'=?';$args[]=$filter[$key];}
@@ -167,10 +181,29 @@ function expense_center_totals(array $rows,array $columns): array {
     }
     return $totals;
 }
+function expense_center_filter_summary(int $tenant,array $filter): string {
+    $parts=[];
+    if($filter['q']!=='')$parts[]='جستجو: '.$filter['q'];
+    if($filter['branch']!=='')$parts[]='شعبه: '.expense_center_branch_label($tenant,$filter['branch']);
+    if($filter['category_id']!==''){
+        $name=(string)query('SELECT name FROM expense_categories WHERE company_id=? AND id=?',[$tenant,$filter['category_id']])->fetchColumn();
+        $parts[]='دسته‌بندی: '.($name!==''?$name:'انتخاب‌شده');
+    }
+    if($filter['user_id']!=='')$parts[]='شناسه ثبت‌کننده: '.fa_digits($filter['user_id']);
+    if($filter['method']!=='')$parts[]='روش پرداخت: '.expense_method($filter['method']);
+    if($filter['status']!=='')$parts[]='وضعیت: '.expense_status($filter['status']);
+    if($filter['minimum']!=='')$parts[]='حداقل مبلغ: '.money((string)$filter['minimum']).' تومان';
+    if($filter['maximum']!=='')$parts[]='حداکثر مبلغ: '.money((string)$filter['maximum']).' تومان';
+    return $parts?implode(' | ',$parts):'بدون فیلتر اضافی';
+}
 function expense_center_context(int $tenant,array $filter): array {
     $company=(string)query('SELECT name FROM companies WHERE id=?',[$tenant])->fetchColumn();
-    $branch=$filter['branch']!==''?(string)query('SELECT name FROM branches WHERE company_id=? AND id=?',[$tenant,$filter['branch']])->fetchColumn():'تمام شعب مجاز';
-    return ['title'=>expense_report_catalog()[$filter['report']],'company'=>$company,'branch'=>$branch,'period'=>($filter['from']!==''?fa_digits($filter['from']):'ابتدای ثبت‌ها').' تا '.($filter['to']!==''?fa_digits($filter['to']):'آخرین ثبت')];
+    $branch=expense_center_branch_label($tenant,$filter['branch']);
+    return ['title'=>expense_report_catalog()[$filter['report']],'company'=>$company,'branch'=>$branch,'period'=>($filter['from']!==''?fa_digits($filter['from']):'ابتدای ثبت‌ها').' تا '.($filter['to']!==''?fa_digits($filter['to']):'آخرین ثبت'),'generated'=>jalali_datetime(date('Y-m-d H:i:s')),'filters'=>expense_center_filter_summary($tenant,$filter)];
+}
+function expense_center_print_logo(int $tenant): string {
+    if(!function_exists('expense_pdf_company_logo'))return '';
+    try{return expense_pdf_company_logo($tenant);}catch(Throwable $ex){error_log('Sodoryar expense report logo unavailable: '.get_class($ex).' code='.$ex->getCode());return '';}
 }
 function expense_center_table(array $rows,array $columns,array $totals): string {
     $html='<table><thead><tr>';
@@ -188,6 +221,7 @@ function expense_center_export(int $tenant): never {
     $totals=expense_center_totals($rows,$columns);$context=expense_center_context($tenant,$filter);
     if(($_GET['export']??'')==='pdf'){
         if(count($rows)>2000)throw new RuntimeException('برای PDF، بازه گزارش را به حداکثر ۲٬۰۰۰ ردیف محدود کنید؛ XLSX تا ۱۰٬۰۰۰ ردیف پشتیبانی می‌شود.');
+        $context['logo']=expense_center_print_logo($tenant);
         expense_report_pdf($context,expense_center_table($rows,$columns,$totals));
     }
     $data=[];$metadata=array_fill(0,count($columns),'');$metadata[0]=implode(' | ',$context);$data[]=$metadata;
@@ -200,7 +234,7 @@ function render_expense_report_center(int $tenant): void {
     require_permission('expenses.view');
     try{$filter=expense_center_filters($_GET);$rows=expense_center_rows($tenant,$filter);$columns=expense_center_selected_columns($filter);}
     catch(Throwable $ex){echo '<div class="alert error">'.e(public_operation_error($ex)).'</div>';return;}
-    $allColumns=expense_center_columns($filter['report']);$totals=expense_center_totals($rows,$columns);$context=expense_center_context($tenant,$filter);
+    $allColumns=expense_center_columns($filter['report']);$totals=expense_center_totals($rows,$columns);$context=expense_center_context($tenant,$filter);$printLogo=isset($_GET['print'])?expense_center_print_logo($tenant):'';
     $pages=max(1,(int)ceil(count($rows)/$filter['size']));$page=min($pages,$filter['report_page']);$visible=isset($_GET['print'])?$rows:array_slice($rows,($page-1)*$filter['size'],$filter['size']);
     $printQuery=$_GET;$printQuery['print']='1';unset($printQuery['export']);$printUrl='?'.http_build_query($printQuery);
     $branches=branch_choices($tenant,(int)user()['id']);$categories=query('SELECT id,name FROM expense_categories WHERE company_id=? ORDER BY name',[$tenant])->fetchAll();
@@ -220,8 +254,9 @@ function render_expense_report_center(int $tenant): void {
     <label>ردیف در صفحه<select name="size"><?php foreach([25,50,100] as $size):?><option value="<?=e($size)?>" <?=$filter['size']===$size?'selected':''?>><?=fa_digits($size)?></option><?php endforeach;?></select></label>
     <fieldset class="expense-report-columns"><legend>ستون‌های خروجی</legend><?php foreach($allColumns as $key=>$name):?><label><input type="checkbox" name="columns[]" value="<?=e($key)?>" <?=isset($columns[$key])?'checked':''?>><?=e($name)?></label><?php endforeach;?></fieldset>
     <div class="expense-report-actions"><button type="submit">نمایش گزارش</button><?php if(can('expenses.export')):?><button type="submit" name="export" value="xlsx" class="secondary">دریافت XLSX</button><button type="submit" name="export" value="pdf" class="secondary">دریافت PDF</button><?php endif;?><a class="button-link secondary" href="<?=e($printUrl)?>" target="_blank" rel="noopener">چاپ تمام نتایج</a></div></form></section>
-    <section class="card expense-report-print"><h2><?=e($context['title'])?></h2><p><?=e($context['company'].' | '.$context['branch'].' | '.$context['period'])?></p>
-    <p>تعداد نتایج: <?=fa_digits(count($rows))?>؛ صفحه <?=fa_digits($page)?> از <?=fa_digits($pages)?>. جمع پایین جدول، کل نتایج فیلترشده را پوشش می‌دهد.</p>
+    <section class="card expense-report-print"><header class="expense-report-print-header"><?php if($printLogo!==''):?><img class="expense-report-print-logo" src="<?=e($printLogo)?>" alt="لوگوی شرکت"><?php endif;?><div><small><?=e($context['company'])?></small><h2><?=e($context['title'])?></h2><p><?=e($context['branch'].' | '.$context['period'])?></p></div></header>
+    <p class="expense-report-print-meta">زمان تهیه: <?=e($context['generated'])?>؛ فیلترهای فعال: <?=e($context['filters'])?></p>
+    <?php if(isset($_GET['print'])):?><p>تعداد نتایج: <?=fa_digits(count($rows))?>؛ تمام نتایج منطبق با فیلترها در این چاپ آمده است.</p><?php else:?><p>تعداد نتایج: <?=fa_digits(count($rows))?>؛ صفحه <?=fa_digits($page)?> از <?=fa_digits($pages)?>. جمع پایین جدول، کل نتایج فیلترشده را پوشش می‌دهد.</p><?php endif;?>
     <?php if(in_array($filter['report'],['comparison','performance'],true)):?><p>فروش معتبر منهای هزینه جاری ثبت‌شده، سود خالص حسابداری نیست. دارایی، موجودی و پیش‌پرداخت در هزینه جاری منظور نشده‌اند.</p><?php endif;?>
     <?php if(in_array($filter['report'],['movements','returns','settlement_returns'],true)):?><p>ورود وجه با مبلغ منفی و خروج وجه با مبلغ مثبت نمایش داده می‌شود. بازپرداخت کارکنان هزینه جدید نیست. مانده بانکی از این گزارش استنباط نمی‌شود.</p><?php endif;?>
     <div class="table-wrap expense-report-results" role="region" tabindex="0" aria-label="جدول گزارش هزینه‌ها؛ برای مشاهده ستون‌های بیشتر افقی پیمایش کنید"><?=expense_center_table($visible,$columns,$totals)?></div>

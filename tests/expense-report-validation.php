@@ -18,6 +18,7 @@ if(expense_report_add(200000,'-50000')!==150000||expense_report_add(0,'60784000'
 $blocked=false;try{expense_report_add(PHP_INT_MAX,'1');}catch(RuntimeException $ex){$blocked=true;}
 if(!$blocked)throw new RuntimeException('Report sum overflow accepted');
 $markup=(string)file_get_contents(dirname(__DIR__).'/src/expense_report_center.php');
+$expensePage=(string)file_get_contents(dirname(__DIR__).'/src/expenses_page.php');
 $style=(string)file_get_contents(dirname(__DIR__).'/public/assets/expenses.css');
 foreach([
     'class="card expense-report-workspace"',
@@ -29,10 +30,20 @@ foreach([
     if(!str_contains($markup,$fragment))throw new RuntimeException('Specialized report UI missing: '.$fragment);
 }
 foreach([
+    '<h1>هزینه‌ها</h1>',
+    'class="expense-list-actions" role="group" aria-label="عملیات فهرست هزینه‌ها"',
+] as $fragment){
+    if(!str_contains($expensePage,$fragment))throw new RuntimeException('Expense list accessibility missing: '.$fragment);
+}
+foreach([
     '.expense-report-actions{grid-column:1/-1',
     '.expense-report-results:focus-visible',
     '@media(max-width:620px)',
     '.expense-report-workspace [data-expense-report-form]',
+    '.content>.expense-report-print{display:block!important;page:expenseReportPage',
+    '@page expenseReportPage{size:A4 landscape',
+    '.expense-report-results thead{display:table-header-group}',
+    '.expense-report-results tfoot{display:table-row-group}',
     '@media print'
 ] as $fragment){
     if(!str_contains($style,$fragment))throw new RuntimeException('Specialized report responsive CSS missing: '.$fragment);
