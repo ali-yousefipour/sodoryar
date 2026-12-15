@@ -231,7 +231,7 @@
 
 .expense-document { max-width: 100%; width: auto; }
 .expense-document-heading { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; border-bottom:1px solid #ded8eb; padding-bottom:12px; }
-.expense-document-heading h2 { margin:4px 0; }
+.expense-document-heading :is(h1,h2) { margin:4px 0; }
 .expense-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(148px,1fr)); gap:10px; margin:16px 0; }
 .expense-metrics>div { background:var(--surface,#f8f6fc); border:1px solid #ded8eb; border-radius:10px; padding:12px; min-width:0; }
 .expense-metrics strong,.expense-metrics small { display:block; overflow-wrap:anywhere; }
@@ -251,3 +251,44 @@
 .expense-timeline time { display:block; font-size:.9em; }
 .expense-dialog input[type=checkbox] { width:18px; height:18px; min-height:18px; vertical-align:middle; }
 @media(max-width:480px){.expense-metrics,.expense-document-meta { grid-template-columns:repeat(2,minmax(0,1fr)); }.expense-metrics>div,.expense-document-meta>div { padding:8px; }}
+
+/* Give expense actions consistent, reachable targets at every viewport. */
+.expense-list-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.expense-list-heading h1{margin:0 0 12px;font-size:clamp(20px,2.4vw,25px);line-height:1.55}
+.expense-list-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;margin:0 0 16px}
+.expense-list-actions>a,.expense-list-actions>button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:8px 12px;line-height:1.55;text-align:center;text-decoration:none;overflow-wrap:anywhere}
+.expense-list-actions>.expense-action-report,.expense-list-actions>.expense-action-clear{border:1px solid #d6cee8;border-radius:10px;background:#faf9fd;color:#493985;font-weight:700}
+.expense-list-actions>a:hover{background:#eee9f8;text-decoration:underline}
+.expense-list-actions>:focus-visible{outline:3px solid #8065b8;outline-offset:2px}
+.expense-list-actions .expense-edit-link{min-height:44px;white-space:normal}
+.expense-list-actions .expense-action-note{flex:1 1 100%;margin:0;color:var(--muted,#6d6980)}
+.expense-document-heading h1{font-size:clamp(20px,2.2vw,25px);line-height:1.55}
+.expense-report-print-header{display:flex;align-items:center;gap:14px;min-width:0;border-bottom:1px solid #dfe2eb;padding-bottom:10px;margin-bottom:12px}
+.expense-report-print-header>div{flex:1;min-width:0}
+.expense-report-print-header small{display:block;color:#5e596b;font-weight:700}
+.expense-report-print-header h2{margin:4px 0 6px}
+.expense-report-print-header p{margin:0}
+.expense-report-print-logo{flex:0 0 auto;max-width:110px;max-height:65px;object-fit:contain}
+.expense-report-print-meta{overflow-wrap:anywhere}
+@media(max-width:620px){
+ .expense-list-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .expense-list-actions>:not(.expense-action-note){width:100%;min-width:0}
+ .expense-list-actions>.expense-action-report{grid-column:1/-1}
+}
+@media(max-width:360px){.expense-list-actions{grid-template-columns:minmax(0,1fr)}.expense-list-actions>.expense-action-report{grid-column:auto}}
+@page expenseReportPage{size:A4 landscape;margin:12mm}
+@media print{
+ .content>.expense-report-print{display:block!important;page:expenseReportPage;width:100%!important;max-width:none!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:#fff!important;color:#000!important}
+ .expense-report-workspace{display:none!important}
+ .expense-report-print-header{break-inside:avoid;page-break-inside:avoid}
+ .expense-report-print-header small,.expense-report-print h2,.expense-report-print p{color:#000!important}
+ .expense-report-print-logo{max-width:30mm;max-height:16mm}
+ .expense-report-results{display:block!important;overflow:visible!important;scrollbar-gutter:auto}
+ .expense-report-results table{width:100%;table-layout:auto;border-collapse:collapse}
+ .expense-report-results thead{display:table-header-group}
+ .expense-report-results tfoot{display:table-row-group}
+ .expense-report-results tr{break-inside:avoid;page-break-inside:avoid}
+ .expense-report-results th,.expense-report-results td{padding:4px;color:#000!important;white-space:normal;overflow-wrap:anywhere}
+ .expense-report-results th{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ .expense-report-print>nav[aria-label="صفحه‌بندی گزارش هزینه"]{display:none!important}
+}

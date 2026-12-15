@@ -77,6 +77,45 @@ def fixture() -> str:
     </div></main></body></html>"""
 
 
+def expense_report_fixture() -> str:
+    style = "\n".join(
+        (ROOT / file).read_text(encoding="utf-8")
+        for file in (
+            "public/assets/print-engine.css",
+            "public/assets/expenses.css",
+        )
+    )
+    rows = "".join(
+        f"<tr><td>۱۴۰۵/۰۹/{i:02}</td><td>هزینه آزمایشی {i}</td><td>۱۲٬۳۴۵</td></tr>"
+        for i in range(1, 76)
+    )
+    return f"""<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <style>{style}</style></head><body>
+    <div class="main-wrap"><aside class="sidebar">ناوبری</aside><header class="topbar">سامانه</header>
+    <main class="content">
+      <section class="card expense-list-workspace"><h1>هزینه‌ها</h1>
+        <div class="expense-list-actions" role="group" aria-label="عملیات فهرست هزینه‌ها">
+          <a class="expense-action-report" href="#">گزارش‌های تخصصی هزینه‌ها</a>
+          <a class="expense-edit-link expense-action-link" href="#">خروجی اکسل</a>
+          <a class="expense-edit-link expense-action-link" href="#">چاپ گزارش</a>
+          <a class="expense-action-clear" href="#">پاک کردن فیلترها</a>
+        </div></section>
+      <section class="card expense-report-workspace"><h1>گزارش‌های تخصصی هزینه‌ها</h1>
+        <form><label>نوع گزارش<select><option>ماهانه</option></select></label>
+          <button>نمایش گزارش</button></form></section>
+      <section class="card expense-report-print">
+        <header class="expense-report-print-header"><div><small>شرکت آزمایشی</small>
+          <h2>هزینه‌های ماهانه</h2><p>تمام شعب مجاز</p></div></header>
+        <p class="expense-report-print-meta">زمان تهیه: ۱۴۰۵/۰۹/۲۴</p>
+        <div class="table-wrap expense-report-results" role="region">
+          <table><thead><tr><th>تاریخ</th><th>شرح</th><th>مبلغ (تومان)</th></tr></thead>
+            <tbody>{rows}</tbody><tfoot><tr><th>جمع کل</th><th></th><th>۹۲۵٬۸۷۵</th></tr></tfoot>
+          </table></div><nav aria-label="صفحه‌بندی گزارش هزینه"><a href="#">۱</a></nav>
+      </section>
+    </main></div></body></html>"""
+
+
 def main() -> None:
     with sync_playwright() as playwright:
         try:
@@ -193,6 +232,49 @@ def main() -> None:
             if paper_class == "receipt-thermal":
                 assert pages >= 2, "Long thermal receipt did not paginate"
             print(f"Chrome {paper_class}: PDF page width {width:.1f}pt; {pages} page(s)")
+
+        page.set_viewport_size({"width": 360, "height": 800})
+        page.set_content(expense_report_fixture(), wait_until="load")
+        page.emulate_media(media="screen")
+        action_sizes = page.locator(".expense-list-actions>a").evaluate_all(
+            "elements => elements.map(element => element.getBoundingClientRect().height)"
+        )
+        assert action_sizes and min(action_sizes) >= 44, (
+            f"Expense list actions fell below 44px touch targets: {action_sizes}"
+        )
+        columns = page.locator(".expense-list-actions").evaluate(
+            "element => getComputedStyle(element).gridTemplateColumns"
+        )
+        assert len(columns.split()) == 1, f"Expense actions did not stack at 360px: {columns}"
+        page.set_viewport_size({"width": 390, "height": 800})
+        columns = page.locator(".expense-list-actions").evaluate(
+            "element => getComputedStyle(element).gridTemplateColumns"
+        )
+        assert len(columns.split()) == 2, f"Expense actions did not use two columns at 390px: {columns}"
+
+        page.emulate_media(media="print")
+        workspace_display = page.locator(".expense-report-workspace").evaluate(
+            "element => getComputedStyle(element).display"
+        )
+        report_display = page.locator(".expense-report-print").evaluate(
+            "element => getComputedStyle(element).display"
+        )
+        assert workspace_display == "none", "Interactive expense filters remained visible in print"
+        assert report_display != "none", "Expense report results were hidden by the shared print rule"
+        assert page.locator(".expense-report-results thead").evaluate(
+            "element => getComputedStyle(element).display"
+        ) == "table-header-group", "Expense report table heading will not repeat on printed pages"
+        assert page.locator(".expense-report-results tfoot").evaluate(
+            "element => getComputedStyle(element).display"
+        ) == "table-row-group", "Expense report total would repeat on every printed page"
+        report_pdf = page.pdf(print_background=True, prefer_css_page_size=True)
+        report_width = media_width(report_pdf)
+        assert 820 <= report_width <= 860, (
+            f"Expense report did not use A4 landscape: {report_width:.1f}pt"
+        )
+        report_pages = len(re.findall(rb"/Type\s*/Page\b", report_pdf))
+        assert report_pages >= 2, "Long expense report did not paginate"
+        print(f"Chrome expense report: PDF page width {report_width:.1f}pt; {report_pages} page(s)")
         assert not errors, "Browser JavaScript errors: " + "; ".join(errors)
         browser.close()
     print("PASS: Chromium invoice amounts, invalid input, busy-state recovery, responsive forms, modal, Jalali date, print widths and pagination")
