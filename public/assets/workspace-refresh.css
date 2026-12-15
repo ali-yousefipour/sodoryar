@@ -87,7 +87,7 @@
   border-color:#bd354c;box-shadow:0 0 0 2px #f9dce2;
 }
 .app-shell .main-wrap>.content .money-input-error{
-  display:block;color:#aa2a46;font-size:11px;line-height:1.8;
+  display:block;color:#aa2a46;font-size:13px;line-height:1.8;
   margin:5px 3px 0;font-weight:700;
 }
 .app-shell .main-wrap>.content .money-input-error[hidden]{display:none!important}

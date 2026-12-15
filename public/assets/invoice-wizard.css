@@ -44,7 +44,7 @@
 #invoiceWizard .invoice-service-option{min-height:48px!important;padding:9px!important;gap:8px}
 #invoiceWizard .invoice-service-option input[type=checkbox],#invoiceWizard .choice input[type=checkbox]{width:19px;height:19px;flex:none;accent-color:#57429c}
 #invoiceWizard .invoice-service-option>strong{direction:rtl;white-space:normal;text-align:left;max-width:45%;overflow-wrap:anywhere}
-#invoiceWizard .invoice-service-option>strong small{font-size:10px}
+#invoiceWizard .invoice-service-option>strong small{font-size:12px}
 #invoiceWizard .invoice-extras [data-add-invoice-item],#invoiceWizard #invoiceAddPayment{justify-self:start;width:auto}
 #invoiceWizard .payment-mode-group{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 #invoiceWizard .payment-mode-group button{white-space:normal;padding:8px!important}
@@ -57,7 +57,7 @@
 #invoiceWizard .choice{display:flex;align-items:center;gap:8px;min-height:36px;margin:0}
 #invoiceWizard .invoice-form-footer{position:relative;display:flex;flex-direction:row;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:12px 24px max(12px,env(safe-area-inset-bottom));border:0;border-top:1px solid #e8e4ef;border-radius:0;background:#fff;flex-shrink:0}
 #invoiceWizard .invoice-footer-summary{display:grid;gap:2px;min-width:0}
-#invoiceWizard .invoice-footer-summary span{font-size:11px;color:#655b76}
+#invoiceWizard .invoice-footer-summary span{font-size:13px;color:#655b76}
 #invoiceWizard .invoice-footer-summary strong{font-size:18px;font-weight:800;color:#392b68;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 #invoiceWizard .invoice-footer-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 #invoiceWizard .invoice-footer-actions button{min-width:0;width:auto;padding:8px 14px!important;white-space:normal}
@@ -84,8 +84,8 @@
  #invoiceWizard .invoice-wizard-title{margin-bottom:10px}
  #invoiceWizard .invoice-wizard-title h2{font-size:17px!important}
  #invoiceWizard .invoice-wizard-steps{gap:4px}
- #invoiceWizard .invoice-wizard-steps li{flex-direction:column;justify-content:center;gap:3px;padding:5px 2px;font-size:10px;text-align:center}
- #invoiceWizard .invoice-wizard-steps li span{width:23px;height:23px;font-size:11px}
+ #invoiceWizard .invoice-wizard-steps li{flex-direction:column;justify-content:center;gap:3px;padding:5px 2px;font-size:12px;text-align:center}
+ #invoiceWizard .invoice-wizard-steps li span{width:23px;height:23px;font-size:12px}
  #invoiceWizard .invoice-panel{padding:12px!important}
  #invoiceWizard .invoice-details-grid{grid-template-columns:minmax(0,1fr);gap:14px}
  #invoiceWizard .invoice-service-list{grid-template-columns:minmax(0,1fr);max-height:32dvh!important}
