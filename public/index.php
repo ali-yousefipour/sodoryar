@@ -58,6 +58,7 @@ require __DIR__ . '/_private/src/registry_import.php';
 require __DIR__ . '/_private/src/registry_import_page.php';
 require __DIR__ . '/_private/src/registry_reference.php';
 require __DIR__ . '/_private/src/registry_queue.php';
+require __DIR__ . '/_private/src/registry_mapping.php';
 require __DIR__ . '/_private/src/registry_reversal.php';
 require __DIR__ . '/_private/src/sms_documents.php';
 require __DIR__ . '/_private/src/sms_settings.php';

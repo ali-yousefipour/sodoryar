@@ -203,7 +203,10 @@ function registry_import_preview(array $upload,string $reference): array {
     if(!in_array($ext,['csv','xlsx'],true))throw new RuntimeException('فقط فایل CSV یا XLSX مجاز است.');
     $reference=registry_import_reference($reference);
     $file=hash_file('sha256',$path);
-    $p=registry_import_parse($ext==='csv'?registry_import_csv($path):registry_import_xlsx($path));
+    return registry_import_preview_rows($ext==='csv'?registry_import_csv($path):registry_import_xlsx($path),$reference,$file);
+}
+function registry_import_preview_rows(iterable $input,string $reference,string $file):array {
+    $ctx=registry_import_context();$p=registry_import_parse($input);
     $state=query('SELECT reference_date,last_job_id FROM registry_import_state WHERE dataset=?',['drivers'])->fetch();
     if(!$state)throw new RuntimeException('مهاجرت ایمپورت کامل نشده است.');
     registry_import_check_version($state,$reference,$file,$p['content_hash']);

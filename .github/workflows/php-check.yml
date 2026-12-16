@@ -46,6 +46,8 @@ jobs:
         run: php tests/sms_center.php
       - name: Verify SMS credentials and provider contracts (offline)
         run: php tests/sms_settings.php
+      - name: Verify registry column mapping
+        run: php tests/registry_mapping.php
       - name: Verify shared registry import contracts
         run: php tests/registry_import.php
       - name: Verify required driver mobile normalization

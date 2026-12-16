@@ -11,10 +11,11 @@ function registry_import_post(string $action): never {
     }
     if($action==='preview'){
         unset($_SESSION['registry_import_preview']);
-        $_SESSION['registry_import_preview']=registry_import_preview($_FILES['registry_file']??[],(string)($_POST['reference_date']??''));
+        registry_mapping_stage('drivers',$_FILES['registry_file']??[],(string)($_POST['reference_date']??''));
         redirect('registry_import');
     }
-    if($action==='cancel'){unset($_SESSION['registry_import_preview']);redirect('registry_import');}
+    if($action==='map_columns'){$_SESSION['registry_import_preview']=registry_mapping_confirm('drivers',$_POST);redirect('registry_import');}
+    if($action==='cancel'){unset($_SESSION['registry_import_preview'],$_SESSION['registry_mapping_stage']);redirect('registry_import');}
     if($action==='apply'){
         $p=$_SESSION['registry_import_preview']??null;
         if(!is_array($p)||!hash_equals($p['token'],(string)($_POST['preview_token']??'')))throw new RuntimeException('پیش‌نمایش معتبر نیست.');
@@ -57,10 +58,11 @@ function render_registry_import(): void {
     if(can('imports.execute')){
         $p=$_SESSION['registry_import_preview']??null;
         if($p&&($p['context']!==registry_import_context()||$p['expires']<time())){unset($_SESSION['registry_import_preview']);$p=null;}
-        if(!$p){
+        if(registry_mapping_panel('drivers')){}
+        elseif(!$p){
             echo '<section class="card"><h2>۱. بارگذاری فایل بانک تاکسیرانان</h2><p class="muted">قالب XLSX یا CSV با عنوان ستون فارسی؛ حداکثر ۵ مگابایت و ۵٬۰۰۰ ردیف.</p><a href="?page=registry_import&amp;export=template">دریافت قالب نمونه</a><form method="post" enctype="multipart/form-data" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="preview"><label>تاریخ مرجع اطلاعات (شمسی یا میلادی)<input name="reference_date" placeholder="۱۴۰۵/۰۹/۲۵" required maxlength="10"></label><label>فایل<input type="file" name="registry_file" accept=".xlsx,.csv" required></label><div class="wide"><button>اعتبارسنجی و پیش‌نمایش</button></div></form></section>';
         }else{
-            echo '<section class="card"><h2>۲. بررسی نتیجه و تأیید</h2><p>تاریخ مرجع: '.e(jalali_datetime($p['reference'],true)).'</p><div class="stats">';
+            echo '<section class="card"><h2>۳ و ۴. اعتبارسنجی و پیش‌نمایش تغییرات</h2><p>تاریخ مرجع: '.e(jalali_datetime($p['reference'],true)).'</p><div class="stats">';
             foreach(['new'=>'جدید','updated'=>'به‌روزرسانی','unchanged'=>'بدون تغییر'] as $f=>$label)echo '<article class="stat"><span>'.e($label).'</span><b>'.e(fa_digits($p['counts'][$f])).'</b></article>';
             echo '<article class="stat"><span>ردشده</span><b>'.e(fa_digits(count($p['errors']))).'</b></article></div>';
             if($p['errors']){
@@ -70,7 +72,7 @@ function render_registry_import(): void {
             }
             echo '<form method="post">'.csrf_field().'<input type="hidden" name="action" value="apply"><input type="hidden" name="preview_token" value="'.e($p['token']).'">';
             if($p['errors'])echo '<label><input type="checkbox" name="accept_invalid" value="1" required> فقط ردیف‌های معتبر ثبت شوند.</label>';
-            echo '<button>تأیید و ثبت بانک مشترک</button></form><form method="post">'.csrf_field().'<input type="hidden" name="action" value="cancel"><button class="secondary">انصراف</button></form></section>';
+            echo '<button>۵. تأیید و ثبت بانک مشترک</button></form><form method="post">'.csrf_field().'<input type="hidden" name="action" value="cancel"><button class="secondary">انصراف</button></form></section>';
         }
     }
     if(can('imports.history.view')){

@@ -115,7 +115,10 @@ function registry_reference_preview(string $kind,array $upload,string $date):arr
     $ext=strtolower(pathinfo((string)$upload['name'],PATHINFO_EXTENSION));
     if(!in_array($ext,['csv','xlsx'],true))throw new RuntimeException('فقط XLSX یا CSV مجاز است.');
     $date=registry_import_reference($date);$file=hash_file('sha256',$path);
-    $p=registry_reference_parse($kind,$ext==='csv'?registry_import_csv($path):registry_import_xlsx($path));
+    return registry_reference_preview_rows($kind,$ext==='csv'?registry_import_csv($path):registry_import_xlsx($path),$date,$file);
+}
+function registry_reference_preview_rows(string $kind,iterable $input,string $date,string $file):array {
+    $ctx=registry_import_context();$p=registry_reference_parse($kind,$input);
     $state=query('SELECT reference_date,last_job_id FROM registry_import_state WHERE dataset=?',[$kind])->fetch();
     if(!$state)throw new RuntimeException('مهاجرت مرجع کامل نشده است.');
     registry_reference_version($kind,$state,$date,$file,$p['content_hash']);
@@ -160,8 +163,9 @@ function registry_reference_post(string $action):never {
     elseif($action==='reverse_import'){
         if(($_POST['confirm_reversal']??'')!=='1')throw new RuntimeException('تأیید بازیابی الزامی است.');
         registry_reverse_latest($kind,(int)($_POST['job_id']??0),(string)($_POST['reason']??''));$_SESSION['flash']='بازیابی ثبت شد.';
-    }elseif($action==='preview')$_SESSION['registry_reference_preview']=registry_reference_preview($kind,$_FILES['registry_file']??[],(string)($_POST['reference_date']??''));
-    elseif($action==='cancel')unset($_SESSION['registry_reference_preview']);
+    }elseif($action==='preview'){unset($_SESSION['registry_reference_preview']);registry_mapping_stage($kind,$_FILES['registry_file']??[],(string)($_POST['reference_date']??''));}
+    elseif($action==='map_columns')$_SESSION['registry_reference_preview']=registry_mapping_confirm($kind,$_POST);
+    elseif($action==='cancel')unset($_SESSION['registry_reference_preview'],$_SESSION['registry_mapping_stage']);
     elseif($action==='apply'){
         $p=$_SESSION['registry_reference_preview']??null;
         if(!$p||$p['kind']!==$kind||!hash_equals($p['token'],(string)($_POST['preview_token']??'')))throw new RuntimeException('پیش‌نمایش نامعتبر است.');
@@ -196,16 +200,17 @@ function render_registry_reference():void {
     registry_queue_panel($kind);
     if(can('imports.execute')){
         $p=$_SESSION['registry_reference_preview']??null;
-        if(!$p||$p['kind']!==$kind||$p['context']!==registry_import_context()||$p['expires']<time()){
+        if(registry_mapping_panel($kind)){}
+        elseif(!$p||$p['kind']!==$kind||$p['context']!==registry_import_context()||$p['expires']<time()){
             echo '<section class="card"><h2>بارگذاری و اعتبارسنجی</h2><p>برای خودرو و مدارک وابسته به خودرو VIN معتبر الزامی است. شماره پلاک به تنهایی هویت نیست.</p><a href="?page=registry_reference&kind='.e($kind).'&export=template">قالب نمونه اکسل</a><form method="post" enctype="multipart/form-data">'.csrf_field().'<input type="hidden" name="action" value="preview"><input type="hidden" name="kind" value="'.e($kind).'"><label>تاریخ مرجع<input name="reference_date" placeholder="۱۴۰۵/۰۹/۲۵" required></label><label>فایل<input type="file" name="registry_file" accept=".xlsx,.csv" required></label><button>پیش‌نمایش</button></form></section>';
         }else{
-            echo '<section class="card"><h2>پیش‌نمایش تغییرات</h2>';
+            echo '<section class="card"><h2>۳ و ۴. اعتبارسنجی و پیش‌نمایش تغییرات</h2>';
             foreach(['new'=>'جدید','updated'=>'به‌روزرسانی','unchanged'=>'بدون تغییر'] as $f=>$label)echo '<p>'.e($label).' : '.e(fa_digits($p['counts'][$f])).'</p>';
             echo '<p>ردشده: '.e(fa_digits(count($p['errors']))).'</p><div class="table-wrap"><table><thead><tr><th>شناسه</th><th>کد ملی</th><th>انقضا</th><th>وضعیت تاریخ</th></tr></thead><tbody>';
             foreach(array_slice($p['rows'],0,20,true) as $key=>$r)echo '<tr><td>'.e($key).'</td><td>'.e(fa_digits($r['national_code'])).'</td><td>'.e(jalali_datetime($r['expiry_date'],true)).'</td><td>'.e(['valid'=>'معتبر','missing'=>'فاقد تاریخ','invalid'=>'نامعتبر'][$r['expiry_quality']]).'</td></tr>';
             echo '</tbody></table></div><form method="post">'.csrf_field().'<input type="hidden" name="kind" value="'.e($kind).'"><input type="hidden" name="preview_token" value="'.e($p['token']).'">';
             if($p['errors'])echo '<a href="?page=registry_reference&kind='.e($kind).'&export=errors">گزارش خطا</a><label><input type="checkbox" name="accept_invalid" value="1" required> فقط ردیف‌های قابل ثبت اعمال شوند</label>';
-            echo '<button name="action" value="apply">تأیید نهایی</button> <button name="action" value="cancel" formnovalidate>انصراف</button></form></section>';
+            echo '<button name="action" value="apply">۵. تأیید و اجرای ایمپورت</button> <button name="action" value="cancel" formnovalidate>انصراف</button></form></section>';
         }
     }
     if(can('imports.history.view')){
