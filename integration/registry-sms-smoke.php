@@ -14,6 +14,7 @@ require dirname(__DIR__).'/src/registry_queue.php';
 require dirname(__DIR__).'/src/registry_reversal.php';
 require dirname(__DIR__).'/src/sms_documents.php';
 require dirname(__DIR__).'/src/correspondence.php';
+require dirname(__DIR__).'/src/correspondence_rich.php';
 require dirname(__DIR__).'/src/correspondence_organization.php';
 require dirname(__DIR__).'/src/correspondence_files.php';
 function smoke_assert(bool $v,string $msg):void{if(!$v)throw new RuntimeException($msg);}
@@ -24,7 +25,7 @@ function smoke_login(int $company,int $actor):void{
     $_SESSION['user']=['id'=>$actor,'company_id'=>$company,'role'=>'company_admin','full_name'=>'CI'];
     $_SESSION['auth_version']=1;$_SESSION['last_activity']=time();$_SESSION['regenerated_at']=time();
 }
-foreach([38,39,40,41,42,43,44,45,46,47] as $version){
+foreach([38,39,40,41,42,43,44,45,46,47,48] as $version){
     $path=glob(dirname(__DIR__).'/database/migrations/'.sprintf('%03d',$version).'_*.sql')[0];
     $raw=preg_replace('/^\s*--[^\n]*(?:\n|$)/m','',(string)file_get_contents($path));
     for($pass=0;$pass<2;$pass++)foreach(explode(';',$raw) as $sql){$sql=trim($sql);if($sql!=='')db()->exec($sql);}
@@ -172,3 +173,15 @@ smoke_assert(query('SELECT status FROM registry_import_queue WHERE id=?',[$qid])
 smoke_assert((bool)query("SELECT 1 FROM registry_reference_records WHERE dataset='vehicles' AND identity_key=?",[$vin])->fetchColumn(),'Queued reference missing');
 smoke_assert(query('SELECT payload FROM registry_import_queue WHERE id=?',[$qid])->fetchColumn()===null,'Queue retained sensitive payload');
 echo "Persistent import queue and atomic completion passed.\n";
+
+smoke_login($b,$ub);
+smoke_assert(count(correspondence_notice_rows('c:'.$b,$ub))===0,'Trashed recipient letter still in notifications');
+correspondence_transition('c:'.$b,$ub,$letter,'restore',[]);
+smoke_assert(count(correspondence_notice_rows('c:'.$b,$ub))>=1,'Recipient notification missing');
+smoke_login($a,$ua);
+$richLetter=correspondence_save('c:'.$a,$ua,['subject'=>'Rich test','body'=>'test','body_html'=>'<p><b>سلام</b><script>alert(1)</script></p>','to'=>['s:c:'.$b]]);
+smoke_assert(correspondence_rich_html(correspondence_get($richLetter,'c:'.$a,$ua))==='<p><b>سلام</b></p>','Rich HTML sanitation failed');
+correspondence_transition('c:'.$a,$ua,$richLetter,'submit',[]);
+correspondence_transition('c:'.$a,$ua,$richLetter,'withdraw',[]);
+smoke_assert(correspondence_get($richLetter,'c:'.$a,$ua)['status']==='draft','Withdraw did not return draft');
+echo "Rich content, notification scope and withdrawal passed.\n";

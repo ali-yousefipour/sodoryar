@@ -73,7 +73,7 @@ function correspondence_export_metadata(array $d):array {
         $cid=correspondence_scope_company($r['recipient_scope']);$label=$cid===null?'مدیریت کل صدوریار':(string)query('SELECT name FROM companies WHERE id=?',[$cid])->fetchColumn();
         $recipientNames[]=($r['recipient_kind']==='cc'?'رونوشت: ':'گیرنده: ').$label;
     }
-    return ['company'=>$name,'company_id'=>$company,'lines'=>[$name,'شماره: '.fa_digits($d['number']),'تاریخ: '.jalali_datetime($d['issued_at'],true),'موضوع: '.$d['subject'],...$recipientNames,'',$d['body'],'','تأیید داخلی ثبت‌شده در سامانه — فاقد امضای دیجیتال رمزنگاری‌شده']];
+    return ['company'=>$name,'company_id'=>$company,'body_html'=>correspondence_rich_html($d),'plain_body'=>$d['body'],'lines'=>[$name,'شماره: '.fa_digits($d['number']),'تاریخ: '.jalali_datetime($d['issued_at'],true),'موضوع: '.$d['subject'],...$recipientNames,'',$d['body'],'','تأیید داخلی ثبت‌شده در سامانه — فاقد امضای دیجیتال رمزنگاری‌شده']];
 }
 function correspondence_docx_bytes(array $lines):string {
     $path=tempnam(sys_get_temp_dir(),'sy-docx-');if($path===false)throw new RuntimeException('فضای موقت در دسترس نیست.');
@@ -102,7 +102,7 @@ function correspondence_pdf_bytes(array $meta):string {
     if($meta['company_id']!==null&&function_exists('expense_pdf_company_logo')){
         $logo=expense_pdf_company_logo($meta['company_id']);if($logo!=='')$html.='<img src="'.e($logo).'" style="max-width:30mm;max-height:20mm">';
     }
-    foreach($meta['lines'] as $line)$html.='<p>'.nl2br(e($line)).'</p>';
+    $used=false;foreach($meta['lines'] as $line){if(!$used&&isset($meta['body_html'],$meta['plain_body'])&&$line===$meta['plain_body']){$html.=$meta['body_html'];$used=true;}else $html.='<p>'.nl2br(e($line)).'</p>';}
     $pdf->WriteHTML($html.'</body></html>');return $pdf->OutputBinaryData();
 }
 function correspondence_export():void {

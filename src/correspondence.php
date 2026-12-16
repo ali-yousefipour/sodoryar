@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 function correspondence_ready():bool {
-    foreach(['correspondence_registries','correspondence_sequences','correspondences','correspondence_recipients','correspondence_mailbox','correspondence_approvals','correspondence_events','correspondence_referrals','correspondence_versions','correspondence_attachments','correspondence_issuers'] as $table){
+    foreach(['correspondence_registries','correspondence_sequences','correspondences','correspondence_recipients','correspondence_mailbox','correspondence_approvals','correspondence_events','correspondence_referrals','correspondence_versions','correspondence_attachments','correspondence_issuers','correspondence_rich_content','correspondence_notifications'] as $table){
         try{query('SELECT 1 FROM '.$table.' LIMIT 0');}catch(PDOException $e){if($e->getCode()==='42S02')return false;throw $e;}
     }
     return true;
@@ -76,7 +76,9 @@ function correspondence_recipients(string $scope,array $to,array $cc,bool $confi
 function correspondence_save(string $scope,int $uid,array $input):int {
     require_permission('automation.create');
     $subject=correspondence_text($input['subject']??null,250);
-    $body=correspondence_text($input['body']??null,50000);
+    $rich=null;
+    if(isset($input['body_html'])&&is_string($input['body_html'])&&trim($input['body_html'])!==''){$rich=correspondence_clean_html($input['body_html']);$body=correspondence_text($rich['plain'],50000);}
+    else $body=correspondence_text($input['body']??null,50000);
     $priority=$input['priority']??'normal';$conf=$input['confidentiality']??'normal';
     if(!in_array($priority,['normal','urgent'],true)||!in_array($conf,['normal','confidential'],true))throw new RuntimeException('طبقه‌بندی نامعتبر است.');
     if($conf==='confidential')require_permission('automation.view_confidential');
@@ -94,6 +96,8 @@ function correspondence_save(string $scope,int $uid,array $input):int {
             query('INSERT INTO correspondences(sender_scope,created_by,subject,body,priority,confidentiality,due_at,related_id) VALUES(?,?,?,?,?,?,?,?)',[$scope,$uid,$subject,$body,$priority,$conf,$due,$related?:null]);
             $id=(int)$pdo->lastInsertId();correspondence_grant($id,$scope,$uid,'sender');
         }
+        if($rich)query('INSERT INTO correspondence_rich_content(correspondence_id,html) VALUES(?,?) ON DUPLICATE KEY UPDATE html=VALUES(html)',[$id,$rich['html']]);
+        else query('DELETE FROM correspondence_rich_content WHERE correspondence_id=?',[$id]);
         $to=$input['to']??[];$cc=$input['cc']??[];
         if(!is_array($to)||!is_array($cc))throw new RuntimeException('گیرندگان نامعتبرند.');
         if($to||$cc)foreach(correspondence_recipients($scope,$to,$cc,$conf==='confidential') as $r)query('INSERT INTO correspondence_recipients(correspondence_id,recipient_scope,recipient_user_id,recipient_kind) VALUES(?,?,?,?)',[$id,...$r]);
@@ -104,7 +108,7 @@ function correspondence_save(string $scope,int $uid,array $input):int {
 function correspondence_snapshot(array $d):void {
     $recipients=query('SELECT recipient_scope,recipient_user_id,recipient_kind FROM correspondence_recipients WHERE correspondence_id=? ORDER BY recipient_scope,recipient_user_id',[$d['id']])->fetchAll();
     if(!array_filter($recipients,fn($r)=>$r['recipient_kind']==='to'))throw new RuntimeException('گیرنده اصلی تعیین نشده است.');
-    $snapshot=['subject'=>$d['subject'],'body'=>$d['body'],'priority'=>$d['priority'],'confidentiality'=>$d['confidentiality'],'due_at'=>$d['due_at'],'related_id'=>$d['related_id'],'recipients'=>$recipients,'attachments'=>query('SELECT id,original_name,sha256,byte_size FROM correspondence_attachments WHERE correspondence_id=? ORDER BY id',[$d['id']])->fetchAll()];
+    $snapshot=['subject'=>$d['subject'],'body'=>$d['body'],'body_html'=>correspondence_rich_html($d),'priority'=>$d['priority'],'confidentiality'=>$d['confidentiality'],'due_at'=>$d['due_at'],'related_id'=>$d['related_id'],'recipients'=>$recipients,'attachments'=>query('SELECT id,original_name,sha256,byte_size FROM correspondence_attachments WHERE correspondence_id=? ORDER BY id',[$d['id']])->fetchAll()];
     query('INSERT INTO correspondence_versions(correspondence_id,revision,snapshot_json) VALUES(?,?,?) ON DUPLICATE KEY UPDATE correspondence_id=correspondence_id',[$d['id'],$d['revision'],json_encode($snapshot,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
 }
 function correspondence_transition(string $scope,int $uid,int $id,string $action,array $input):void {
@@ -126,8 +130,8 @@ function correspondence_transition(string $scope,int $uid,int $id,string $action
                 if($approver===$uid||!correspondence_user_allowed($scope,$approver,'automation.approve',$conf))throw new RuntimeException('تأییدکننده نامعتبر است.');
                 query('INSERT INTO correspondence_approvals(correspondence_id,revision,step_number,approver_id) VALUES(?,?,?,?)',[$id,$d['revision'],$i+1,$approver]);
             }
-            if($steps)correspondence_grant($id,$scope,$steps[0],'approver');
-            else correspondence_grant($id,$scope,$issuer,'approver');
+            if($steps){correspondence_grant($id,$scope,$steps[0],'approver');correspondence_notice_for($id,$scope,$steps[0],'approval',(string)$d['revision']);}
+            else{correspondence_grant($id,$scope,$issuer,'approver');correspondence_notice_for($id,$scope,$issuer,'signature',(string)$d['revision']);}
             query('UPDATE correspondences SET status=? WHERE id=?',[$steps?'pending':'approved',$id]);
             correspondence_event($id,$scope,$uid,'submitted');
         }elseif(in_array($action,['approve','reject'],true)){
@@ -140,13 +144,14 @@ function correspondence_transition(string $scope,int $uid,int $id,string $action
             if($action==='reject'){
                 query('UPDATE correspondences SET status=\'draft\',revision=revision+1 WHERE id=?',[$id]);
                 query('DELETE FROM correspondence_mailbox WHERE correspondence_id=? AND access_kind=\'approver\'',[$id]);
+                correspondence_notice_for($id,$scope,(int)$d['created_by'],'rejected',(string)$d['revision']);
             }else{
                 $next=query('SELECT approver_id FROM correspondence_approvals WHERE correspondence_id=? AND revision=? AND decision=\'waiting\' ORDER BY step_number LIMIT 1',[$id,$d['revision']])->fetchColumn();
-                if($next)correspondence_grant($id,$scope,(int)$next,'approver');
+                if($next){correspondence_grant($id,$scope,(int)$next,'approver');correspondence_notice_for($id,$scope,(int)$next,'approval',$d['revision'].':'.$step['step_number']);}
                 else {
                     $issuer=(int)query('SELECT user_id FROM correspondence_issuers WHERE correspondence_id=? AND revision=?',[$id,$d['revision']])->fetchColumn();
                     if(!$issuer||!correspondence_user_allowed($scope,$issuer,'automation.sign',$conf))throw new RuntimeException('مسئول صدور دیگر مجاز نیست؛ نامه باید بازگردانده شود.');
-                    correspondence_grant($id,$scope,$issuer,'approver');
+                    correspondence_grant($id,$scope,$issuer,'approver');correspondence_notice_for($id,$scope,$issuer,'signature',(string)$d['revision']);
                     query('UPDATE correspondences SET status=\'approved\' WHERE id=?',[$id]);
                 }
             }
@@ -169,8 +174,21 @@ function correspondence_transition(string $scope,int $uid,int $id,string $action
             $serial=(int)query('SELECT last_number FROM correspondence_sequences WHERE scope_key=? AND registry_year=?',[$scope,$year])->fetchColumn();
             $number=$prefix.'/'.$year.'/'.str_pad((string)$serial,6,'0',STR_PAD_LEFT);
             query('UPDATE correspondences SET status=\'issued\',number=?,issued_at=NOW(),issued_by=? WHERE id=?',[$number,$uid,$id]);
-            foreach($recipients as $r)correspondence_grant($id,$r['recipient_scope'],(int)$r['recipient_user_id'],'recipient');
+            foreach($recipients as $r){correspondence_grant($id,$r['recipient_scope'],(int)$r['recipient_user_id'],'recipient');correspondence_notice_for($id,$r['recipient_scope'],(int)$r['recipient_user_id'],$d['priority']==='urgent'?'urgent':'received',(string)$d['revision']);}
             correspondence_event($id,$scope,$uid,'issued','shared');
+        }elseif($action==='withdraw'){
+            require_permission('automation.create');
+            if(!$owner||!in_array($d['status'],['pending','approved'],true))throw new RuntimeException('بازگرداندن نامه مجاز نیست.');
+            query("UPDATE correspondences SET status='draft',revision=revision+1 WHERE id=?",[$id]);
+            query("DELETE FROM correspondence_mailbox WHERE correspondence_id=? AND access_kind='approver'",[$id]);
+            correspondence_event($id,$scope,$uid,'withdrawn','internal');
+        }elseif($action==='void'){
+            require_permission('automation.manage_registry');
+            if($d['sender_scope']!==$scope||$d['status']!=='issued')throw new RuntimeException('ابطال نامه مجاز نیست.');
+            $reason=correspondence_text($input['reason']??null,1000);
+            query("UPDATE correspondences SET status='voided' WHERE id=?",[$id]);
+            foreach(query('SELECT scope_key,user_id FROM correspondence_mailbox WHERE correspondence_id=?',[$id])->fetchAll() as $m)correspondence_notice_for($id,$m['scope_key'],(int)$m['user_id'],'voided',(string)$d['revision']);
+            correspondence_event($id,$scope,$uid,'voided','shared');correspondence_event($id,$scope,$uid,'void_reason','internal',$reason);
         }elseif($action==='refer'){
             require_permission('automation.refer');
             if($d['status']!=='issued'||$d['deleted_at']!==null)throw new RuntimeException('نامه قابل ارجاع نیست.');
@@ -180,6 +198,7 @@ function correspondence_transition(string $scope,int $uid,int $id,string $action
                 if($target===$uid||!correspondence_user_allowed($scope,$target,'automation.receive',$conf))throw new RuntimeException('گیرنده ارجاع مجاز نیست.');
                 correspondence_grant($id,$scope,$target,'referral');
                 query('INSERT INTO correspondence_referrals(correspondence_id,scope_key,from_user,to_user,instruction,due_at) VALUES(?,?,?,?,?,?)',[$id,$scope,$uid,$target,$instruction,$due]);
+                correspondence_notice_for($id,$scope,$target,'referral',(string)$pdo->lastInsertId());
             }
             correspondence_event($id,$scope,$uid,'referred');
         }elseif($action==='complete'){

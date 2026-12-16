@@ -21,7 +21,8 @@ function render_correspondence():void {
     if(can('automation.create'))echo ' | <a href="?page=correspondence&box=new">نامه جدید</a>';
     if(can('automation.manage_registry'))echo ' | <a href="?page=correspondence&box=registry">تنظیمات دبیرخانه</a>';
     if(can('automation.manage_organization'))echo ' | <a href="?page=correspondence&box=organization">ساختار سازمانی</a>';
-    echo ' | <a href="?page=correspondence&box=dashboard">داشبورد</a> | <a href="?page=correspondence&box=drafts">پیش‌نویس‌ها</a> | <a href="?page=correspondence&box=actions">در انتظار اقدام</a> | <a href="?page=correspondence&box=overdue">معوق</a> | <a href="?page=correspondence&box=urgent">فوری</a></nav>';
+    echo ' | <a href="?page=correspondence&box=dashboard">داشبورد</a> | <a href="?page=correspondence&box=drafts">پیش‌نویس‌ها</a> | <a href="?page=correspondence&box=actions">در انتظار اقدام</a> | <a href="?page=correspondence&box=overdue">معوق</a> | <a href="?page=correspondence&box=urgent">فوری</a> | <a href="?page=correspondence&box=notifications">اعلان‌ها</a></nav>';
+    if($view==='notifications'){correspondence_notice_render($scope,$uid);return;}
     if($view==='organization'){correspondence_org_render($scope);return;}
     if($view==='dashboard'){correspondence_render_summary($scope,$uid);return;}
     if($view==='registry'){
@@ -43,7 +44,7 @@ function render_correspondence():void {
         }
         $selected=['to'=>[],'cc'=>[]];
         if($d)foreach(query('SELECT * FROM correspondence_recipients WHERE correspondence_id=?',[$id])->fetchAll() as $r)$selected[$r['recipient_kind']][]=$r['recipient_scope']===$scope?'u:'.$r['recipient_user_id']:'s:'.$r['recipient_scope'];
-        echo '<section class="card"><h2>'.($d?'ویرایش پیش‌نویس':'نامه جدید').'</h2><form method="post">'.csrf_field().'<input type="hidden" name="action" value="save"><input type="hidden" name="id" value="'.($d?$id:0).'"><input type="hidden" name="revision" value="'.(int)($d['revision']??0).'"><input type="hidden" name="related_id" value="'.(int)($d['related_id']??$_GET['reply']??0).'"><label>موضوع<input name="subject" maxlength="250" required value="'.e($d['subject']??'').'"></label><label>متن نامه<textarea name="body" rows="12" required maxlength="50000">'.e($d['body']??'').'</textarea></label>';
+        echo '<section class="card"><h2>'.($d?'ویرایش پیش‌نویس':'نامه جدید').'</h2><form method="post">'.csrf_field().'<input type="hidden" name="action" value="save"><input type="hidden" name="id" value="'.($d?$id:0).'"><input type="hidden" name="revision" value="'.(int)($d['revision']??0).'"><input type="hidden" name="related_id" value="'.(int)($d['related_id']??$_GET['reply']??0).'"><label>موضوع<input name="subject" maxlength="250" required value="'.e($d['subject']??'').'"></label>';correspondence_rich_editor($d);
         foreach(['to'=>'گیرندگان اصلی','cc'=>'رونوشت'] as $field=>$caption){
             echo '<label>'.$caption.'<select multiple size="5" name="'.$field.'[]">';
             foreach($options as $key=>$label)echo '<option value="'.e($key).'" '.(in_array($key,$selected[$field],true)?'selected':'').'>'.e($label).'</option>';
@@ -58,10 +59,13 @@ function render_correspondence():void {
     }
     if($d){
         query('UPDATE correspondence_mailbox SET read_at=COALESCE(read_at,NOW()) WHERE correspondence_id=? AND scope_key=? AND user_id=?',[$id,$scope,$uid]);
-        echo '<article class="card"><h2>'.e($d['subject']).'</h2><p>'.e($labels[$d['status']]??$d['status']).' | شماره: '.e(fa_digits($d['number']??'—')).' | تاریخ: '.e(jalali_datetime($d['issued_at']??$d['created_at'])).'</p><p>مهلت: '.e($d['due_at']?jalali_datetime($d['due_at']):'—').'</p><p>'.nl2br(e($d['body'])).'</p>';
+        query('UPDATE correspondence_notifications SET read_at=COALESCE(read_at,NOW()) WHERE correspondence_id=? AND scope_key=? AND user_id=?',[$id,$scope,$uid]);
+        echo '<article class="card"><h2>'.e($d['subject']).'</h2><p>'.e($labels[$d['status']]??$d['status']).' | شماره: '.e(fa_digits($d['number']??'—')).' | تاریخ: '.e(jalali_datetime($d['issued_at']??$d['created_at'])).'</p><p>مهلت: '.e($d['due_at']?jalali_datetime($d['due_at']):'—').'</p><div class="letter-content">'.correspondence_rich_html($d).'</div>';
         if($d['related_id'])echo '<a href="?page=correspondence&id='.(int)$d['related_id'].'">نامه مرتبط</a>';
         if($d['status']==='issued')echo '<p><a href="?page=correspondence&id='.$id.'&export=pdf">PDF</a> | <a href="?page=correspondence&id='.$id.'&export=docx">Word</a> | <a href="?page=correspondence&id='.$id.'&export=print" target="_blank" rel="noopener">چاپ</a></p>';
-        echo '</article>';correspondence_attachment_panel($d,$scope,$uid);echo '<section class="card">';
+        echo '</article>';correspondence_read_receipts($d,$scope,$uid);correspondence_attachment_panel($d,$scope,$uid);echo '<section class="card">';
+        if(in_array($d['status'],['pending','approved'],true)&&$d['sender_scope']===$scope&&(int)$d['created_by']===$uid&&can('automation.create'))correspondence_button($id,'withdraw','بازگشت به پیش‌نویس');
+        if($d['status']==='issued'&&$d['sender_scope']===$scope&&can('automation.manage_registry'))echo '<form method="post">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'"><label>علت ابطال<input name="reason" required maxlength="1000"></label><button name="action" value="void">ابطال رسمی</button></form>';
         if($d['status']==='pending'&&can('automation.approve')){
             echo '<form method="post">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'"><label>علت رد (در صورت رد)<input name="reason" maxlength="1000"></label><button name="action" value="approve">تأیید</button> <button name="action" value="reject">بازگشت جهت اصلاح</button></form>';
         }
@@ -77,7 +81,7 @@ function render_correspondence():void {
         }
         echo '<h3>یادداشت</h3><form method="post">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'"><textarea name="note" required maxlength="2000"></textarea><label><input type="checkbox" name="personal" value="1"> فقط برای من</label><button name="action" value="note">ثبت یادداشت</button></form></section><section class="card"><h2>گردش نامه</h2>';
         $events=query("SELECT event_type,detail,created_at FROM correspondence_events WHERE correspondence_id=? AND (visibility='shared' OR (scope_key=? AND (visibility='internal' OR (visibility='personal' AND actor_id=?)))) ORDER BY id DESC LIMIT 200",[$id,$scope,$uid])->fetchAll();
-        $types=['saved'=>'ذخیره','submitted'=>'ارسال برای تأیید','approve'=>'تأیید','reject'=>'بازگشت','issued'=>'صدور','referred'=>'ارجاع','completed'=>'اتمام اقدام','note'=>'یادداشت','archive'=>'بایگانی','trash'=>'حذف شخصی','restore'=>'بازیابی','star'=>'ستاره'];
+        $types=['saved'=>'ذخیره','submitted'=>'ارسال برای تأیید','approve'=>'تأیید','reject'=>'بازگشت','issued'=>'صدور','referred'=>'ارجاع','completed'=>'اتمام اقدام','note'=>'یادداشت','archive'=>'بایگانی','trash'=>'حذف شخصی','restore'=>'بازیابی','star'=>'ستاره','withdrawn'=>'بازگشت به پیش‌نویس','voided'=>'ابطال رسمی','void_reason'=>'علت ابطال'];
         foreach($events as $event)echo '<p>'.e(jalali_datetime($event['created_at'])).' — '.e($types[$event['event_type']]??$event['event_type']).' '.e($event['detail']??'').'</p>';
         echo '</section>';return;
     }
