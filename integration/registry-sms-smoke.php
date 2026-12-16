@@ -187,9 +187,10 @@ smoke_assert(correspondence_get($richLetter,'c:'.$a,$ua)['status']==='draft','Wi
 echo "Rich content, notification scope and withdrawal passed.\n";
 
 smoke_login($b,$ub);
-$recent=sms_document_recent_phones($b,'taxi_license',['09333333333'],date('Y-m-d H:i:s',time()-86400),true);
-smoke_assert(isset($recent['09333333333']),'Pending reminder excluded from interval guard');
-smoke_assert(!sms_document_recent_phones($a,'taxi_license',['09333333333'],null,true),'Reminder history leaked across tenant');
+$reminderPhone=(string)query("SELECT q.mobile FROM sms_queue q JOIN sms_campaigns c ON c.id=q.campaign_id WHERE q.company_id=? AND c.audience_mode='reminder' ORDER BY q.id DESC LIMIT 1",[$b])->fetchColumn();
+$recent=sms_document_recent_phones($b,'taxi_license',[$reminderPhone],date('Y-m-d H:i:s',time()-86400),true);
+smoke_assert($reminderPhone!==''&&isset($recent[$reminderPhone]),'Pending reminder excluded from interval guard');
+smoke_assert(!sms_document_recent_phones($a,'taxi_license',[$reminderPhone],null,true),'Reminder history leaked across tenant');
 echo "Reminder interval and tenant-scoped history passed.\n";
 
 smoke_login($a,$ua);

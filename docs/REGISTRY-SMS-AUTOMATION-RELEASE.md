@@ -1,0 +1,24 @@
+# Sodoryar — registry, SMS and correspondence rollout
+
+This release introduces additive migrations 038–049. No production secrets are part of the repository.
+
+## Gate and operational prerequisites
+
+1. Verify the current live commit and database name for **taxiranico.ir**; do not use the ServiceYar or Khatyar databases.
+2. Create a complete encrypted database backup and verify restoration in an isolated database before applying the bundle. Existing migrations 001–037 must already be applied.
+3. Apply database/releases/20261216_038_049.sql via the authorized database administration path (phpMyAdmin or CLI). MySQL/MariaDB DDL implicitly commits. Do not rerun if an earlier draft schema with different columns was deployed; inspect that schema first.
+4. Verify the tables and required columns; use a dedicated non-production company for operational smoke tests. Verify old invoice and expense totals are unchanged.
+5. Set SMS_ENCRYPTION_KEY to a unique base64-encoded 32-byte key outside Git. Preserve a secure key backup; never rotate without re-encrypting existing credentials.
+6. Configure PHP DOM, ZIP, mbstring, PDO MySQL, OpenSSL, SOAP and the locked PDF runtime. Verify TLS for Negin without disabling certificate checks.
+7. Leave SMS_WORKER_ENABLED, SMS_REMINDER_WORKER_ENABLED and REGISTRY_IMPORT_WORKER_ENABLED disabled until the actual host scheduler is configured. The synchronous bounded import path remains available without cron; SMS sends stay queued.
+8. After authorization, configure supervised non-overlapping CLI jobs for _private/src/registry_worker_cli.php, _private/src/sms_worker_cli.php and _private/src/sms_reminder_cli.php. Use host-specific absolute paths, least-privilege user, private logs and monitoring. Do not expose CLI workers as HTTP endpoints.
+9. Verify each company's Negin settings using connection/credit lookup. Only use a single explicitly authorized test number; do not send real bulk messages during release QA.
+10. Verify FTP deploy ownership, readback and version manifest via the existing workflow. Then sign in to a test company and check all new menu entries and tenant boundaries. A green PR validation is not a production deploy.
+
+## Recovery
+
+Pause all three workers before maintenance. Keep the application and database backups together. New tables are additive; do not drop them to roll back code, since they may contain letters or queued SMS. Restore a database backup only after an authorized impact review. A queued SMS with ambiguous provider outcome must not be automatically retried. Reconcile with the provider first.
+
+## Current bounded behavior
+
+Import files are currently capped at 5 MB and 5,000 rows. Confirmed writes are batched and can be queued, while upload and validation remain bounded synchronous operations. Reference identity uses VIN for vehicle-bound documents and national ID for taxi-license records. Correspondence internal approval is not a cryptographic digital signature. Word export uses searchable plain text; PDF supports the sanitized formatting subset. External malware scanning and live Negin delivery depend on the host/provider infrastructure.
