@@ -226,3 +226,12 @@ smoke_assert(sms_budget_estimate($b,2)===2000,'Budget estimate incorrect');
 smoke_reject(fn()=>sms_budget_check($b,100,date('Y-m-d H:i:s'),sms_settings_public($b)));
 smoke_assert(sms_budget_get($a)===null,'Budget leaked across tenants');
 echo "Tenant SMS budget and estimated cost ceiling passed.\n";
+
+$budgetNow=new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran'));
+query('UPDATE company_sms_settings SET credit_rial=0 WHERE company_id=?',[$b]);
+smoke_assert(sms_budget_capacity($b,$budgetNow->format('Y-m-d H:i:s'),sms_settings_public($b))===0,'Zero credit permits reminder reservation');
+$input['confirm_enable']='1';$input['rule_id']=$rule;sms_reminder_save($b,$ub,$input);
+$occBefore=(int)query('SELECT COUNT(*) FROM sms_reminder_occurrences WHERE rule_id=?',[$rule])->fetchColumn();
+smoke_assert(sms_reminder_enqueue_rule($rule,$budgetNow)===0,'Budget-blocked reminder queued');
+smoke_assert((int)query('SELECT COUNT(*) FROM sms_reminder_occurrences WHERE rule_id=?',[$rule])->fetchColumn()===$occBefore,'Budget rejection consumed reminder occurrence');
+echo "Automatic reminder budget and reservation guard passed.\n";

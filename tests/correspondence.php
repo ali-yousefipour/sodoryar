@@ -17,3 +17,8 @@ echo "Correspondence validation tests passed\n";
 $filters=correspondence_filter_values(['date_from'=>'2026-12-01','date_to'=>'2026-12-20','page_no'=>'۲','status'=>'issued','priority'=>'bad']);
 check($filters['page_no']===2&&$filters['status']==='issued'&&$filters['priority']==='','validated advanced filters');
 $failed=false;try{correspondence_filter_values(['date_from'=>'2026-12-20','date_to'=>'2026-12-01']);}catch(RuntimeException){$failed=true;}check($failed,'invalid filter interval');
+
+require_once __DIR__.'/../src/correspondence_organization.php';
+$months=correspondence_jalali_months(new DateTimeImmutable('2026-03-21'));
+check(count($months)===12&&$months[0]['month']==='1405/01'&&$months[0]['from']==='2026-03-21','Jalali dashboard month');
+for($i=1;$i<12;$i++)check($months[$i]['to']===$months[$i-1]['from'],'Jalali contiguous month boundaries');

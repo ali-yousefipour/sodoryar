@@ -70,6 +70,8 @@ function sms_reminder_enqueue_rule(int $id,DateTimeImmutable $now):int {
         $daily=(int)query('SELECT COUNT(*) FROM sms_reminder_occurrences WHERE rule_id=? AND created_at>=? AND created_at<?',[$id,$today,(new DateTimeImmutable($today))->modify('+1 day')->format('Y-m-d')])->fetchColumn();
         $cap=max(0,(int)$rule['daily_limit']-$daily);if($cap===0){$pdo->commit();return 0;}
         $reserved=(int)query("SELECT COALESCE(SUM(segments),0) FROM sms_queue WHERE company_id=? AND scheduled_at>=? AND scheduled_at<? AND status<>'cancelled'",[$company,$today,(new DateTimeImmutable($today))->modify('+1 day')->format('Y-m-d')])->fetchColumn();
+        $budgetCapacity=sms_budget_capacity($company,$now->format('Y-m-d H:i:s'),$s);
+        if($budgetCapacity===0){$pdo->commit();return 0;}
         $gap=(int)(query('SELECT minimum_gap_days FROM sms_reminder_policy WHERE rule_id=?',[$id])->fetchColumn()?:1);
         $recent=sms_document_recent_phones($company,$rule['kind'],array_keys($aud['audience']),$now->modify('-'.$gap.' days')->format('Y-m-d H:i:s'),true);
         foreach($aud['audience'] as $phone=>$values){
@@ -77,7 +79,7 @@ function sms_reminder_enqueue_rule(int $id,DateTimeImmutable $now):int {
             $g=$values['document_guard'];if(!$g['identity_key']||$g['expiry_date']!==$target)continue;
             if(query('SELECT 1 FROM sms_reminder_occurrences WHERE rule_id=? AND identity_key=? AND expiry_date=?',[$id,$g['identity_key'],$target])->fetchColumn())continue;
             try{$text=sms_render_template($template['body'],$values+$context);$info=sms_segment_info($text);}catch(RuntimeException $e){continue;}
-            if($info['segments']>SMS_MAX_SEGMENTS||$reserved+$segments+$info['segments']>SMS_DAILY_SEGMENTS)continue;
+            if($info['segments']>SMS_MAX_SEGMENTS||$reserved+$segments+$info['segments']>SMS_DAILY_SEGMENTS||$segments+$info['segments']>$budgetCapacity)continue;
             $g['rule_id']=$id;$g['rule_revision']=(int)$rule['revision'];$g['trigger_date']=$today;
             $recipients[]=['mobile'=>$phone,'message'=>$text,'segments'=>$info['segments'],'document_guard'=>$g];$segments+=$info['segments'];
             if(count($recipients)>=$cap)break;

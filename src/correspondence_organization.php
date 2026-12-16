@@ -78,8 +78,25 @@ function correspondence_render_summary(string $scope,int $uid):void {
     if(!can('automation.view_reports'))return;
     // Aggregate counts only; never select letter bodies or subjects from other mailboxes.
     $conf=can('automation.view_confidential')?1:0;
-    $rows=query("SELECT DATE_FORMAT(d.issued_at,'%Y-%m') month_key,COUNT(DISTINCT CASE WHEN d.sender_scope=? THEN d.id END) sent,COUNT(DISTINCT CASE WHEN d.sender_scope<>? THEN d.id END) received FROM correspondences d WHERE d.status='issued' AND (d.confidentiality='normal' OR ?=1) AND (d.sender_scope=? OR EXISTS(SELECT 1 FROM correspondence_recipients r WHERE r.correspondence_id=d.id AND r.recipient_scope=?)) GROUP BY month_key ORDER BY month_key DESC LIMIT 12",[$scope,$scope,$conf,$scope,$scope])->fetchAll();
-    echo '<section class="card"><h2>گزارش تجمیعی مکاتبات سازمان (ماه میلادی مبنای تجمیع)</h2><div class="table-wrap"><table><thead><tr><th>ماه</th><th>صادره</th><th>وارده</th></tr></thead><tbody>';
+    $now=new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran'));
+    $periods=correspondence_jalali_months($now);
+    $rows=[];
+    foreach($periods as $p){
+        $counts=query("SELECT COUNT(DISTINCT CASE WHEN d.sender_scope=? THEN d.id END) sent,COUNT(DISTINCT CASE WHEN d.sender_scope<>? THEN d.id END) received FROM correspondences d WHERE d.status='issued' AND d.issued_at>=? AND d.issued_at<? AND (d.confidentiality='normal' OR ?=1) AND (d.sender_scope=? OR EXISTS(SELECT 1 FROM correspondence_recipients r WHERE r.correspondence_id=d.id AND r.recipient_scope=?))",[$scope,$scope,$p['from'],$p['to'],$conf,$scope,$scope])->fetch();
+        $rows[]=['month_key'=>$p['month']]+$counts;
+    }
+    echo '<section class="card"><h2>گزارش تجمیعی مکاتبات سازمان (۱۲ ماه شمسی)</h2><div class="table-wrap"><table><thead><tr><th>ماه</th><th>صادره</th><th>وارده</th></tr></thead><tbody>';
     foreach($rows as $row)echo '<tr><td>'.e(fa_digits($row['month_key'])).'</td><td>'.e(fa_digits($row['sent'])).'</td><td>'.e(fa_digits($row['received'])).'</td></tr>';
     echo '</tbody></table></div></section>';
+}
+
+function correspondence_jalali_months(DateTimeImmutable $now):array {
+    [$y,$m]=gregorian_to_jalali((int)$now->format('Y'),(int)$now->format('n'),(int)$now->format('j'));
+    $out=[];
+    for($i=0;$i<12;$i++){
+        $ny=$m===12?$y+1:$y;$nm=$m===12?1:$m+1;
+        $out[]=['month'=>sprintf('%04d/%02d',$y,$m),'from'=>jalali_to_gregorian_date(sprintf('%04d/%02d/01',$y,$m)),'to'=>jalali_to_gregorian_date(sprintf('%04d/%02d/01',$ny,$nm))];
+        if(--$m===0){$m=12;$y--;}
+    }
+    return $out;
 }

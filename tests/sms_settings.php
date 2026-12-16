@@ -19,3 +19,5 @@ sms_assert(sms_negin_classify_send((object)['SendSmsResult'=>-1])['status']==='u
 echo "SMS credential encryption, tenant binding and provider response contracts passed.\n";
 
 if(sms_budget_amount('۱٬۲۳۴',1000000)!==1234)throw new RuntimeException('Rial normalization failed');
+
+foreach(['1,5','۱٬۲','1.5',[]] as $invalid){$rejected=false;try{sms_budget_amount($invalid,1000000);}catch(RuntimeException $e){$rejected=true;}if(!$rejected)throw new RuntimeException('Malformed budget accepted');}

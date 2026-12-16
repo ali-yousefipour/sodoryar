@@ -149,7 +149,7 @@ function registry_import_xlsx(string $path): Generator {
                 if(strlen((string)$v)>10000)throw new RuntimeException('محتوای سلول بیش از حد مجاز است.');
                 $row[$col-1]=$v;
             }
-            if($row){$values=array_fill(0,max(array_keys($row))+1,'');foreach($row as $i=>$v)$values[$i]=$v;yield $values;}
+            if($row){$values=array_fill(0,max(array_keys($row))+1,'');foreach($row as $i=>$v)$values[$i]=$v;yield $values;}else yield [];
         }
     }finally{$zip->close();}
 }

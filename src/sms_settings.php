@@ -171,7 +171,9 @@ function sms_budget_get(int $company):?array {
     return query('SELECT enabled,segment_ceiling_rial,daily_ceiling_rial FROM company_sms_budget WHERE company_id=?',[$company])->fetch()?:null;
 }
 function sms_budget_amount(mixed $v,int $max):int {
+    if(!is_string($v)&&!is_int($v))throw new RuntimeException('مبلغ نامعتبر است.');
     $s=str_replace(['۰','۱','۲','۳','۴','۵','۶','۷','۸','۹','٠','١','٢','٣','٤','٥','٦','٧','٨','٩'],str_split('01234567890123456789'),trim((string)$v));
+    if(!preg_match('/^[0-9]+$/D',$s)&&!preg_match('/^[0-9]{1,3}(?:[,٬][0-9]{3})+$/uD',$s))throw new RuntimeException('قالب مبلغ نامعتبر است.');
     $s=str_replace(['٬',','],'',$s);
     if(!preg_match('/^[0-9]{1,12}$/D',$s)||(int)$s<1||(int)$s>$max)throw new RuntimeException('مبلغ سقف هزینه معتبر نیست.');
     return (int)$s;
@@ -194,14 +196,18 @@ function sms_budget_save(int $company,int $actor,array $input):void {
 function sms_budget_estimate(int $company,int $segments):?int {
     $b=sms_budget_get($company);return $b&&$b['enabled']?(int)$b['segment_ceiling_rial']*$segments:null;
 }
-function sms_budget_check(int $company,int $segments,string $scheduled,array $settings):void {
-    $b=sms_budget_get($company);if(!$b||!(int)$b['enabled'])return;
+/** Remaining segments under both conservative credit and daily policy; caller holds settings lock. */
+function sms_budget_capacity(int $company,string $scheduled,array $settings):int {
+    $b=sms_budget_get($company);if(!$b||!(int)$b['enabled'])return PHP_INT_MAX;
     $rate=(int)$b['segment_ceiling_rial'];
+    if($rate<1||$settings['credit_rial']===null)return 0;
     $day=substr($scheduled,0,10);$end=(new DateTimeImmutable($day))->modify('+1 day')->format('Y-m-d');
     $sameDay=(int)query("SELECT COALESCE(SUM(segments),0) FROM sms_queue WHERE company_id=? AND scheduled_at>=? AND scheduled_at<? AND status<>'cancelled'",[$company,$day,$end])->fetchColumn();
-    if(($sameDay+$segments)*$rate>(int)$b['daily_ceiling_rial'])throw new RuntimeException('سقف برآورد هزینه روزانه پیامک کافی نیست.');
     $pending=(int)query("SELECT COALESCE(SUM(segments),0) FROM sms_queue WHERE company_id=? AND (status IN ('queued','processing','unknown') OR (status IN ('accepted','delivered','delivery_failed') AND started_at>=COALESCE(?, '1970-01-01')))",[$company,$settings['last_check_at']??null])->fetchColumn();
-    if($settings['credit_rial']===null||($pending+$segments)*$rate>(int)$settings['credit_rial'])throw new RuntimeException('اعتبار گزارش‌شده برای صف و ارسال جدید کافی نیست؛ اعتبار را به‌روز کنید.');
+    return max(0,min(intdiv((int)$b['daily_ceiling_rial'],$rate)-$sameDay,intdiv((int)$settings['credit_rial'],$rate)-$pending));
+}
+function sms_budget_check(int $company,int $segments,string $scheduled,array $settings):void {
+    if($segments<1||$segments>sms_budget_capacity($company,$scheduled,$settings))throw new RuntimeException('اعتبار یا سقف برآورد هزینه پیامک کافی نیست؛ اعتبار و سیاست هزینه را بررسی کنید.');
 }
 function sms_budget_worker_credit(array $claimed,SodoryarSmsProvider $provider):bool {
     $q=$claimed['queue'];$company=(int)$q['company_id'];$b=sms_budget_get($company);
