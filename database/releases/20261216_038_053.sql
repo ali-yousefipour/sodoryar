@@ -471,8 +471,14 @@ CREATE TABLE IF NOT EXISTS company_sms_budget (
 
 -- database/migrations/052_registry_staging.sql
 -- Durable, bounded registry upload staging and truthful import progress.
-ALTER TABLE registry_import_jobs ADD COLUMN IF NOT EXISTS duplicate_count INT UNSIGNED NOT NULL DEFAULT 0;
-ALTER TABLE registry_import_queue ADD COLUMN IF NOT EXISTS total_count INT UNSIGNED NOT NULL DEFAULT 0;
+SET @sodoryar_ddl = IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'registry_import_jobs' AND COLUMN_NAME = 'duplicate_count'), 'SELECT 1', 'ALTER TABLE registry_import_jobs ADD COLUMN duplicate_count INT UNSIGNED NOT NULL DEFAULT 0');
+PREPARE sodoryar_migration FROM @sodoryar_ddl;
+EXECUTE sodoryar_migration;
+DEALLOCATE PREPARE sodoryar_migration;
+SET @sodoryar_ddl = IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'registry_import_queue' AND COLUMN_NAME = 'total_count'), 'SELECT 1', 'ALTER TABLE registry_import_queue ADD COLUMN total_count INT UNSIGNED NOT NULL DEFAULT 0');
+PREPARE sodoryar_migration FROM @sodoryar_ddl;
+EXECUTE sodoryar_migration;
+DEALLOCATE PREPARE sodoryar_migration;
 
 CREATE TABLE IF NOT EXISTS registry_import_staging (
  stage_token CHAR(48) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
@@ -500,8 +506,20 @@ CREATE TABLE IF NOT EXISTS registry_import_staging (
 
 -- database/migrations/053_sms_retry_recovery.sql
 -- Track SMS submissions that are safe to retry and reminder occurrences that remain pending.
-ALTER TABLE sms_queue ADD COLUMN IF NOT EXISTS failure_stage ENUM('preflight','provider_rejected') NULL;
-ALTER TABLE sms_queue ADD COLUMN IF NOT EXISTS send_attempted_at DATETIME NULL;
--- MariaDB supports idempotent index creation; the MySQL parser does not parse this syntax.
-CREATE INDEX IF NOT EXISTS idx_sms_queue_attempted ON sms_queue(company_id,send_attempted_at,status,segments); -- noqa: PRS
-ALTER TABLE sms_reminder_occurrences ADD COLUMN IF NOT EXISTS send_state ENUM('queued','accepted','unknown','retryable','failed','cancelled') NOT NULL DEFAULT 'queued';
+SET @sodoryar_ddl = IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sms_queue' AND COLUMN_NAME = 'failure_stage'), 'SELECT 1', 'ALTER TABLE sms_queue ADD COLUMN failure_stage ENUM(''preflight'',''provider_rejected'') NULL');
+PREPARE sodoryar_migration FROM @sodoryar_ddl;
+EXECUTE sodoryar_migration;
+DEALLOCATE PREPARE sodoryar_migration;
+SET @sodoryar_ddl = IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sms_queue' AND COLUMN_NAME = 'send_attempted_at'), 'SELECT 1', 'ALTER TABLE sms_queue ADD COLUMN send_attempted_at DATETIME NULL');
+PREPARE sodoryar_migration FROM @sodoryar_ddl;
+EXECUTE sodoryar_migration;
+DEALLOCATE PREPARE sodoryar_migration;
+-- Guard index creation on both MySQL and MariaDB.
+SET @sodoryar_ddl = IF(EXISTS(SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sms_queue' AND INDEX_NAME = 'idx_sms_queue_attempted'), 'SELECT 1', 'CREATE INDEX idx_sms_queue_attempted ON sms_queue(company_id,send_attempted_at,status,segments)');
+PREPARE sodoryar_migration FROM @sodoryar_ddl;
+EXECUTE sodoryar_migration;
+DEALLOCATE PREPARE sodoryar_migration;
+SET @sodoryar_ddl = IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sms_reminder_occurrences' AND COLUMN_NAME = 'send_state'), 'SELECT 1', 'ALTER TABLE sms_reminder_occurrences ADD COLUMN send_state ENUM(''queued'',''accepted'',''unknown'',''retryable'',''failed'',''cancelled'') NOT NULL DEFAULT ''queued''');
+PREPARE sodoryar_migration FROM @sodoryar_ddl;
+EXECUTE sodoryar_migration;
+DEALLOCATE PREPARE sodoryar_migration;
