@@ -72,6 +72,21 @@ function sms_center_export():void {
     }
 }
 function sms_status_labels():array{return ['queued'=>'در انتظار','processing'=>'در حال پردازش','accepted'=>'پذیرفته‌شده','delivered'=>'تحویل‌شده','delivery_failed'=>'تحویل‌ناموفق','failed'=>'خطای ارسال','unknown'=>'نامشخص','cancelled'=>'لغوشده'];}
+/** Render explicit source groups so a central line does not silently change a saved local selection. */
+function sms_render_line_options(array $catalog,array $chosen=[]):void {
+    $rendered=[];
+    foreach(['shared'=>'بانک مرکزی رانندگان','local'=>'خطوط اختصاصی شرکت'] as $group=>$label){
+        if(empty($catalog[$group]))continue;
+        echo '<optgroup label="'.e($label).'">';
+        foreach($catalog[$group] as $key=>$name){
+            $value=$group==='shared'?(string)$key:(string)$name;
+            $rendered[]=$value;
+            echo '<option value="'.e($value).'"'.(in_array($value,$chosen,true)?' selected':'').'>'.e($name).'</option>';
+        }
+        echo '</optgroup>';
+    }
+    foreach($chosen as $value)if(is_string($value)&&!in_array($value,$rendered,true))echo '<option value="'.e($value).'" selected>خط ذخیره‌شده (دیگر در فهرست موجود نیست)</option>';
+}
 function render_sms_center(int $company):void {
     sms_center_allowed();$actor=(int)user()['id'];
     echo '<section class="card"><h1>مرکز ارسال پیامک</h1><p class="muted">پیش‌نمایش و تأیید مستقل، ارسال با حساب همین شرکت و پیگیری صف.</p></section>';
@@ -112,11 +127,11 @@ function render_sms_center(int $company):void {
         $tab=(string)($_GET['tab']??'normal');
         echo '<nav class="card sy-tabs" aria-label="مرکز پیامک"><a class="button-link secondary" href="?page=sms_center&amp;tab=normal">ارسال عادی</a><a class="button-link secondary" href="?page=sms_center&amp;tab=excel">لیست اکسل</a><a class="button-link secondary" href="?page=sms_center&amp;tab=templates">قالب‌ها</a><a class="button-link secondary" href="?page=sms_center&amp;tab=history">سوابق</a></nav>';
         if(can('sms.send')&&can('customers.view')){echo '<nav class="card sy-tabs">';foreach(REGISTRY_REFERENCE_LABELS as $key=>$label)if($key!=='vehicles')echo '<a class="button-link secondary" href="?page=sms_center&tab='.e($key).'">'.e($label).'</a> ';echo '</nav>';}
-        if(can('sms.reminders.manage'))echo '<p><a class="button-link secondary" href="?page=sms_center&tab=reminders">یادآوری خودکار مدارک</a></p>';
+        if(can('sms.reminders.manage')&&can('customers.view'))echo '<p><a class="button-link secondary" href="?page=sms_center&tab=reminders">یادآوری خودکار مدارک</a></p>';
         if($tab==='reminders'){render_sms_reminders($company);}
         elseif(can('sms.settings.manage')&&$tab==='test'){
             echo '<section class="card"><h2>ارسال پیامک آزمایشی</h2><form method="post" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="preview"><input type="hidden" name="kind" value="test"><label>شماره همراه آزمایشی<input name="numbers" required inputmode="tel" dir="ltr"></label><div class="wide"><button>پیش‌نمایش پیامک آزمایشی</button></div></form></section>';
-        }elseif(can('sms.send')&&in_array($tab,['normal','excel','taxi_license','operation_license','insurance','inspection'],true)){
+        }elseif(can('sms.send')&&(in_array($tab,['normal','excel'],true)||(can('customers.view')&&in_array($tab,['taxi_license','operation_license','insurance','inspection'],true)))){
             $templates=query('SELECT id,title FROM sms_templates WHERE company_id=? AND archived_at IS NULL ORDER BY title LIMIT 100',[$company])->fetchAll();
             echo '<section class="card"><h2>'.($tab==='normal'?'ارسال پیامک عادی':($tab==='excel'?'ارسال به فهرست Excel / CSV':e(REGISTRY_REFERENCE_LABELS[$tab]))).'</h2><form method="post" enctype="multipart/form-data" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="preview"><input type="hidden" name="kind" value="'.e($tab).'"><label class="wide">عنوان عملیات<input name="title" maxlength="160" required></label>';
             if($tab==='excel')echo '<label class="wide">فایل گیرندگان<input type="file" name="sms_file" accept=".xlsx,.csv" required><a href="?page=sms_center&amp;export=template">قالب نمونه</a></label>';
@@ -124,16 +139,16 @@ function render_sms_center(int $company):void {
                 echo '<label>وضعیت مدرک<select name="document_status">';
                 foreach(['expired'=>'منقضی','today'=>'امروز','next7'=>'تا ۷ روز','next15'=>'تا ۱۵ روز','next30'=>'تا ۳۰ روز','next60'=>'تا ۶۰ روز','next90'=>'تا ۹۰ روز','valid'=>'معتبر','missing'=>'فاقد تاریخ','invalid'=>'تاریخ نامعتبر','range'=>'بازه دلخواه','expired_range'=>'منقضی در بازه'] as $key=>$label)echo '<option value="'.e($key).'">'.e($label).'</option>';
                 echo '</select></label><label>از تاریخ<input name="date_from" placeholder="۱۴۰۵/۰۹/۰۱"></label><label>تا تاریخ<input name="date_to" placeholder="۱۴۰۵/۰۹/۳۰"></label><label>خطوط (اختیاری)<select name="lines[]" multiple size="5">';
-                foreach(query("SELECT DISTINCT line_area FROM customers WHERE company_id=? AND line_area IS NOT NULL AND line_area<>'' ORDER BY line_area LIMIT 500",[$company])->fetchAll(PDO::FETCH_COLUMN) as $line)echo '<option value="'.e($line).'">'.e($line).'</option>';
-                echo '</select></label><label>جستجوی مخاطب<input name="search" placeholder="نام، کد ملی، موبایل یا پلاک"></label><label>سابقه پیامک مرتبط<select name="sms_history"><option value="all">همه</option><option value="sent">پذیرفته‌شده توسط ارائه‌دهنده</option><option value="delivered">تحویل‌شده</option><option value="not_sent">فاقد سابقه ارسال تأییدشده</option></select></label><p class="wide muted">متغیرهای مدرک: {{document_type}}، {{document_number}}، {{expiry_date}}، {{remaining_days}}، {{expired_days}}.</p>';
+                sms_render_line_options(sms_line_catalog($company));
+                echo '</select><small>خطوط بانک مرکزی و خطوط اختصاصی؛ گیرندگان فقط از پرونده‌های مجاز همین شرکت.</small></label><label>جستجوی مخاطب<input name="search" placeholder="نام، کد ملی، موبایل یا پلاک"></label><label>سابقه پیامک مرتبط<select name="sms_history"><option value="all">همه</option><option value="sent">پذیرفته‌شده توسط ارائه‌دهنده</option><option value="delivered">تحویل‌شده</option><option value="not_sent">فاقد سابقه ارسال تأییدشده</option></select></label><p class="wide muted">متغیرهای مدرک: {{document_type}}، {{document_number}}، {{expiry_date}}، {{remaining_days}}، {{expired_days}}.</p>';
             }else{
                 echo '<label>نوع مخاطبان<select name="audience_mode"><option value="manual">شماره‌های دستی</option>';
-                if(can('customers.view'))echo '<option value="lines">خطوط شرکت</option><option value="search">نتایج جستجو</option><option value="all">همه تاکسیرانان ثبت‌شده شرکت</option>';
+                if(can('customers.view'))echo '<option value="lines">خطوط تاکسیرانی</option><option value="search">نتایج جستجو</option><option value="all">همه تاکسیرانان ثبت‌شده شرکت</option>';
                 echo '</select></label><label class="wide">شماره همراه دستی (هر شماره یک خط)<textarea name="numbers" rows="4"></textarea></label>';
                 if(can('customers.view')){
                     echo '<label>خطوط تاکسیرانی<select name="lines[]" multiple size="5">';
-                    foreach(query("SELECT DISTINCT line_area FROM customers WHERE company_id=? AND line_area IS NOT NULL AND line_area<>'' ORDER BY line_area LIMIT 500",[$company])->fetchAll(PDO::FETCH_COLUMN) as $line)echo '<option value="'.e($line).'">'.e($line).'</option>';
-                    echo '</select></label><label>جستجوی مخاطبان<input name="search" placeholder="نام، کد ملی، همراه یا پلاک"></label>';
+                    sms_render_line_options(sms_line_catalog($company));
+                    echo '</select><small>خطوط بانک مرکزی و خطوط اختصاصی؛ گیرندگان فقط از پرونده‌های مجاز همین شرکت.</small></label><label>جستجوی مخاطبان<input name="search" placeholder="نام، کد ملی، همراه یا پلاک"></label>';
                 }
             }
             echo '<label class="wide">شماره‌های مستثنا (اختیاری)<textarea name="excluded" rows="2"></textarea></label><label>قالب ذخیره‌شده<select name="template_id"><option value="">بدون قالب</option>';

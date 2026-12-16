@@ -8,6 +8,7 @@ require dirname(__DIR__).'/src/localization.php';
 require dirname(__DIR__).'/src/registry_import.php';
 require dirname(__DIR__).'/src/sms_settings.php';
 require dirname(__DIR__).'/src/sms_center.php';
+require dirname(__DIR__).'/src/sms_center_page.php';
 require dirname(__DIR__).'/src/sms_reminders.php';
 require dirname(__DIR__).'/src/registry_reference.php';
 require dirname(__DIR__).'/src/registry_mapping.php';
@@ -71,6 +72,22 @@ smoke_login($b,$ub);
 $r=sms_audience_customers($b,'lines',['خط اختصاصی']);
 smoke_assert(isset($r['audience']['09333333333']),'Second company cannot read updated shared reference');
 smoke_assert($r['audience']['09333333333']['line_name']==='خط اختصاصی','Reference import changed tenant line assignment');
+// The central catalog must expose lines even when tenant assignments are stale or absent,
+// without including a driver who only belongs to another tenant.
+$code3=smoke_code('009876545');
+smoke_insert('INSERT INTO global_drivers(national_code,first_name,last_name,mobile,line_area) VALUES(?,?,?,?,?)',[$code3,'مرکزی','دیگر','09333333335','خط مرجع']);
+smoke_insert('INSERT INTO customers(company_id,national_code,first_name,last_name,mobile,line_area) VALUES(?,?,?,?,?,?)',[$a,$code3,'مرکزی','دیگر','09333333335','خط شرکت دیگر']);
+$sharedKey='registry-line:'.hash('sha256','خط مرجع');
+$catalog=sms_line_catalog($b);
+smoke_assert(($catalog['shared'][$sharedKey]??null)==='خط مرجع'&&in_array('خط اختصاصی',$catalog['local'],true)&&!in_array('خط شرکت دیگر',$catalog['local'],true),'Shared line catalog or company isolation failed');
+ob_start();sms_render_line_options($catalog,[$sharedKey]);$options=(string)ob_get_clean();
+smoke_assert(str_contains($options,'value="'.$sharedKey.'" selected')&&str_contains($options,'خطوط اختصاصی شرکت'),'Line options did not preserve source/selection');
+$central=sms_audience_customers($b,'lines',[$sharedKey]);
+smoke_assert(count($central['audience'])===1&&($central['audience']['09333333333']['line_name']??null)==='خط مرجع','Central line failed to resolve linked recipients or leaked another tenant');
+$combined=sms_audience_customers($b,'lines',['خط اختصاصی',$sharedKey]);
+smoke_assert(count($combined['audience'])===1,'Selecting both line sources duplicated a recipient');
+smoke_assert(!sms_audience_customers($b,'lines',['خط مرجع'])['audience'],'A legacy local filter broadened to registry recipients');
+smoke_reject(fn()=>sms_audience_customers($b,'lines',['']));
 
 final class SmokeMockProvider implements SodoryarSmsProvider {
     public function info(array $credentials):array{return ['ok'=>true,'line'=>'10001','credit_rial'=>'100000'];}
@@ -129,6 +146,8 @@ $samePhone='09333333333';
 smoke_insert('INSERT INTO global_drivers(national_code,first_name,last_name,mobile,line_area) VALUES(?,?,?,?,?)',[$code2,'دوم','آزمایشی',$samePhone,'خط اختصاصی']);
 smoke_insert('INSERT INTO customers(company_id,national_code,first_name,last_name,mobile,line_area) VALUES(?,?,?,?,?,?)',[$b,$code2,'محلی دوم','آزمایشی',$samePhone,'خط اختصاصی']);
 query("INSERT INTO registry_reference_records(dataset,identity_key,national_code,plate,document_number,expiry_date,expiry_quality,reference_date) VALUES('taxi_license',?,?,?,'CI-456','2025-01-01','valid',?)",[$code2,$code2,'22ب456-78',date('Y-m-d')]);
+$centralDoc=sms_audience_documents($b,'taxi_license',['document_status'=>'expired','lines'=>[$sharedKey]]);
+smoke_assert(count($centralDoc['audience'])===1&&($centralDoc['audience'][$samePhone]['national_code']??null)===$code&&$centralDoc['audience'][$samePhone]['line_name']==='خط مرجع','Document recipient filter did not use the chosen central line');
 $aud=sms_audience_documents($b,'taxi_license',['document_status'=>'expired']);
 smoke_assert(!empty($aud['selection_required'])&&count($aud['groups'][$samePhone])===2,'Shared mobile with two documents did not produce explicit choices');
 $selectedKey=null;foreach($aud['groups'][$samePhone] as $choice=>$candidate)if($candidate['national_code']===$code)$selectedKey=$choice;
@@ -171,7 +190,11 @@ echo "Audited import reversal passed.\n";
 smoke_login($b,$ub);
 $template=smoke_insert('INSERT INTO sms_templates(company_id,title,body,created_by) VALUES(?,?,?,?)',[$b,'CI reminder','سلام {{driver_name}} - {{expiry_date}}',$ub]);
 $input=['kind'=>'taxi_license','days_before'=>'7','send_time'=>'00:00','daily_limit'=>'10','template_id'=>$template];
+// A disabled reminder may store a central line key; legacy reminder filters remain local.
+$centralRuleKey='registry-line:'.hash('sha256','خط قدیم');
+$input['lines']=[$centralRuleKey];
 sms_reminder_save($b,$ub,$input);
+smoke_assert(json_decode((string)query('SELECT line_filter FROM sms_reminder_rules WHERE company_id=? ORDER BY id DESC LIMIT 1',[$b])->fetchColumn(),true)===[$centralRuleKey],'Reminder did not preserve shared line selection');
 $rule=(int)query('SELECT id FROM sms_reminder_rules WHERE company_id=? ORDER BY id DESC LIMIT 1',[$b])->fetchColumn();
 smoke_assert((int)query('SELECT enabled FROM sms_reminder_rules WHERE id=?',[$rule])->fetchColumn()===0,'Reminder not disabled by default');
 $input+=['rule_id'=>$rule,'enabled'=>'1'];
@@ -271,6 +294,7 @@ echo "Tenant SMS budget and estimated cost ceiling passed.\n";
 $budgetNow=new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran'));
 query('UPDATE company_sms_settings SET credit_rial=0 WHERE company_id=?',[$b]);
 smoke_assert(sms_budget_capacity($b,$budgetNow->format('Y-m-d H:i:s'),sms_settings_public($b))===0,'Zero credit permits reminder reservation');
+unset($input['lines']);
 $input['confirm_enable']='1';$input['rule_id']=$rule;sms_reminder_save($b,$ub,$input);
 smoke_assert((int)query('SELECT enabled FROM sms_reminder_rules WHERE id=?',[$rule])->fetchColumn()===1,'Budget test requires enabled reminder');
 $freshCode=smoke_code('008765432');

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise new screens through real PHP sessions; never send real SMS."""
 import importlib.util
+import hashlib
 import pathlib
 import re
 from datetime import datetime
@@ -43,6 +44,15 @@ def main():
                 a.set_viewport_size({"width":width,"height":900})
                 assert a.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"),f"{artifact} viewport overflow {width}"
                 if width in (390,1440):a.screenshot(path=str(OUTPUT/f"{artifact}-{width}.png"),full_page=True)
+        # The central bank's line must be selectable even without a customer assignment.
+        central_key="registry-line:"+hashlib.sha256("خط آزمایشی".encode()).hexdigest()
+        for tab in ("normal","taxi_license","operation_license","insurance","inspection","reminders"):
+            open_page(b,f"page=sms_center&tab={tab}")
+            selector=b.locator('select[name="lines[]"]').first
+            expect(selector).to_be_visible()
+            assert selector.locator(f'optgroup[label="بانک مرکزی رانندگان"] option[value="{central_key}"]').count()==1, f"Missing central line in {tab}"
+            assert selector.select_option(value=central_key)==[central_key], f"Central line not selectable in {tab}"
+            assert b.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"),f"Line selection overflow in {tab}"
         # No account or worker is configured for the disposable financial fixture.
         open_page(a,"page=registry_reference&kind=insurance")
         form=a.locator("form").filter(has=a.locator('input[name="action"][value="preview"]'))

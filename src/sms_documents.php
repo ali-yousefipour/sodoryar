@@ -40,16 +40,15 @@ function sms_document_candidates(int $company,string $kind,array $input,string $
         $s='%'.str_replace(['!','%','_'],['!!','!%','!_'],registry_import_digits($search)).'%';
         $where[]="(CONCAT(COALESCE(g.first_name,c.first_name),' ',COALESCE(g.last_name,c.last_name)) LIKE ? ESCAPE '!' OR c.national_code LIKE ? ESCAPE '!' OR COALESCE(g.mobile,c.mobile) LIKE ? ESCAPE '!' OR r.plate LIKE ? ESCAPE '!')";array_push($params,$s,$s,$s,$s);
     }
-    $lines=(array)($input['lines']??[]);
-    if($lines){
-        $lines=array_values(array_unique(array_filter($lines,fn($v)=>is_string($v)&&trim($v)!==''&&strlen($v)<=720)));
-        if(!$lines||count($lines)>100)throw new RuntimeException('خط نامعتبر است.');
-        $where[]='c.line_area IN ('.implode(',',array_fill(0,count($lines),'?')).')';array_push($params,...$lines);
-    }
-    $rows=query("SELECT c.national_code,COALESCE(NULLIF(g.first_name,''),c.first_name) first_name,COALESCE(NULLIF(g.last_name,''),c.last_name) last_name,COALESCE(NULLIF(g.mobile,''),c.mobile) mobile,c.line_area line_name,c.line_code driver_code,COALESCE(r.plate,g.vehicle_plate) vehicle_plate,r.vehicle_model,r.document_number,r.issue_date,r.expiry_date,r.identity_key,r.expiry_quality FROM customers c LEFT JOIN global_drivers g ON g.national_code=c.national_code LEFT JOIN registry_reference_records r ON r.dataset=? AND r.national_code=c.national_code WHERE ".implode(' AND ',$where).' ORDER BY c.id,r.identity_key LIMIT '.(SMS_MAX_RECIPIENTS*10+1),$params)->fetchAll();
+    $lines=$input['lines']??[];
+    if(!is_array($lines))throw new RuntimeException('خطوط نامعتبرند.');
+    [$lineFilter,$lineParams,$shared]=sms_line_filters($lines);
+    if($lineFilter!==''){$where[]=$lineFilter;array_push($params,...$lineParams);}
+    $rows=query("SELECT c.national_code,COALESCE(NULLIF(g.first_name,''),c.first_name) first_name,COALESCE(NULLIF(g.last_name,''),c.last_name) last_name,COALESCE(NULLIF(g.mobile,''),c.mobile) mobile,c.line_area line_name,c.line_code driver_code,TRIM(g.line_area) registry_line_name,g.line_code registry_line_code,COALESCE(r.plate,g.vehicle_plate) vehicle_plate,r.vehicle_model,r.document_number,r.issue_date,r.expiry_date,r.identity_key,r.expiry_quality FROM customers c LEFT JOIN global_drivers g ON g.national_code=c.national_code LEFT JOIN registry_reference_records r ON r.dataset=? AND r.national_code=c.national_code WHERE ".implode(' AND ',$where).' ORDER BY c.id,r.identity_key LIMIT '.(SMS_MAX_RECIPIENTS*10+1),$params)->fetchAll();
     if(count($rows)>SMS_MAX_RECIPIENTS*10)throw new RuntimeException('نتایج بیش از محدودهٔ انتخاب است؛ فیلتر را محدود کنید.');
     $groups=[];$errors=[];
     foreach($rows as $i=>$r){
+        $r=sms_line_display($r,$shared);
         try{$phone=sms_normalize_phone((string)$r['mobile']);}catch(InvalidArgumentException $e){$errors[]=['row'=>$i+1,'reason'=>'شماره همراه نامعتبر'];continue;}
         $r['mobile']=$phone;$r['driver_name']=trim($r['first_name'].' '.$r['last_name']);$r['document_type']=REGISTRY_REFERENCE_LABELS[$kind];
         $r['document_guard']=['kind'=>$kind,'national_code'=>$r['national_code'],'identity_key'=>$r['identity_key'],'expiry_date'=>$r['expiry_date'],'expiry_quality'=>$r['expiry_quality'],'document_number'=>$r['document_number']];
