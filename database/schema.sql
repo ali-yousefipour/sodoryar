@@ -238,6 +238,7 @@ CREATE TABLE IF NOT EXISTS sms_queue (
  campaign_id BIGINT UNSIGNED NOT NULL,
  mobile CHAR(11) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
  message TEXT NOT NULL,
+ document_guard JSON NULL,
  segments SMALLINT UNSIGNED NOT NULL,
  status ENUM('queued','processing','accepted','delivered','delivery_failed','failed','unknown','cancelled') NOT NULL DEFAULT 'queued',
  scheduled_at DATETIME NOT NULL,
@@ -402,4 +403,20 @@ CREATE TABLE IF NOT EXISTS registry_reference_changes (
  after_data JSON NOT NULL,
  PRIMARY KEY(job_id,identity_key),
  FOREIGN KEY(job_id) REFERENCES registry_import_jobs(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Private attachments, bounded size, explicit letter authorization for downloads.
+CREATE TABLE IF NOT EXISTS correspondence_attachments (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ correspondence_id BIGINT UNSIGNED NOT NULL,
+ original_name VARCHAR(255) NOT NULL,
+ mime_type VARCHAR(120) NOT NULL,
+ byte_size INT UNSIGNED NOT NULL,
+ sha256 CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ file_data MEDIUMBLOB NOT NULL,
+ uploaded_by BIGINT UNSIGNED NOT NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE KEY uq_correspondence_attachment(correspondence_id,sha256),
+ FOREIGN KEY(correspondence_id) REFERENCES correspondences(id),
+ FOREIGN KEY(uploaded_by) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

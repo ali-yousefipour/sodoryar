@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 function correspondence_ready():bool {
-    foreach(['correspondence_registries','correspondence_sequences','correspondences','correspondence_recipients','correspondence_mailbox','correspondence_approvals','correspondence_events','correspondence_referrals','correspondence_versions'] as $table){
+    foreach(['correspondence_registries','correspondence_sequences','correspondences','correspondence_recipients','correspondence_mailbox','correspondence_approvals','correspondence_events','correspondence_referrals','correspondence_versions','correspondence_attachments'] as $table){
         try{query('SELECT 1 FROM '.$table.' LIMIT 0');}catch(PDOException $e){if($e->getCode()==='42S02')return false;throw $e;}
     }
     return true;
@@ -19,6 +19,7 @@ function correspondence_text(mixed $v,int $max,bool $required=true):string {
 }
 function correspondence_date(mixed $v):?string {
     if($v===null||$v==='')return null;
+    if(is_string($v)&&preg_match('/^1[34]\d{2}[\/-]/D',registry_import_digits($v)))$v=jalali_to_gregorian_date($v);
     if(!is_string($v)||!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$v))throw new RuntimeException('تاریخ معتبر نیست.');
     [$y,$m,$d]=array_map('intval',explode('-',$v));
     if(!checkdate($m,$d,$y))throw new RuntimeException('تاریخ معتبر نیست.');
@@ -102,7 +103,7 @@ function correspondence_save(string $scope,int $uid,array $input):int {
 function correspondence_snapshot(array $d):void {
     $recipients=query('SELECT recipient_scope,recipient_user_id,recipient_kind FROM correspondence_recipients WHERE correspondence_id=? ORDER BY recipient_scope,recipient_user_id',[$d['id']])->fetchAll();
     if(!array_filter($recipients,fn($r)=>$r['recipient_kind']==='to'))throw new RuntimeException('گیرنده اصلی تعیین نشده است.');
-    $snapshot=['subject'=>$d['subject'],'body'=>$d['body'],'priority'=>$d['priority'],'confidentiality'=>$d['confidentiality'],'due_at'=>$d['due_at'],'related_id'=>$d['related_id'],'recipients'=>$recipients];
+    $snapshot=['subject'=>$d['subject'],'body'=>$d['body'],'priority'=>$d['priority'],'confidentiality'=>$d['confidentiality'],'due_at'=>$d['due_at'],'related_id'=>$d['related_id'],'recipients'=>$recipients,'attachments'=>query('SELECT id,original_name,sha256,byte_size FROM correspondence_attachments WHERE correspondence_id=? ORDER BY id',[$d['id']])->fetchAll()];
     query('INSERT INTO correspondence_versions(correspondence_id,revision,snapshot_json) VALUES(?,?,?) ON DUPLICATE KEY UPDATE correspondence_id=correspondence_id',[$d['id'],$d['revision'],json_encode($snapshot,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
 }
 function correspondence_transition(string $scope,int $uid,int $id,string $action,array $input):void {
@@ -151,7 +152,7 @@ function correspondence_transition(string $scope,int $uid,int $id,string $action
             }
             $prefix=query('SELECT prefix FROM correspondence_registries WHERE scope_key=?',[$scope])->fetchColumn();
             if($prefix===false)throw new RuntimeException('ابتدا دبیرخانه و پیشوند شماره نامه را تعریف کنید.');
-            $year=(int)date('Y');
+            $now=new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran'));[$year]=gregorian_to_jalali((int)$now->format('Y'),(int)$now->format('m'),(int)$now->format('d'));
             query('INSERT INTO correspondence_sequences(scope_key,registry_year,last_number) VALUES(?,?,0) ON DUPLICATE KEY UPDATE last_number=last_number',[$scope,$year]);
             query('UPDATE correspondence_sequences SET last_number=last_number+1 WHERE scope_key=? AND registry_year=?',[$scope,$year]);
             $serial=(int)query('SELECT last_number FROM correspondence_sequences WHERE scope_key=? AND registry_year=?',[$scope,$year])->fetchColumn();
@@ -198,6 +199,8 @@ function correspondence_post(string $action):never {
     [$scope,$uid]=correspondence_context();$id=(int)($_POST['id']??0);
     if($action==='save')$id=correspondence_save($scope,$uid,$_POST);
     elseif($action==='registry'){correspondence_registry_save($scope,$uid,$_POST);redirect('correspondence','دبیرخانه ذخیره شد.');}
+    elseif($action==='add_attachment')correspondence_attachment_add($scope,$uid,$id,$_FILES['attachment']??[]);
+    elseif($action==='remove_attachment')correspondence_attachment_remove($scope,$uid,$id,(int)($_POST['attachment_id']??0));
     else correspondence_transition($scope,$uid,$id,$action,$_POST);
     $_SESSION['flash']='عملیات ثبت شد.';header('Location: ?page=correspondence&id='.$id);exit;
 }

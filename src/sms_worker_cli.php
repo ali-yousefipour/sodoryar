@@ -4,6 +4,8 @@ if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 require_once __DIR__.'/bootstrap.php';
 require_once __DIR__.'/localization.php';
 require_once __DIR__.'/registry_import.php';
+require_once __DIR__.'/registry_reference.php';
+require_once __DIR__.'/sms_documents.php';
 require_once __DIR__.'/sms_settings.php';
 require_once __DIR__.'/sms_center.php';
 if(config('SMS_WORKER_ENABLED','0')!=='1'){fwrite(STDOUT,"SMS worker disabled.\n");exit(0);}
@@ -19,6 +21,7 @@ try{
         if(!$claimed)break;
         if(isset($claimed['skipped']))continue;
         $q=$claimed['queue'];
+        if($q['audience_mode']==='documents'&&!sms_document_guard_current($q)){sms_worker_finish($q,['status'=>'failed']);continue;}
         try{$result=sms_provider_for($claimed['provider'])->send($claimed['credentials'],$q['mobile'],$q['message']);}
         catch(Throwable $e){$result=['status'=>'unknown'];}
         sms_worker_finish($q,$result);

@@ -49,6 +49,7 @@ function render_correspondence():void {
         echo '<label>فوریت<select name="priority"><option value="normal">عادی</option><option value="urgent" '.(($d['priority']??'')==='urgent'?'selected':'').'>فوری</option></select></label><label>محرمانگی<select name="confidentiality"><option value="normal">عادی</option>';
         if(can('automation.view_confidential'))echo '<option value="confidential" '.(($d['confidentiality']??'')==='confidential'?'selected':'').'>محرمانه</option>';
         echo '</select></label><label>مهلت پاسخ<input type="date" name="due_at" value="'.e($d['due_at']??'').'"></label><button>ذخیره پیش‌نویس</button></form></section>';
+        if($d)correspondence_attachment_panel($d,$scope,$uid);
         if($d){echo '<section class="card"><h2>گردش تأیید</h2><p>تأییدکنندگان انتخابی به ترتیب فهرست اقدام می‌کنند. بدون انتخاب، نامه برای صدور آماده می‌شود.</p><form method="post">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'">';correspondence_select_users(array_filter($users,fn($u)=>(int)$u['id']!==$uid),'approvers');echo '<button name="action" value="submit">ارسال به گردش تأیید</button></form></section>';}
         return;
     }
@@ -56,7 +57,8 @@ function render_correspondence():void {
         query('UPDATE correspondence_mailbox SET read_at=COALESCE(read_at,NOW()) WHERE correspondence_id=? AND scope_key=? AND user_id=?',[$id,$scope,$uid]);
         echo '<article class="card"><h2>'.e($d['subject']).'</h2><p>'.e($labels[$d['status']]??$d['status']).' | شماره: '.e(fa_digits($d['number']??'—')).' | تاریخ: '.e(jalali_datetime($d['issued_at']??$d['created_at'])).'</p><p>مهلت: '.e($d['due_at']?jalali_datetime($d['due_at']):'—').'</p><p>'.nl2br(e($d['body'])).'</p>';
         if($d['related_id'])echo '<a href="?page=correspondence&id='.(int)$d['related_id'].'">نامه مرتبط</a>';
-        echo '</article><section class="card">';
+        if($d['status']==='issued')echo '<p><a href="?page=correspondence&id='.$id.'&export=pdf">PDF</a> | <a href="?page=correspondence&id='.$id.'&export=docx">Word</a> | <a href="?page=correspondence&id='.$id.'&export=print" target="_blank" rel="noopener">چاپ</a></p>';
+        echo '</article>';correspondence_attachment_panel($d,$scope,$uid);echo '<section class="card">';
         if($d['status']==='pending'&&can('automation.approve')){
             echo '<form method="post">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'"><label>علت رد (در صورت رد)<input name="reason" maxlength="1000"></label><button name="action" value="approve">تأیید</button> <button name="action" value="reject">بازگشت جهت اصلاح</button></form>';
         }

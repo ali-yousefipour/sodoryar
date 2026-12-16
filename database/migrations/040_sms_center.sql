@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS sms_queue (
  campaign_id BIGINT UNSIGNED NOT NULL,
  mobile CHAR(11) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
  message TEXT NOT NULL,
+ document_guard JSON NULL,
  segments SMALLINT UNSIGNED NOT NULL,
  status ENUM('queued','processing','accepted','delivered','delivery_failed','failed','unknown','cancelled') NOT NULL DEFAULT 'queued',
  scheduled_at DATETIME NOT NULL,

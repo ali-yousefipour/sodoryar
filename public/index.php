@@ -63,6 +63,7 @@ require __DIR__ . '/_private/src/sms_settings_page.php';
 require __DIR__ . '/_private/src/sms_center.php';
 require __DIR__ . '/_private/src/sms_center_page.php';
 require __DIR__ . '/_private/src/correspondence.php';
+require __DIR__ . '/_private/src/correspondence_files.php';
 require __DIR__ . '/_private/src/correspondence_page.php';
 
 /** Call inside an open transaction before disabling or demoting a company manager. */
@@ -1051,6 +1052,7 @@ if ($page==='expenses' && ($_GET['export']??'')==='xlsx' && $tenant) {
     try { expense_export((int)$tenant); } catch(Throwable $ex) { error_log((string)$ex); $error=public_operation_error($ex); }
 }
 if ($page==='sms_center' && isset($_GET['export'])) { try { sms_center_export(); } catch(Throwable $ex) { $error=public_operation_error($ex); } }
+if ($page==='correspondence' && isset($_GET['export'])) { try { correspondence_export(); } catch(Throwable $ex) { $error=public_operation_error($ex); } }
 if ($page==='registry_reference' && isset($_GET['export'])) { try { registry_reference_export(); } catch(Throwable $ex) { $error=public_operation_error($ex); } }
 if ($page==='registry_import' && isset($_GET['export'])) { try { registry_import_export(); } catch(Throwable $ex) { $error=public_operation_error($ex); } }
 $companyName = $tenant ? (query('SELECT name FROM companies WHERE id=?',[$tenant])->fetchColumn() ?: '') : '';

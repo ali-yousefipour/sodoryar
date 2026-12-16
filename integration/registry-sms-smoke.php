@@ -8,6 +8,10 @@ require dirname(__DIR__).'/src/localization.php';
 require dirname(__DIR__).'/src/registry_import.php';
 require dirname(__DIR__).'/src/sms_settings.php';
 require dirname(__DIR__).'/src/sms_center.php';
+require dirname(__DIR__).'/src/registry_reference.php';
+require dirname(__DIR__).'/src/sms_documents.php';
+require dirname(__DIR__).'/src/correspondence.php';
+require dirname(__DIR__).'/src/correspondence_files.php';
 function smoke_assert(bool $v,string $msg):void{if(!$v)throw new RuntimeException($msg);}
 function smoke_reject(callable $fn):void{try{$fn();}catch(RuntimeException $e){return;}throw new LogicException('Expected rejection');}
 function smoke_insert(string $sql,array $params):int{query($sql,$params);return (int)db()->lastInsertId();}
@@ -16,7 +20,7 @@ function smoke_login(int $company,int $actor):void{
     $_SESSION['user']=['id'=>$actor,'company_id'=>$company,'role'=>'company_admin','full_name'=>'CI'];
     $_SESSION['auth_version']=1;$_SESSION['last_activity']=time();$_SESSION['regenerated_at']=time();
 }
-foreach([38,39,40] as $version){
+foreach([38,39,40,41,42,43] as $version){
     $path=glob(dirname(__DIR__).'/database/migrations/'.sprintf('%03d',$version).'_*.sql')[0];
     $raw=preg_replace('/^\s*--[^\n]*(?:\n|$)/m','',(string)file_get_contents($path));
     for($pass=0;$pass<2;$pass++)foreach(explode(';',$raw) as $sql){$sql=trim($sql);if($sql!=='')db()->exec($sql);}
@@ -79,3 +83,34 @@ try{
     smoke_assert(sms_worker_claim()===null,'Ambiguous send was requeued');
 }finally{sms_provider_lock_release();}
 echo "Registry two-tenant isolation, idempotency, migration re-run and mocked SMS queue integration passed.\n";
+
+smoke_login($a,$ua);
+$doc=registry_reference_parse('taxi_license',[['کد ملی','شماره مدرک','تاریخ انقضا'],[$code,'CI-123','2025-01-01']]);
+$state=query('SELECT reference_date,last_job_id FROM registry_import_state WHERE dataset=?',['taxi_license'])->fetch();
+$old=registry_reference_existing('taxi_license',$doc['rows']);
+$doc+=['kind'=>'taxi_license','context'=>registry_import_context(),'reference'=>date('Y-m-d'),'file_hash'=>hash('sha256',$tag.'doc'),'state'=>$state,'snapshot'=>hash('sha256',json_encode($old,JSON_THROW_ON_ERROR)),'expires'=>time()+60];
+smoke_assert(registry_reference_apply($doc)>0,'Document import failed');
+smoke_login($b,$ub);
+$aud=sms_audience_documents($b,'taxi_license',['document_status'=>'expired']);
+smoke_assert(isset($aud['audience']['09333333333']),'Expired document missing from company B');
+$guard=['company_id'=>$b,'mobile'=>'09333333333','document_guard'=>json_encode($aud['audience']['09333333333']['document_guard'],JSON_THROW_ON_ERROR)];
+smoke_assert(sms_document_guard_current($guard),'Current document guard failed');
+query("UPDATE registry_reference_records SET expiry_date='2099-01-01' WHERE dataset='taxi_license' AND identity_key=?",[$code]);
+smoke_assert(!sms_document_guard_current($guard),'Renewed document must invalidate send');
+correspondence_registry_save('c:'.$b,$ub,['desk_user_id'=>$ub,'prefix'=>'CIB']);
+smoke_login($a,$ua);
+correspondence_registry_save('c:'.$a,$ua,['desk_user_id'=>$ua,'prefix'=>'CIA']);
+$letter=correspondence_save('c:'.$a,$ua,['subject'=>'Tenant test','body'=>'Official text','to'=>['s:c:'.$b]]);
+smoke_reject(fn()=>correspondence_get($letter,'c:'.$b,$ub));
+correspondence_transition('c:'.$a,$ua,$letter,'submit',[]);
+correspondence_transition('c:'.$a,$ua,$letter,'issue',[]);
+smoke_assert(correspondence_get($letter,'c:'.$a,$ua)['status']==='issued','Letter issue failed');
+smoke_login($b,$ub);
+smoke_assert(correspondence_get($letter,'c:'.$b,$ub)['status']==='issued','External desk did not receive letter');
+smoke_reject(fn()=>correspondence_save('c:'.$b,$ub,['id'=>$letter,'subject'=>'Changed','body'=>'Changed']));
+correspondence_transition('c:'.$b,$ub,$letter,'note',['note'=>'Private B note']);
+smoke_assert((int)query("SELECT COUNT(*) FROM correspondence_events WHERE correspondence_id=? AND (visibility='shared' OR scope_key=?) AND detail='Private B note'",[$letter,'c:'.$a])->fetchColumn()===0,'Internal note leaked to sender scope');
+correspondence_transition('c:'.$b,$ub,$letter,'trash',[]);
+smoke_assert(correspondence_get($letter,'c:'.$a,$ua)['deleted_at']===null,'Recipient trash removed sender copy');
+smoke_assert(str_starts_with(correspondence_docx_bytes(['سلام','<test>']),'PK'),'DOCX export failed');
+echo "Document renewal guard and two-tenant correspondence workflow passed.\n";

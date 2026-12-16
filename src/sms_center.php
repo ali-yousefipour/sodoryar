@@ -178,7 +178,7 @@ function sms_build_preview(int $company,int $actor,array $input,array $upload=[]
         $text=sms_render_template($body,$values+$context);$info=sms_segment_info($text);
         if($info['segments']>SMS_MAX_SEGMENTS)throw new RuntimeException('متن نهایی حداقل یک گیرنده بیش از ۶ بخش است.');
         $segments+=$info['segments'];
-        $recipients[]=['mobile'=>$phone,'message'=>$text,'segments'=>$info['segments'],'encoding'=>$info['encoding']];
+        $recipients[]=['mobile'=>$phone,'message'=>$text,'segments'=>$info['segments'],'encoding'=>$info['encoding'],'document_guard'=>$values['document_guard']??null];
     }
     if($segments>SMS_DAILY_SEGMENTS)throw new RuntimeException('تعداد بخش‌ها بیش از سقف ارسال شرکت است.');
     return ['company'=>$company,'actor'=>$actor,'revision'=>(int)$s['revision'],'kind'=>$kind,'audience_mode'=>$kind==='excel'?'excel':$mode,'requires_schedule'=>$schedule>date('Y-m-d H:i:s'),'title'=>$title,'body'=>$body,'scheduled_at'=>$schedule,'recipients'=>$recipients,'segments'=>$segments,'errors'=>$source['errors'],'request_key'=>bin2hex(random_bytes(32)),'expires'=>time()+900];
@@ -202,7 +202,7 @@ function sms_enqueue_preview(array $p,int $company,int $actor):int {
         if($reserved+$p['segments']>SMS_DAILY_SEGMENTS)throw new RuntimeException('سقف روزانه بخش‌های پیامک این شرکت تکمیل شده است.');
         query('INSERT INTO sms_campaigns(company_id,actor_id,settings_revision,request_key,kind,audience_mode,requires_schedule,title,template_body,recipient_count,segment_count,scheduled_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[$company,$actor,$p['revision'],$p['request_key'],$p['kind'],$p['audience_mode'],(int)$p['requires_schedule'],$p['title'],$p['body'],count($p['recipients']),$p['segments'],$p['scheduled_at']]);
         $id=(int)$db->lastInsertId();
-        foreach($p['recipients'] as $r)query('INSERT INTO sms_queue(company_id,campaign_id,mobile,message,segments,scheduled_at) VALUES(?,?,?,?,?,?)',[$company,$id,$r['mobile'],$r['message'],$r['segments'],$p['scheduled_at']]);
+        foreach($p['recipients'] as $r)query('INSERT INTO sms_queue(company_id,campaign_id,mobile,message,segments,scheduled_at,document_guard) VALUES(?,?,?,?,?,?,?)',[$company,$id,$r['mobile'],$r['message'],$r['segments'],$p['scheduled_at'],isset($r['document_guard'])?json_encode($r['document_guard'],JSON_THROW_ON_ERROR):null]);
         audit('sms.campaign.enqueue',json_encode(['campaign_id'=>$id,'count'=>count($p['recipients']),'segments'=>$p['segments']],JSON_THROW_ON_ERROR),$company);
         $db->commit();return $id;
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
@@ -268,6 +268,9 @@ function sms_worker_claim():?array {
         if(!(int)$s['enabled']||$s['connection_status']!=='verified'||(int)$s['revision']!==(int)$q['settings_revision']||!sms_worker_authorized($q)){
             query("UPDATE sms_queue SET status='failed',finished_at=NOW() WHERE id=? AND company_id=? AND status='queued'",[$q['id'],$company]);
             sms_worker_log((int)$q['id'],'failed',null);$db->commit();return ['skipped'=>true];
+        }
+        if($q['audience_mode']==='documents'&&!sms_document_guard_current($q)){
+            query("UPDATE sms_queue SET status='cancelled',finished_at=NOW() WHERE id=? AND company_id=? AND status='queued'",[$q['id'],$company]);sms_worker_log((int)$q['id'],'cancelled',null);$db->commit();return ['skipped'=>true];
         }
         $day=date('Y-m-d');$end=(new DateTimeImmutable($day))->modify('+1 day')->format('Y-m-d');
         $attempted=(int)query('SELECT COALESCE(SUM(segments),0) FROM sms_queue WHERE company_id=? AND started_at>=? AND started_at<?',[$company,$day,$end])->fetchColumn();

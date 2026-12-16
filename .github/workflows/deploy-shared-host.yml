@@ -80,7 +80,12 @@ jobs:
       - name: Verify expense migrations and financial isolation
         run: php integration/expense-ledger-smoke.php
       - name: Install MariaDB client for isolated backup and recovery verification
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq mariadb-client
+        run: |
+          if ! command -v mariadb-dump >/dev/null; then
+            sudo apt-get update -qq -o Acquire::Retries=3 || true
+            sudo apt-get install -y -qq -o Acquire::Retries=3 mariadb-client
+          fi
+          command -v mariadb-dump
       - name: Verify complete restore and financial checksums on disposable database
         run: bash scripts/verify-disposable-restore.sh
       - name: Verify shared registry and SMS isolation using mock provider

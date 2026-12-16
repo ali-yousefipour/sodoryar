@@ -34,6 +34,7 @@ function sms_audience_documents(int $company,string $kind,array $input):array {
     foreach($rows as $i=>$r){
         try{$phone=sms_normalize_phone((string)$r['mobile']);}catch(InvalidArgumentException $e){$errors[]=['row'=>$i+1,'reason'=>'شماره همراه نامعتبر'];continue;}
         $r['mobile']=$phone;$r['driver_name']=trim($r['first_name'].' '.$r['last_name']);$r['document_type']=REGISTRY_REFERENCE_LABELS[$kind];
+        $r['document_guard']=['kind'=>$kind,'national_code'=>$r['national_code'],'identity_key'=>$r['identity_key'],'expiry_date'=>$r['expiry_date'],'expiry_quality'=>$r['expiry_quality'],'document_number'=>$r['document_number']];
         $expiry=$r['expiry_date'];$r['issue_date']=$r['issue_date']?jalali_datetime($r['issue_date'],true):'';
         $r['expiry_date']=$expiry?jalali_datetime($expiry,true):'';
         if($expiry){
@@ -46,4 +47,18 @@ function sms_audience_documents(int $company,string $kind,array $input):array {
         $out[$phone]=$r;
     }
     return ['audience'=>$out,'errors'=>$errors];
+}
+
+/** A renewed/reassigned document or changed recipient invalidates the frozen send. */
+function sms_document_guard_current(array $q):bool {
+    try{
+        if(!registry_reference_ready()||empty($q['document_guard']))return false;
+        $g=json_decode($q['document_guard'],true,16,JSON_THROW_ON_ERROR);
+        if(!is_array($g)||!in_array($g['kind']??'',['taxi_license','operation_license','insurance','inspection'],true))return false;
+        $customer=query("SELECT COALESCE(NULLIF(g.mobile,''),c.mobile) mobile FROM customers c LEFT JOIN global_drivers g ON g.national_code=c.national_code WHERE c.company_id=? AND c.national_code=?",[$q['company_id'],$g['national_code']])->fetch();
+        if(!$customer||sms_normalize_phone((string)$customer['mobile'])!==$q['mobile'])return false;
+        if($g['identity_key']===null)return !query('SELECT 1 FROM registry_reference_records WHERE dataset=? AND national_code=? LIMIT 1',[$g['kind'],$g['national_code']])->fetchColumn();
+        $r=query('SELECT national_code,expiry_date,expiry_quality,document_number FROM registry_reference_records WHERE dataset=? AND identity_key=?',[$g['kind'],$g['identity_key']])->fetch();
+        return $r&&$r['national_code']===$g['national_code']&&$r['expiry_date']===$g['expiry_date']&&$r['expiry_quality']===$g['expiry_quality']&&$r['document_number']===$g['document_number'];
+    }catch(Throwable $e){return false;}
 }
