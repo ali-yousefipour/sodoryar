@@ -45,7 +45,7 @@ def main():
                 assert a.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"),f"{artifact} viewport overflow {width}"
                 if width in (390,1440):a.screenshot(path=str(OUTPUT/f"{artifact}-{width}.png"),full_page=True)
         # The central bank's line must be selectable even without a customer assignment.
-        central_key="registry-line:"+hashlib.sha256("خط آزمایشی".encode()).hexdigest()
+        central_key="registry-line:"+hashlib.sha256("خط سراسری فقط".encode()).hexdigest()
         for tab in ("normal","taxi_license","operation_license","insurance","inspection","reminders"):
             open_page(b,f"page=sms_center&tab={tab}")
             selector=b.locator('select[name="lines[]"]').first
@@ -60,6 +60,25 @@ def main():
         assert b.locator('select[name="company_id"]').count()==0, "Tenant report exposed company selector"
         export=b.request.get(f"{ORIGIN}/?page=sms_reports&export=xlsx")
         assert export.ok and export.body().startswith(b"PK"), "SMS report XLSX export failed"
+        cg,g=financial.log_in(browser,"ci_sms_super")
+        open_page(g,"page=companies")
+        company=g.locator("[data-company-row]").filter(has_text="ci-tenant-b")
+        expect(company).to_have_count(1)
+        def set_scope(value):
+            company.get_by_role("button",name="دسترسی پیامک").click()
+            dialog=g.locator('dialog[open]').filter(has=g.locator('select[name="registry_scope"]'))
+            expect(dialog).to_be_visible()
+            dialog.locator('select[name="registry_scope"]').select_option(value)
+            dialog.get_by_role("button",name="ذخیره دسترسی").click()
+            g.wait_for_url("**/?page=companies")
+            expect(g.get_by_text("دسترسی بانک رانندگان برای ارسال پیامک ذخیره شد؛",exact=False)).to_be_visible()
+        set_scope("company")
+        open_page(b,"page=sms_center&tab=normal")
+        assert b.locator(f'select[name="lines[]"] option[value="{central_key}"]').count()==0,"Revoked company still sees unlinked line"
+        set_scope("global")
+        open_page(g,"page=sms_reports")
+        expect(g.locator('select[name="company_id"]')).to_be_visible()
+        cg.close()
         # No account or worker is configured for the disposable financial fixture.
         open_page(a,"page=registry_reference&kind=insurance")
         form=a.locator("form").filter(has=a.locator('input[name="action"][value="preview"]'))

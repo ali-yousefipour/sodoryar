@@ -98,6 +98,7 @@ function render_sms_center(int $company):void {
     echo '</section>';
     $p=$_SESSION['sms_preview']??null;
     if($p&&($p['company']!==$company||$p['actor']!==$actor||$p['expires']<time())){unset($_SESSION['sms_preview']);$p=null;}
+    if($p&&in_array($p['audience_mode'],['lines','search','all','documents'],true)&&(!can('customers.view')||!hash_equals(sms_registry_policy($company),(string)($p['registry_policy']??'company:default')))){unset($_SESSION['sms_preview']);$p=null;echo '<p class="notice">محدوده دسترسی مخاطبان تغییر کرده است. پیش‌نمایش جدید بسازید.</p>';}
     $selection=$_SESSION['sms_document_selection']??null;
     if($selection){
         if($selection['company']!==$company||$selection['actor']!==$actor||$selection['expires']<time()){unset($_SESSION['sms_document_selection']);}

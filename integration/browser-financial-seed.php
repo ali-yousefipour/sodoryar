@@ -10,6 +10,7 @@ if (getenv('SODORYAR_INTEGRATION')!=='1'
 require dirname(__DIR__).'/src/bootstrap.php';
 
 $hash=password_hash('Temporary-Test-Passphrase-123!',PASSWORD_DEFAULT);
+query("INSERT INTO users(company_id,username,password_hash,full_name,role) VALUES(NULL,'ci_sms_super',?,'CI SMS Super','superadmin')",[$hash]);
 foreach (['ci-tenant-a'=>'a','ci-tenant-b'=>'b'] as $slug=>$suffix) {
     $tenant=(int)query('SELECT id FROM companies WHERE slug=?',[$slug])->fetchColumn();
     if ($tenant<1) throw new RuntimeException('Missing disposable company fixture: '.$slug);
@@ -31,6 +32,7 @@ foreach (['ci-tenant-a'=>'a','ci-tenant-b'=>'b'] as $slug=>$suffix) {
 }
 query('INSERT INTO global_drivers(national_code,first_name,last_name,mobile,line_area) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE national_code=VALUES(national_code)',
     ['1234567890','CI','Driver','09123456789','خط آزمایشی']);
+query('INSERT INTO global_drivers(national_code,first_name,last_name,mobile,line_area) VALUES(?,?,?,?,?)', ['0098765493','CI','Registry only','09123456781','خط سراسری فقط']);
 echo "Disposable E2E tenants, managers, services and driver seeded.\n";
 
 foreach(['ci_operator_a','ci_operator_b'] as $username){
