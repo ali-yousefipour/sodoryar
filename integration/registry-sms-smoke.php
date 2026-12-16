@@ -30,7 +30,7 @@ function smoke_login(int $company,int $actor):void{
 foreach([38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53] as $version){
     $path=glob(dirname(__DIR__).'/database/migrations/'.sprintf('%03d',$version).'_*.sql')[0];
     $raw=preg_replace('/^\s*--[^\n]*(?:\n|$)/m','',(string)file_get_contents($path));
-    for($pass=0;$pass<2;$pass++)foreach(explode(';',$raw) as $sql){$sql=trim($sql);if($sql!=='')db()->exec($sql);}
+    for($pass=0;$pass<2;$pass++)foreach(explode(';',$raw) as $sql){$sql=trim($sql);if($sql!==''){$statement=db()->query($sql);$statement->closeCursor();}}
 }
 smoke_assert(registry_import_ready()&&sms_queue_ready()&&sms_recovery_ready()&&registry_mapping_staging_ready(),'New migrations are not ready');
 $tag=bin2hex(random_bytes(5));
