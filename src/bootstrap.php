@@ -197,6 +197,7 @@ function require_admin(): void {
 }
 function permission_catalog(): array {
     return [
+        'imports.view'=>'مشاهده مرکز ایمپورت', 'imports.execute'=>'اجرای ایمپورت بانک مشترک', 'imports.history.view'=>'مشاهده سوابق ایمپورت',
         'expenses.view'=>'مشاهده هزینه‌ها', 'expenses.create'=>'ثبت هزینه',
         'expenses.export'=>'خروجی هزینه‌ها',
         'customers.view'=>'مشاهده تاکسیرانان', 'customers.create'=>'ثبت تاکسیران',
@@ -250,7 +251,7 @@ function permission_groups(): array {
         'customers'=>'تاکسیرانان', 'services'=>'خدمات', 'invoices'=>'فاکتورها',
         'bills'=>'فیش‌ها و قبوض', 'reports'=>'گزارش‌های مالی', 'activity'=>'گزارش فعالیت‌ها',
         'commissions'=>'پورسانت', 'pos'=>'کارتخوان‌ها', 'cashbox'=>'صندوق و تسویه', 'periods'=>'دوره مالی', 'users'=>'کاربران',
-        'roles'=>'مدیریت نقش‌ها', 'expenses'=>'هزینه‌ها'
+        'roles'=>'مدیریت نقش‌ها', 'expenses'=>'هزینه‌ها', 'imports'=>'ورود اطلاعات'
     ];
     $groups=[];
     foreach(permission_catalog() as $key=>$label) {

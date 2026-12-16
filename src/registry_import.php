@@ -1,0 +1,241 @@
+<?php
+declare(strict_types=1);
+
+/** Bounded reference-only import; no tenant customer or financial table writes. */
+const REGISTRY_IMPORT_MAX_ROWS = 5000;
+const REGISTRY_IMPORT_MAX_BYTES = 5242880;
+const REGISTRY_IMPORT_FIELDS = ['national_code','first_name','last_name','mobile','line_area','line_code','vehicle_plate'];
+
+function registry_import_digits(string $s): string {
+    return str_replace(['۰','۱','۲','۳','۴','۵','۶','۷','۸','۹','٠','١','٢','٣','٤','٥','٦','٧','٨','٩'],str_split('01234567890123456789'),$s);
+}
+function registry_import_text(string $s): string {
+    return trim(preg_replace('/\s+/u',' ',str_replace(['ي','ك'],['ی','ک'],registry_import_digits($s))) ?? '');
+}
+function registry_import_valid_code(string $s): bool {
+    if (!preg_match('/^[0-9]{10}$/D',$s) || count(array_unique(str_split($s)))===1) return false;
+    $sum=0; for($i=0;$i<9;$i++) $sum+=(int)$s[$i]*(10-$i);
+    $r=$sum%11; return (int)$s[9]===($r<2?$r:11-$r);
+}
+function registry_import_mobile(string $s): string {
+    $s=preg_replace('/[\s()-]+/u','',registry_import_digits(trim($s)))??'';
+    if (preg_match('/^(?:\+98|0098)9[0-9]{9}$/D',$s)) $s='0'.substr($s,-10);
+    return $s;
+}
+function registry_import_map(array $header): array {
+    $aliases=[
+        'national_code'=>['کد ملی','کدملی','national_code'],
+        'first_name'=>['نام','first_name'],
+        'last_name'=>['نام خانوادگی','نام‌خانوادگی','last_name'],
+        'mobile'=>['شماره تلفن همراه','شماره همراه','تلفن همراه','موبایل','mobile'],
+        'line_area'=>['خط','نام خط','محدوده خط','line_area'],
+        'line_code'=>['کد تاکسیران در خط','کد خط','line_code'],
+        'vehicle_plate'=>['پلاک خودرو','شماره پلاک','پلاک','vehicle_plate']
+    ];
+    $map=[];
+    foreach($header as $i=>$name) {
+        $name=registry_import_text(ltrim((string)$name,"\xEF\xBB\xBF"));
+        foreach($aliases as $field=>$labels) if(in_array($name,$labels,true)) {
+            if(isset($map[$field])) throw new RuntimeException('ستون هویتی یا اطلاعاتی تکراری است.');
+            $map[$field]=$i;
+        }
+    }
+    foreach(['national_code','first_name','last_name'] as $field) if(!isset($map[$field])) throw new RuntimeException('ستون‌های کد ملی، نام و نام خانوادگی الزامی هستند.');
+    return $map;
+}
+function registry_import_normalize(array $raw,array $map): array {
+    $row=[];
+    foreach(REGISTRY_IMPORT_FIELDS as $field) {
+        $v=isset($map[$field])?($raw[$map[$field]]??''):'';
+        if(is_int($v) && $v>=0 && $field==='national_code') $v=str_pad((string)$v,10,'0',STR_PAD_LEFT);
+        if(is_int($v) && $field==='mobile' && strlen((string)$v)===10) $v='0'.$v;
+        $row[$field]=registry_import_text((string)$v);
+        if(preg_match('/[\x00-\x1F\x7F]/u',$row[$field])) throw new InvalidArgumentException('نویسه غیرمجاز');
+    }
+    if(!registry_import_valid_code($row['national_code'])) throw new InvalidArgumentException('کد ملی نامعتبر');
+    if($row['first_name']==='' || $row['last_name']==='') throw new InvalidArgumentException('نام یا نام خانوادگی خالی');
+    $row['mobile']=registry_import_mobile($row['mobile']);
+    if($row['mobile']!=='' && !preg_match('/^09[0-9]{9}$/D',$row['mobile'])) throw new InvalidArgumentException('شماره همراه نامعتبر');
+    foreach(['first_name'=>100,'last_name'=>100,'line_area'=>180,'line_code'=>60,'vehicle_plate'=>80] as $f=>$max) {
+        if(!preg_match('//u',$row[$f]) || preg_match('/^.{0,'.$max.'}$/usD',$row[$f])!==1) throw new InvalidArgumentException('طول یا کدگذاری ستون نامعتبر');
+    }
+    return $row;
+}
+function registry_import_fingerprint(array $rows): string {
+    ksort($rows,SORT_STRING);
+    return hash('sha256',json_encode(array_values($rows),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES));
+}
+function registry_import_xml(string $xml): DOMXPath {
+    if(preg_match('/<!DOCTYPE|<!ENTITY/i',$xml)) throw new RuntimeException('ساختار XML غیرمجاز است.');
+    $doc=new DOMDocument();
+    if(!@$doc->loadXML($xml,LIBXML_NONET|LIBXML_COMPACT)) throw new RuntimeException('ساختار فایل اکسل معتبر نیست.');
+    return new DOMXPath($doc);
+}
+/** Read only bounded OOXML; never evaluate formulas or resolve external relationships. */
+function registry_import_xlsx(string $path): Generator {
+    if(!class_exists('ZipArchive') || !class_exists('DOMDocument')) throw new RuntimeException('افزونه خواندن اکسل در سرور فعال نیست.');
+    $zip=new ZipArchive();
+    if($zip->open($path)!==true) throw new RuntimeException('فایل اکسل معتبر نیست.');
+    try {
+        $size=0;
+        if($zip->numFiles>300) throw new RuntimeException('ساختار فایل اکسل بیش از حد بزرگ است.');
+        for($i=0;$i<$zip->numFiles;$i++){
+            $stat=$zip->statIndex($i);
+            if(!$stat || $stat['size']>8388608 || ($size+=$stat['size'])>25165824) throw new RuntimeException('حجم بازشده فایل اکسل بیش از حد مجاز است.');
+            if(str_contains(strtolower($stat['name']),'vbaproject')) throw new RuntimeException('فایل دارای ماکرو مجاز نیست.');
+        }
+        $shared=[];
+        $raw=$zip->getFromName('xl/sharedStrings.xml');
+        if($raw!==false){
+            $xp=registry_import_xml($raw);
+            foreach($xp->query('//*[local-name()="si"]') as $si){
+                $s='';foreach($xp->query('.//*[local-name()="t"]',$si) as $t)$s.=$t->textContent;
+                $shared[]=$s;
+                if(count($shared)>100000)throw new RuntimeException('تعداد رشته‌های اکسل بیش از حد مجاز است.');
+            }
+        }
+        $raw=$zip->getFromName('xl/worksheets/sheet1.xml');
+        if($raw===false)throw new RuntimeException('برگه اول اکسل در قالب پشتیبانی‌شده موجود نیست.');
+        $xp=registry_import_xml($raw);
+        foreach($xp->query('//*[local-name()="sheetData"]/*[local-name()="row"]') as $r) {
+            $row=[];
+            foreach($xp->query('./*[local-name()="c"]',$r) as $c){
+                if($xp->query('./*[local-name()="f"]',$c)->length)throw new RuntimeException('فرمول در فایل ورودی مجاز نیست؛ ابتدا مقادیر ثابت را ذخیره کنید.');
+                if(!preg_match('/^([A-Z]{1,3})[0-9]+$/D',$c->getAttribute('r'),$m))throw new RuntimeException('آدرس سلول اکسل نامعتبر است.');
+                $col=0;foreach(str_split($m[1]) as $ch)$col=$col*26+ord($ch)-64;
+                if($col>100)throw new RuntimeException('تعداد ستون‌های اکسل بیش از حد مجاز است.');
+                $v=$xp->evaluate('string(./*[local-name()="v"])',$c);
+                $type=$c->getAttribute('t');
+                if($type==='s'){
+                    if(!preg_match('/^[0-9]+$/D',$v)||!array_key_exists((int)$v,$shared))throw new RuntimeException('ارجاع رشته اکسل نامعتبر است.');
+                    $v=$shared[(int)$v];
+                }elseif($type==='inlineStr'){
+                    $v='';foreach($xp->query('.//*[local-name()="t"]',$c) as $t)$v.=$t->textContent;
+                }elseif(($type===''||$type==='n')&&preg_match('/^[0-9]{1,10}$/D',$v))$v=(int)$v;
+                elseif($type==='e')throw new RuntimeException('سلول دارای خطای اکسل است.');
+                $row[$col-1]=$v;
+            }
+            if($row){$values=array_fill(0,max(array_keys($row))+1,'');foreach($row as $i=>$v)$values[$i]=$v;yield $values;}
+        }
+    }finally{$zip->close();}
+}
+function registry_import_csv(string $path): Generator {
+    $f=fopen($path,'rb');if(!$f)throw new RuntimeException('خواندن فایل ممکن نیست.');
+    try { while(($row=fgetcsv($f,0,',','"',''))!==false)yield $row; } finally{fclose($f);}
+}
+function registry_import_parse(iterable $input): array {
+    $map=null;$rows=[];$errors=[];$processed=0;$line=0;
+    foreach($input as $raw) {
+        $line++;
+        if($line>REGISTRY_IMPORT_MAX_ROWS+1)throw new RuntimeException('حداکثر ۵۰۰۰ ردیف در این نسخه پشتیبانی می‌شود.');
+        if(count($raw)>100)throw new RuntimeException('تعداد ستون‌ها بیش از حد مجاز است.');
+        if(!array_filter($raw,static fn($v)=>trim((string)$v)!==''))continue;
+        if($map===null){$map=registry_import_map($raw);continue;}
+        $processed++;
+        try{$row=registry_import_normalize($raw,$map);}catch(InvalidArgumentException $ex){$errors[]=['row'=>$line,'reason'=>$ex->getMessage()];continue;}
+        $id=$row['national_code'];
+        if(isset($rows[$id])){
+            if($rows[$id]!==$row)throw new RuntimeException('کد ملی تکراری با اطلاعات متعارض؛ فایل را اصلاح کنید.');
+            $errors[]=['row'=>$line,'reason'=>'ردیف تکراری یکسان'];continue;
+        }
+        $rows[$id]=$row;
+    }
+    if($map===null||!$rows)throw new RuntimeException('هیچ ردیف معتبر برای ایمپورت یافت نشد.');
+    ksort($rows,SORT_STRING);
+    return ['rows'=>$rows,'errors'=>$errors,'processed'=>$processed,'content_hash'=>registry_import_fingerprint($rows)];
+}
+function registry_import_existing(array $rows,bool $lock=false): array {
+    $found=[];
+    foreach(array_chunk(array_keys($rows),250) as $ids){
+        $q='SELECT national_code,first_name,last_name,mobile,line_area,line_code,vehicle_plate,imported_at FROM global_drivers WHERE national_code IN ('.implode(',',array_fill(0,count($ids),'?')).') ORDER BY national_code'.($lock?' FOR UPDATE':'');
+        foreach(query($q,$ids)->fetchAll() as $row)$found[$row['national_code']]=$row;
+    }
+    ksort($found,SORT_STRING);return $found;
+}
+function registry_import_plan(array $rows,array $existing): array {
+    $changes=[];$new=0;$updated=0;$unchanged=0;
+    foreach($rows as $id=>$row){
+        $before=$existing[$id]??null;$after=$row;
+        if($before!==null){
+            foreach(REGISTRY_IMPORT_FIELDS as $f)if($after[$f]==='')$after[$f]=$before[$f];
+            $old=array_intersect_key($before,array_flip(REGISTRY_IMPORT_FIELDS));
+            // A blank optional incoming field preserves null as well as non-empty data.
+            if($old===$after){$unchanged++;continue;}
+            $updated++;
+        }else{$new++;foreach(['mobile','line_area','line_code','vehicle_plate'] as $f)if($after[$f]==='')$after[$f]=null;}
+        $changes[$id]=['before'=>$before,'after'=>$after];
+    }
+    return ['changes'=>$changes,'new'=>$new,'updated'=>$updated,'unchanged'=>$unchanged];
+}
+function registry_import_ready(): bool {
+    foreach(['registry_import_state','registry_import_jobs','registry_import_changes'] as $table){
+        try{query('SELECT 1 FROM '.$table.' LIMIT 0');}catch(PDOException $e){if($e->getCode()==='42S02')return false;throw $e;}
+    }
+    return true;
+}
+function registry_import_context(): array {
+    $u=require_login();
+    return ['actor'=>(int)$u['id'],'company'=>is_super()&&empty($_SESSION['selected_company'])?null:tenant_id()];
+}
+function registry_import_reference(string $date): string {
+    $date=registry_import_digits(trim($date));
+    if(preg_match('/^1[34]\d{2}[\/-]/D',$date))$date=jalali_to_gregorian_date($date);
+    $dt=DateTimeImmutable::createFromFormat('!Y-m-d',$date);
+    if(!$dt||$dt->format('Y-m-d')!==$date||$date>date('Y-m-d'))throw new RuntimeException('تاریخ مرجع معتبر و غیرآتی وارد کنید.');
+    return $date;
+}
+function registry_import_check_version(array $state,string $date,string $file,string $content): void {
+    $dup=query('SELECT id FROM registry_import_jobs WHERE dataset=? AND (file_hash=? OR content_hash=?) LIMIT 1',['drivers',$file,$content])->fetchColumn();
+    if($dup)throw new RuntimeException('این فایل یا محتوای آن قبلاً با موفقیت ثبت شده است؛ شماره عملیات: '.fa_digits((string)$dup));
+    if($state['reference_date']!==null && $date<=$state['reference_date'])throw new RuntimeException('تاریخ مرجع باید جدیدتر از آخرین نسخه ثبت‌شده باشد.');
+    if($state['reference_date']===null){
+        // Legacy records have no authoritative source date; use a conservative floor.
+        $floor=query('SELECT MAX(DATE(imported_at)) FROM global_drivers')->fetchColumn();
+        if($floor && $date<$floor)throw new RuntimeException('تاریخ مرجع از تاریخ آخرین ثبت بانک موجود قدیمی‌تر است.');
+    }
+}
+function registry_import_preview(array $upload,string $reference): array {
+    $ctx=registry_import_context();
+    if(($upload['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK||!is_uploaded_file((string)($upload['tmp_name']??'')))throw new RuntimeException('بارگذاری فایل ناموفق است.');
+    $path=$upload['tmp_name'];$size=filesize($path);
+    if(!$size||$size>REGISTRY_IMPORT_MAX_BYTES)throw new RuntimeException('حجم فایل باید حداکثر ۵ مگابایت باشد.');
+    $ext=strtolower(pathinfo((string)$upload['name'],PATHINFO_EXTENSION));
+    if(!in_array($ext,['csv','xlsx'],true))throw new RuntimeException('فقط فایل CSV یا XLSX مجاز است.');
+    $reference=registry_import_reference($reference);
+    $file=hash_file('sha256',$path);
+    $p=registry_import_parse($ext==='csv'?registry_import_csv($path):registry_import_xlsx($path));
+    $state=query('SELECT reference_date,last_job_id FROM registry_import_state WHERE dataset=?',['drivers'])->fetch();
+    if(!$state)throw new RuntimeException('مهاجرت ایمپورت کامل نشده است.');
+    registry_import_check_version($state,$reference,$file,$p['content_hash']);
+    $existing=registry_import_existing($p['rows']);
+    $plan=registry_import_plan($p['rows'],$existing);
+    if(!$plan['changes'])throw new RuntimeException('فایل هیچ تغییر معتبری ایجاد نمی‌کند.');
+    return $p+['context'=>$ctx,'file_hash'=>$file,'reference'=>$reference,'state'=>$state,'snapshot'=>hash('sha256',json_encode($existing,JSON_THROW_ON_ERROR)),'counts'=>array_intersect_key($plan,array_flip(['new','updated','unchanged'])),'token'=>bin2hex(random_bytes(24)),'expires'=>time()+900];
+}
+function registry_import_apply(array $p): int {
+    $ctx=registry_import_context();
+    if($p['context']!==$ctx||$p['expires']<time())throw new RuntimeException('پیش‌نمایش منقضی شده یا متعلق به نشست دیگری است.');
+    $db=db();$db->beginTransaction();
+    try{
+        $state=query('SELECT reference_date,last_job_id FROM registry_import_state WHERE dataset=? FOR UPDATE',['drivers'])->fetch();
+        if(!$state||$state!==$p['state'])throw new RuntimeException('بانک اطلاعات در فاصله پیش‌نمایش تغییر کرده است؛ دوباره بررسی کنید.');
+        registry_import_check_version($state,$p['reference'],$p['file_hash'],$p['content_hash']);
+        $existing=registry_import_existing($p['rows'],true);
+        if(!hash_equals($p['snapshot'],hash('sha256',json_encode($existing,JSON_THROW_ON_ERROR))))throw new RuntimeException('اطلاعات بانک بعد از پیش‌نمایش تغییر کرده است.');
+        $plan=registry_import_plan($p['rows'],$existing);
+        query('INSERT INTO registry_import_jobs(dataset,company_id,actor_id,reference_date,file_hash,content_hash,processed,inserted_count,updated_count,unchanged_count,invalid_count) VALUES(?,?,?,?,?,?,?,?,?,?,?)',['drivers',$ctx['company'],$ctx['actor'],$p['reference'],$p['file_hash'],$p['content_hash'],$p['processed'],$plan['new'],$plan['updated'],$plan['unchanged'],count($p['errors'])]);
+        $job=(int)$db->lastInsertId();
+        foreach($plan['changes'] as $id=>$change){
+            $a=$change['after'];
+            if($change['before']===null){
+                query('INSERT INTO global_drivers(national_code,first_name,last_name,mobile,line_area,line_code,vehicle_plate,national_code_valid,source_name) VALUES(?,?,?,?,?,?,?,1,?)',[...array_values($a),'registry_import']);
+            }else{
+                query('UPDATE global_drivers SET first_name=?,last_name=?,mobile=?,line_area=?,line_code=?,vehicle_plate=?,national_code_valid=1,source_name=? WHERE national_code=?',[$a['first_name'],$a['last_name'],$a['mobile'],$a['line_area'],$a['line_code'],$a['vehicle_plate'],'registry_import',$id]);
+            }
+            query('INSERT INTO registry_import_changes(job_id,national_code,before_data,after_data) VALUES(?,?,?,?)',[$job,$id,$change['before']===null?null:json_encode($change['before'],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),json_encode($a,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
+        }
+        query('UPDATE registry_import_state SET reference_date=?,last_job_id=? WHERE dataset=?',[$p['reference'],$job,'drivers']);
+        audit('registry.import','job_id='.$job,$ctx['company']);
+        $db->commit();return $job;
+    }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}

@@ -54,6 +54,8 @@ require __DIR__ . '/_private/src/financial_issue_reviews.php';
 require __DIR__ . '/_private/src/dashboard_finance.php';
 require __DIR__ . '/_private/src/finance_schema_health.php';
 require __DIR__ . '/_private/src/default_services.php';
+require __DIR__ . '/_private/src/registry_import.php';
+require __DIR__ . '/_private/src/registry_import_page.php';
 
 /** Call inside an open transaction before disabling or demoting a company manager. */
 function lock_active_company_admins(int $tenant): int {
@@ -69,7 +71,7 @@ function archive_ready(string $table): bool {
 }
 
 $page = (string) ($_GET['page'] ?? 'dashboard');
-$valid = ['expense_reports','expense_attachment','expenses','branches','branch_users','bank_accounts','login','logout','dashboard','companies','users','roles','customers','driver_account','payment_receipt','services','service_rate_history','invoices','invoice_manager','cashbox','periods','finance_health','reports','finance_center','receipt','bills','pos','commissions','templates','settings','activity','profile','driver_lookup','global_search','dashboard_detail','service_rate_quotes','user_preferences','user_photo','my_photo','template_logo'];
+$valid = ['registry_import','expense_reports','expense_attachment','expenses','branches','branch_users','bank_accounts','login','logout','dashboard','companies','users','roles','customers','driver_account','payment_receipt','services','service_rate_history','invoices','invoice_manager','cashbox','periods','finance_health','reports','finance_center','receipt','bills','pos','commissions','templates','settings','activity','profile','driver_lookup','global_search','dashboard_detail','service_rate_quotes','user_preferences','user_photo','my_photo','template_logo'];
 if (!in_array($page, $valid, true)) { http_response_code(404); exit('صفحه پیدا نشد'); }
 if ($page==='user_photo') {
     if ($_SERVER['REQUEST_METHOD']!=='GET') { http_response_code(405); exit; }
@@ -299,6 +301,7 @@ try {
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && $page !== 'login') {
         verify_csrf();
         $action = (string) ($_POST['action'] ?? '');
+        if ($page==='registry_import') { require_permission('imports.view'); registry_import_post($action); }
         if ($page==='finance_center' && in_array($action,['bank_statement_add','bank_match','bank_map_receipt'],true)) {
             match($action){'bank_statement_add'=>bank_statement_add($_POST),'bank_match'=>bank_match_statement($_POST),'bank_map_receipt'=>bank_map_legacy_receipt($_POST)};
             $_SESSION['flash']='عملیات تطبیق بانکی ثبت شد.';
@@ -1006,6 +1009,7 @@ if ($page === 'roles') { require_admin(); require_permission('roles.manage'); }
 if ($page === 'services' || $page==='service_rate_history') require_permission('services.view');
 if ($page === 'templates' || $page === 'settings') require_admin();
 if ($permission=module_page_permission($page)) require_permission($permission);
+if ($page==='registry_import') require_permission('imports.view');
 if ($page === 'customers') require_permission('customers.view');
 if ($page==='driver_account') { require_permission('customers.view'); require_permission('invoices.view'); }
 if ($page==='invoice_manager') require_permission('invoices.view');
@@ -1031,6 +1035,7 @@ if ($page==='expenses' && in_array($_GET['export']??'',['pdf','print'],true) && 
 if ($page==='expenses' && ($_GET['export']??'')==='xlsx' && $tenant) {
     try { expense_export((int)$tenant); } catch(Throwable $ex) { error_log((string)$ex); $error=public_operation_error($ex); }
 }
+if ($page==='registry_import' && isset($_GET['export'])) { try { registry_import_export(); } catch(Throwable $ex) { $error=public_operation_error($ex); } }
 $companyName = $tenant ? (query('SELECT name FROM companies WHERE id=?',[$tenant])->fetchColumn() ?: '') : '';
 if ($page==='finance_center' && ($_GET['preset_export']??'')==='excel' && $tenant) {
     try { finance_preset_export((int)$tenant,finance_preset_input($_GET)); }
@@ -1195,6 +1200,7 @@ if ($tenant) {
         $navItems[]=['pos','کارتخوان‌ها','pos','تنظیمات و پیکربندی'];
     }
 }
+if (can('imports.view')) $navItems[]=['registry_import','ورود و به‌روزرسانی اطلاعات','drivers','تنظیمات و پیکربندی'];
 $navItems[]=['profile','پروفایل و امنیت','profile','حساب کاربری'];
 $navCategories=[];
 foreach ($navItems as $item) $navCategories[$item[3]][]=$item;
@@ -1219,7 +1225,8 @@ $navGroup=null;
 <main class="content" id="mainContent" tabindex="-1">
 <?php if($flash): ?><div class="alert success"><?=e($flash)?></div><?php endif; ?>
 <?php if(isset($error)): ?><div class="alert error"><?=e($error)?></div><?php endif; ?>
-<?php if(is_super() && !$tenant && !in_array($page,['companies','profile'],true)): ?>
+<?php if($page==='registry_import'): render_registry_import(); ?>
+<?php elseif(is_super() && !$tenant && !in_array($page,['companies','profile'],true)): ?>
 <section class="dashboard-hero global-hero"><div><span class="hero-eyebrow">فرماندهی مجموعه</span><h1>داشبورد مدیریت کل صدوریار</h1><p>نمای تجمیعی شرکت‌ها، کاربران و عملیات مالی، بدون تغییر در استقلال اطلاعات شرکت‌ها</p></div><div class="hero-actions"><a class="hero-button" href="?page=companies">مدیریت شرکت‌ها</a><a class="hero-secondary" href="?page=profile">امنیت حساب مدیر کل</a></div></section>
 <?php $globalValid=database_table_exists('invoice_voids')?' WHERE NOT EXISTS(SELECT 1 FROM invoice_voids v WHERE v.invoice_id=invoices.id AND v.company_id=invoices.company_id)':''; $globalToday=$globalValid?str_replace(' WHERE ',' WHERE DATE(created_at)=CURRENT_DATE() AND ', $globalValid):' WHERE DATE(created_at)=CURRENT_DATE()'; $globalStats=query('SELECT (SELECT COUNT(*) FROM companies) companies,(SELECT COUNT(*) FROM companies WHERE is_active=1) active_companies,(SELECT COUNT(*) FROM users WHERE is_active=1 AND company_id IS NOT NULL) active_users,(SELECT COUNT(*) FROM invoices'.$globalValid.') invoices,(SELECT COALESCE(SUM(total_amount),0) FROM invoices'.$globalValid.') revenue,(SELECT COUNT(*) FROM invoices'.$globalToday.') today_invoices')->fetch(); ?>
 <div class="stats"><article class="stat"><span>شرکت‌های ثبت‌شده</span><b><?=money($globalStats['companies'])?></b><small><?=money($globalStats['active_companies'])?> شرکت فعال</small></article><article class="stat"><span>کاربران فعال شرکت‌ها</span><b><?=money($globalStats['active_users'])?></b></article><article class="stat"><span>کل فاکتورها</span><b><?=money($globalStats['invoices'])?></b><small><?=money($globalStats['today_invoices'])?> فاکتور امروز</small></article><article class="stat"><span>مجموع مبالغ ثبت‌شده</span><b><?=money($globalStats['revenue'])?></b><small>تومان</small></article></div>
