@@ -107,26 +107,59 @@ function sms_audience_sheet(iterable $input):array {
     }
     return ['audience'=>$audience,'errors'=>$errors];
 }
+/** Shared line catalog + company-specific assignments. Shared line keys never grant recipient membership. */
+function sms_line_catalog(int $company):array {
+    require_permission('customers.view');
+    $shared=[];
+    foreach(query("SELECT DISTINCT TRIM(line_area) line_name,SHA2(TRIM(line_area),256) line_key FROM global_drivers WHERE line_area IS NOT NULL AND TRIM(line_area)<>'' ORDER BY line_name,line_key")->fetchAll() as $row){
+        $shared['registry-line:'.$row['line_key']]=$row['line_name'];
+    }
+    $local=query("SELECT DISTINCT line_area FROM customers WHERE company_id=? AND line_area IS NOT NULL AND TRIM(line_area)<>'' ORDER BY line_area",[$company])->fetchAll(PDO::FETCH_COLUMN);
+    return ['shared'=>$shared,'local'=>$local];
+}
+/** Unprefixed legacy values still match only local assignments (including existing reminder rules). */
+function sms_line_filters(array $lines):array {
+    if(count($lines)>100)throw new RuntimeException('تعداد خطوط انتخابی بیش از حد مجاز است.');
+    $local=[];$shared=[];
+    foreach($lines as $line){
+        if(!is_string($line)||trim($line)===''||strlen($line)>720)throw new RuntimeException('خط نامعتبر است.');
+        if(preg_match('/^registry-line:([0-9a-f]{64})$/D',$line,$m))$shared[]=$m[1];
+        else $local[]=$line;
+    }
+    $local=array_values(array_unique($local));$shared=array_values(array_unique($shared));
+    $parts=[];$params=[];
+    if($local){$parts[]='c.line_area IN ('.implode(',',array_fill(0,count($local),'?')).')';array_push($params,...$local);}
+    if($shared){$parts[]='SHA2(TRIM(g.line_area),256) IN ('.implode(',',array_fill(0,count($shared),'?')).')';array_push($params,...$shared);}
+    return [$parts?'('.implode(' OR ',$parts).')':'',$params,$shared];
+}
+function sms_line_display(array $row,array $shared):array {
+    $reference=(string)($row['registry_line_name']??'');
+    if($reference!==''&&in_array(hash('sha256',$reference),$shared,true)){
+        $row['line_name']=$reference;$row['driver_code']=$row['registry_line_code'];
+    }
+    unset($row['registry_line_name'],$row['registry_line_code']);
+    return $row;
+}
 /** Only company-owned customer links; shared registry is a read-through reference, not membership. */
 function sms_audience_customers(int $company,string $mode,array $lines=[],string $search=''):array {
     require_permission('customers.view');
-    $where=['c.company_id=?'];$params=[$company];
+    $where=['c.company_id=?'];$params=[$company];$shared=[];
     if($mode==='lines'){
-        $lines=array_values(array_unique(array_filter($lines,static fn($x)=>is_string($x)&&trim($x)!==''&&strlen($x)<=720)));
-        if(!$lines||count($lines)>100)throw new RuntimeException('حداقل یک خط معتبر انتخاب کنید.');
-        // Tenant line assignment is authoritative. Do not use a global line to broaden tenant membership.
-        $where[]='c.line_area IN ('.implode(',',array_fill(0,count($lines),'?')).')';array_push($params,...$lines);
+        [$filter,$lineParams,$shared]=sms_line_filters($lines);
+        if($filter==='')throw new RuntimeException('حداقل یک خط معتبر انتخاب کنید.');
+        $where[]=$filter;array_push($params,...$lineParams);
     }elseif($mode==='search'){
         $search=trim($search);if(strlen($search)<3||strlen($search)>160)throw new RuntimeException('عبارت جستجو معتبر نیست.');
         $s='%'.str_replace(['!','%','_'],['!!','!%','!_'],registry_import_digits($search)).'%';
         $where[]="(CONCAT(c.first_name,' ',c.last_name) LIKE ? ESCAPE '!' OR c.national_code LIKE ? ESCAPE '!' OR COALESCE(g.mobile,c.mobile) LIKE ? ESCAPE '!' OR g.vehicle_plate LIKE ? ESCAPE '!')";
         array_push($params,$s,$s,$s,$s);
     }elseif($mode!=='all')throw new RuntimeException('گروه مخاطبان معتبر نیست.');
-    $sql="SELECT c.national_code,COALESCE(NULLIF(g.first_name,''),c.first_name) first_name,COALESCE(NULLIF(g.last_name,''),c.last_name) last_name,COALESCE(NULLIF(g.mobile,''),c.mobile) mobile,c.line_area line_name,c.line_code driver_code,g.vehicle_plate FROM customers c LEFT JOIN global_drivers g ON g.national_code=c.national_code WHERE ".implode(' AND ',$where).' ORDER BY c.id LIMIT '.(SMS_MAX_RECIPIENTS+1);
+    $sql="SELECT c.national_code,COALESCE(NULLIF(g.first_name,''),c.first_name) first_name,COALESCE(NULLIF(g.last_name,''),c.last_name) last_name,COALESCE(NULLIF(g.mobile,''),c.mobile) mobile,c.line_area line_name,c.line_code driver_code,TRIM(g.line_area) registry_line_name,g.line_code registry_line_code,g.vehicle_plate FROM customers c LEFT JOIN global_drivers g ON g.national_code=c.national_code WHERE ".implode(' AND ',$where).' ORDER BY c.id LIMIT '.(SMS_MAX_RECIPIENTS+1);
     $rows=query($sql,$params)->fetchAll();
     if(count($rows)>SMS_MAX_RECIPIENTS)throw new RuntimeException('تعداد نتایج بیش از ۱۰۰۰ است؛ گروه مخاطبان را محدود کنید.');
     $audience=[];$errors=[];
     foreach($rows as $i=>$r){
+        $r=sms_line_display($r,$shared);
         try{$r['mobile']=sms_normalize_phone((string)$r['mobile']);}
         catch(InvalidArgumentException $e){$errors[]=['row'=>$i+1,'reason'=>'مخاطب فاقد شماره همراه معتبر'];continue;}
         $r['driver_name']=trim($r['first_name'].' '.$r['last_name']);$phone=$r['mobile'];
@@ -175,6 +208,7 @@ function sms_build_preview(int $company,int $actor,array $input,array $upload=[]
     $excluded=sms_audience_manual((string)($input['excluded']??''));
     if($excluded['errors'])throw new RuntimeException('فهرست استثنا دارای شماره نامعتبر است.');
     foreach(array_keys($excluded['audience']) as $mobile)unset($audience[$mobile]);
+    if(!$audience&&!empty($input['lines'])&&in_array($mode,['lines','documents'],true))throw new RuntimeException('در خطوط انتخاب‌شده و فیلترهای فعلی، گیرنده مجاز دارای شماره همراه معتبر پیدا نشد.');
     if(!$audience||count($audience)>SMS_MAX_RECIPIENTS)throw new RuntimeException('تعداد گیرندگان معتبر باید بین ۱ و ۱۰۰۰ باشد.');
     if(count($audience)>1)require_permission('sms.send_bulk');
     $context=sms_audience_context($company);$recipients=[];$segments=0;

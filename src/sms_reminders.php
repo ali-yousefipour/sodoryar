@@ -23,9 +23,13 @@ function sms_reminder_save(int $company,int $actor,array $input):void {
     if($offset===false||$offset< -90||$offset>90||$limit===false||$limit<1||$limit>500||!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D',$time))throw new RuntimeException('فاصله روز، ساعت یا سقف ارسال نامعتبر است.');
     $template=(int)($input['template_id']??0);
     if(!query('SELECT 1 FROM sms_templates WHERE id=? AND company_id=? AND archived_at IS NULL',[$template,$company])->fetchColumn())throw new RuntimeException('قالب متعلق به شرکت نیست.');
-    $lines=$input['lines']??[];if(!is_array($lines)||count($lines)>100)throw new RuntimeException('خطوط نامعتبرند.');
-    $lines=array_values(array_unique(array_filter($lines,fn($v)=>is_string($v)&&trim($v)!==''&&strlen($v)<=720)));
-    foreach($lines as $line)if(!query('SELECT 1 FROM customers WHERE company_id=? AND line_area=? LIMIT 1',[$company,$line])->fetchColumn())throw new RuntimeException('خط به شرکت تعلق ندارد.');
+    $lines=$input['lines']??[];if(!is_array($lines))throw new RuntimeException('خطوط نامعتبرند.');
+    sms_line_filters($lines);
+    $lines=array_values(array_unique($lines));
+    if($lines){
+        $catalog=sms_line_catalog($company);
+        foreach($lines as $line)if(!isset($catalog['shared'][$line])&&!in_array($line,$catalog['local'],true))throw new RuntimeException('خط در فهرست بانک مرکزی یا شرکت موجود نیست.');
+    }
     $enabled=($input['enabled']??'')==='1'?1:0;
     if($enabled&&($input['confirm_enable']??'')!=='1')throw new RuntimeException('فعال‌سازی ارسال خودکار نیازمند تأیید صریح است.');
     $pdo=db();$pdo->beginTransaction();
@@ -113,10 +117,10 @@ function sms_reminder_guard_current(array $q):bool {
     }catch(Throwable $e){return false;}
 }
 function render_sms_reminders(int $company):void {
-    require_permission('sms.reminders.manage');
+    require_permission('sms.reminders.manage');require_permission('customers.view');
     if(!sms_reminders_ready()){echo '<p class="notice">مهاجرت ۰۴۵ لازم است.</p>';return;}
     $templates=query('SELECT id,title FROM sms_templates WHERE company_id=? AND archived_at IS NULL ORDER BY title LIMIT 100',[$company])->fetchAll();
-    $lines=query("SELECT DISTINCT line_area FROM customers WHERE company_id=? AND line_area IS NOT NULL AND line_area<>'' ORDER BY line_area LIMIT 500",[$company])->fetchAll(PDO::FETCH_COLUMN);
+    $lines=sms_line_catalog($company);
     echo '<section class="card"><h2>قوانین یادآوری خودکار مدارک</h2><p>پیش‌فرض غیرفعال است. برای هر فاصله زمانی قانون مستقل تعریف کنید؛ عدد مثبت قبل از انقضا، صفر روز انقضا و عدد منفی پس از انقضا. ارسال فقط پس از فعال‌سازی صریح و اجرای Worker مجاز خواهد بود.</p>';
     $rules=query('SELECT r.*,COALESCE(p.minimum_gap_days,1) minimum_gap_days FROM sms_reminder_rules r LEFT JOIN sms_reminder_policy p ON p.rule_id=r.id WHERE r.company_id=? ORDER BY r.id DESC LIMIT 100',[$company])->fetchAll();
     array_unshift($rules,['id'=>0,'kind'=>'taxi_license','days_before'=>7,'send_time'=>'09:00:00','template_id'=>0,'line_filter'=>'[]','daily_limit'=>100,'minimum_gap_days'=>1,'enabled'=>0]);
@@ -127,8 +131,8 @@ function render_sms_reminders(int $company):void {
         foreach($templates as $t)echo '<option value="'.(int)$t['id'].'" '.((int)$t['id']===(int)$rule['template_id']?'selected':'').'>'.e($t['title']).'</option>';
         echo '</select></label><label>خطوط (خالی: همه خطوط مجاز)<select multiple size="5" name="lines[]">';
         $chosen=json_decode($rule['line_filter'],true)?:[];
-        foreach($lines as $line)echo '<option value="'.e($line).'" '.(in_array($line,$chosen,true)?'selected':'').'>'.e($line).'</option>';
-        echo '</select></label><label><input type="checkbox" name="enabled" value="1" '.($rule['enabled']?'checked':'').'> فعال</label><label><input type="checkbox" name="confirm_enable" value="1"> ارسال خودکار با حساب شرکت را تأیید می‌کنم.</label><button>ذخیره قانون</button></form>';
+        sms_render_line_options($lines,$chosen);
+        echo '</select><small>خطوط بانک مرکزی و خطوط اختصاصی؛ گیرندگان فقط از پرونده‌های مجاز همین شرکت.</small></label><label><input type="checkbox" name="enabled" value="1" '.($rule['enabled']?'checked':'').'> فعال</label><label><input type="checkbox" name="confirm_enable" value="1"> ارسال خودکار با حساب شرکت را تأیید می‌کنم.</label><button>ذخیره قانون</button></form>';
         if($rule['id']&&$rule['enabled'])echo '<form method="post">'.csrf_field().'<input type="hidden" name="rule_id" value="'.(int)$rule['id'].'"><button name="action" value="disable_reminder">غیرفعال کردن فوری</button></form>';
     }
     echo '</section>';
