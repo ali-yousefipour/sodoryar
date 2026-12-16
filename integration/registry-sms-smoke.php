@@ -231,6 +231,7 @@ $budgetNow=new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran'));
 query('UPDATE company_sms_settings SET credit_rial=0 WHERE company_id=?',[$b]);
 smoke_assert(sms_budget_capacity($b,$budgetNow->format('Y-m-d H:i:s'),sms_settings_public($b))===0,'Zero credit permits reminder reservation');
 $input['confirm_enable']='1';$input['rule_id']=$rule;sms_reminder_save($b,$ub,$input);
+smoke_assert((int)query('SELECT enabled FROM sms_reminder_rules WHERE id=?',[$rule])->fetchColumn()===1,'Budget test requires enabled reminder');
 $occBefore=(int)query('SELECT COUNT(*) FROM sms_reminder_occurrences WHERE rule_id=?',[$rule])->fetchColumn();
 smoke_assert(sms_reminder_enqueue_rule($rule,$budgetNow)===0,'Budget-blocked reminder queued');
 smoke_assert((int)query('SELECT COUNT(*) FROM sms_reminder_occurrences WHERE rule_id=?',[$rule])->fetchColumn()===$occBefore,'Budget rejection consumed reminder occurrence');

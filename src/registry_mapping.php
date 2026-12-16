@@ -26,17 +26,17 @@ function registry_mapping_stage(string $kind,array $upload,string $reference):vo
     $ext=strtolower(pathinfo((string)$upload['name'],PATHINFO_EXTENSION));
     if(!in_array($ext,['csv','xlsx'],true))throw new RuntimeException('فقط XLSX یا CSV مجاز است.');
     $date=registry_import_reference($reference);
-    $rows=[];$header=null;$bytes=0;$line=0;
+    $rows=[];$header=null;$headerLine=0;$bytes=0;$line=0;
     foreach($ext==='csv'?registry_import_csv($path):registry_import_xlsx($path) as $row){
         if(++$line>registry_import_row_limit()+1||count($row)>100)throw new RuntimeException('تعداد ردیف یا ستون بیش از حد مجاز است.');
         // Preserve blank physical rows after the header so error exports retain source row numbers.
         if(!array_filter($row,fn($v)=>trim((string)$v)!=='')){if($header!==null)$rows[]=[];continue;}
         foreach($row as $v){if(!preg_match('//u',(string)$v)||strlen((string)$v)>10000)throw new RuntimeException('محتوای سلول نامعتبر یا طولانی است.');$bytes+=strlen((string)$v)+16;}
         if($bytes>8388608)throw new RuntimeException('حجم داده بازشده بیش از ظرفیت پیش‌نمایش است.');
-        if($header===null)$header=$row;else $rows[]=$row;
+        if($header===null){$header=$row;$headerLine=$line;}else $rows[]=$row;
     }
     if(!$header||!$rows)throw new RuntimeException('عنوان ستون یا داده‌ای یافت نشد.');
-    $_SESSION['registry_mapping_stage']=['kind'=>$kind,'header'=>$header,'rows'=>$rows,'reference'=>$date,'file_hash'=>hash_file('sha256',$path),'context'=>registry_import_context(),'token'=>bin2hex(random_bytes(24)),'expires'=>time()+900];
+    $_SESSION['registry_mapping_stage']=['kind'=>$kind,'header'=>$header,'header_line'=>$headerLine,'rows'=>$rows,'reference'=>$date,'file_hash'=>hash_file('sha256',$path),'context'=>registry_import_context(),'token'=>bin2hex(random_bytes(24)),'expires'=>time()+900];
 }
 function registry_mapping_current(string $kind):?array{
     $s=$_SESSION['registry_mapping_stage']??null;
@@ -53,6 +53,7 @@ function registry_mapping_rows(string $kind,array $stage,array $map):Generator {
         if(in_array((int)$v,$indices,true))throw new RuntimeException('هر ستون فقط برای یک فیلد مجاز است.');
         $indices[$field]=(int)$v;
     }
+    for($i=1;$i<(int)($stage['header_line']??1);$i++)yield [];
     yield array_keys($indices);
     foreach($stage['rows'] as $r){$out=[];foreach($indices as $i)$out[]=$r[$i]??'';yield $out;}
 }

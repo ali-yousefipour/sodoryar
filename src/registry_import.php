@@ -131,7 +131,13 @@ function registry_import_xlsx(string $path): Generator {
         if($zip->locateName('xl/worksheets/sheet1.xml')===false)throw new RuntimeException('برگه اول اکسل موجود نیست.');
         $line=0;
         foreach(registry_import_xml_elements($zip,'xl/worksheets/sheet1.xml','row',$partLimit) as $xp){
-            if(++$line>registry_import_row_limit()+1)throw new RuntimeException('تعداد ردیف‌های اکسل بیش از حد مجاز است.');
+            $rowNode=$xp->query('/*[local-name()="row"]')->item(0);
+            $physical=$rowNode?->getAttribute('r')??'';
+            if($physical==='')$target=$line+1;
+            elseif(!preg_match('/^[1-9][0-9]{0,6}$/D',$physical))throw new RuntimeException('شماره ردیف اکسل نامعتبر است.');
+            else $target=(int)$physical;
+            if($target<=$line||$target>registry_import_row_limit()+1)throw new RuntimeException('شماره ردیف تکراری، نامرتب یا بیش از حد مجاز است.');
+            while(++$line<$target)yield [];
             $row=[];
             foreach($xp->query('/*[local-name()="row"]/*[local-name()="c"]') as $c){
                 if($xp->query('./*[local-name()="f"]',$c)->length)throw new RuntimeException('فرمول در فایل ورودی مجاز نیست؛ ابتدا مقادیر ثابت را ذخیره کنید.');

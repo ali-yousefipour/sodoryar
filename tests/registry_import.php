@@ -32,3 +32,10 @@ try{
     check($count===10001,'Streaming 10001 rows');
     echo "Streaming OOXML 10001-row fixture passed.\n";
 }finally{@unlink($xlsx);putenv('REGISTRY_IMPORT_MAX_ROWS');}
+
+$sparse=tempnam(sys_get_temp_dir(),'registry-sparse-');
+try{
+    $z=new ZipArchive();check($z->open($sparse,ZipArchive::OVERWRITE)===true,'Sparse XLSX fixture');
+    $z->addFromString('xl/worksheets/sheet1.xml','<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="2"><c r="A2" t="inlineStr"><is><t>Header</t></is></c></row><row r="5"><c r="A5"><v>5</v></c></row></sheetData></worksheet>');$z->close();
+    check(iterator_to_array(registry_import_xlsx($sparse))===[[],['Header'],[],[],[5]],'Sparse XLSX row coordinates');
+}finally{@unlink($sparse);}
