@@ -58,6 +58,8 @@ require __DIR__ . '/_private/src/registry_import.php';
 require __DIR__ . '/_private/src/registry_import_page.php';
 require __DIR__ . '/_private/src/sms_settings.php';
 require __DIR__ . '/_private/src/sms_settings_page.php';
+require __DIR__ . '/_private/src/sms_center.php';
+require __DIR__ . '/_private/src/sms_center_page.php';
 
 /** Call inside an open transaction before disabling or demoting a company manager. */
 function lock_active_company_admins(int $tenant): int {
@@ -73,7 +75,7 @@ function archive_ready(string $table): bool {
 }
 
 $page = (string) ($_GET['page'] ?? 'dashboard');
-$valid = ['sms_settings','registry_import','expense_reports','expense_attachment','expenses','branches','branch_users','bank_accounts','login','logout','dashboard','companies','users','roles','customers','driver_account','payment_receipt','services','service_rate_history','invoices','invoice_manager','cashbox','periods','finance_health','reports','finance_center','receipt','bills','pos','commissions','templates','settings','activity','profile','driver_lookup','global_search','dashboard_detail','service_rate_quotes','user_preferences','user_photo','my_photo','template_logo'];
+$valid = ['sms_center','sms_settings','registry_import','expense_reports','expense_attachment','expenses','branches','branch_users','bank_accounts','login','logout','dashboard','companies','users','roles','customers','driver_account','payment_receipt','services','service_rate_history','invoices','invoice_manager','cashbox','periods','finance_health','reports','finance_center','receipt','bills','pos','commissions','templates','settings','activity','profile','driver_lookup','global_search','dashboard_detail','service_rate_quotes','user_preferences','user_photo','my_photo','template_logo'];
 if (!in_array($page, $valid, true)) { http_response_code(404); exit('صفحه پیدا نشد'); }
 if ($page==='user_photo') {
     if ($_SERVER['REQUEST_METHOD']!=='GET') { http_response_code(405); exit; }
@@ -305,6 +307,7 @@ try {
         $action = (string) ($_POST['action'] ?? '');
         if ($page==='registry_import') { require_permission('imports.view'); registry_import_post($action); }
         if ($page==='sms_settings') { require_permission('sms.settings.view'); sms_settings_post($action); }
+        if ($page==='sms_center') { sms_center_allowed(); sms_center_post($action); }
         if ($page==='finance_center' && in_array($action,['bank_statement_add','bank_match','bank_map_receipt'],true)) {
             match($action){'bank_statement_add'=>bank_statement_add($_POST),'bank_match'=>bank_match_statement($_POST),'bank_map_receipt'=>bank_map_legacy_receipt($_POST)};
             $_SESSION['flash']='عملیات تطبیق بانکی ثبت شد.';
@@ -1014,6 +1017,7 @@ if ($page === 'templates' || $page === 'settings') require_admin();
 if ($permission=module_page_permission($page)) require_permission($permission);
 if ($page==='registry_import') require_permission('imports.view');
 if ($page==='sms_settings') require_permission('sms.settings.view');
+if ($page==='sms_center') { sms_center_allowed(); tenant_id(); }
 if ($page === 'customers') require_permission('customers.view');
 if ($page==='driver_account') { require_permission('customers.view'); require_permission('invoices.view'); }
 if ($page==='invoice_manager') require_permission('invoices.view');
@@ -1039,6 +1043,7 @@ if ($page==='expenses' && in_array($_GET['export']??'',['pdf','print'],true) && 
 if ($page==='expenses' && ($_GET['export']??'')==='xlsx' && $tenant) {
     try { expense_export((int)$tenant); } catch(Throwable $ex) { error_log((string)$ex); $error=public_operation_error($ex); }
 }
+if ($page==='sms_center' && isset($_GET['export'])) { try { sms_center_export(); } catch(Throwable $ex) { $error=public_operation_error($ex); } }
 if ($page==='registry_import' && isset($_GET['export'])) { try { registry_import_export(); } catch(Throwable $ex) { $error=public_operation_error($ex); } }
 $companyName = $tenant ? (query('SELECT name FROM companies WHERE id=?',[$tenant])->fetchColumn() ?: '') : '';
 if ($page==='finance_center' && ($_GET['preset_export']??'')==='excel' && $tenant) {
@@ -1204,6 +1209,7 @@ if ($tenant) {
         $navItems[]=['pos','کارتخوان‌ها','pos','تنظیمات و پیکربندی'];
     }
 }
+if ($tenant && (can('sms.send')||can('sms.reports.view')||can('sms.settings.manage')||can('sms.templates.manage'))) $navItems[]=['sms_center','مرکز ارسال پیامک','activity','عملیات و صدور'];
 if (can('sms.settings.view')) $navItems[]=['sms_settings','تنظیمات وب‌سرویس پیامک','settings','تنظیمات و پیکربندی'];
 if (can('imports.view')) $navItems[]=['registry_import','ورود و به‌روزرسانی اطلاعات','drivers','تنظیمات و پیکربندی'];
 $navItems[]=['profile','پروفایل و امنیت','profile','حساب کاربری'];
@@ -1230,7 +1236,8 @@ $navGroup=null;
 <main class="content" id="mainContent" tabindex="-1">
 <?php if($flash): ?><div class="alert success"><?=e($flash)?></div><?php endif; ?>
 <?php if(isset($error)): ?><div class="alert error"><?=e($error)?></div><?php endif; ?>
-<?php if($page==='sms_settings'): render_sms_settings($tenant); ?>
+<?php if($page==='sms_center'): render_sms_center((int)$tenant); ?>
+<?php elseif($page==='sms_settings'): render_sms_settings($tenant); ?>
 <?php elseif($page==='registry_import'): render_registry_import(); ?>
 <?php elseif(is_super() && !$tenant && !in_array($page,['companies','profile'],true)): ?>
 <section class="dashboard-hero global-hero"><div><span class="hero-eyebrow">فرماندهی مجموعه</span><h1>داشبورد مدیریت کل صدوریار</h1><p>نمای تجمیعی شرکت‌ها، کاربران و عملیات مالی، بدون تغییر در استقلال اطلاعات شرکت‌ها</p></div><div class="hero-actions"><a class="hero-button" href="?page=companies">مدیریت شرکت‌ها</a><a class="hero-secondary" href="?page=profile">امنیت حساب مدیر کل</a></div></section>

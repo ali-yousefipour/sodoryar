@@ -197,6 +197,7 @@ function require_admin(): void {
 }
 function permission_catalog(): array {
     return [
+        'sms.send'=>'ارسال پیامک', 'sms.send_bulk'=>'ارسال گروهی پیامک', 'sms.templates.manage'=>'مدیریت قالب‌های پیامک', 'sms.schedules.manage'=>'زمان‌بندی ارسال پیامک', 'sms.reports.view'=>'گزارش پیامک شرکت',
         'sms.settings.view'=>'مشاهده تنظیمات پیامک', 'sms.settings.manage'=>'مدیریت حساب پیامک شرکت',
         'imports.view'=>'مشاهده مرکز ایمپورت', 'imports.execute'=>'اجرای ایمپورت بانک مشترک', 'imports.history.view'=>'مشاهده سوابق ایمپورت',
         'expenses.view'=>'مشاهده هزینه‌ها', 'expenses.create'=>'ثبت هزینه',
