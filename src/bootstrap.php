@@ -197,6 +197,7 @@ function require_admin(): void {
 }
 function permission_catalog(): array {
     return [
+        'sms.settings.view'=>'مشاهده تنظیمات پیامک', 'sms.settings.manage'=>'مدیریت حساب پیامک شرکت',
         'imports.view'=>'مشاهده مرکز ایمپورت', 'imports.execute'=>'اجرای ایمپورت بانک مشترک', 'imports.history.view'=>'مشاهده سوابق ایمپورت',
         'expenses.view'=>'مشاهده هزینه‌ها', 'expenses.create'=>'ثبت هزینه',
         'expenses.export'=>'خروجی هزینه‌ها',
@@ -244,14 +245,14 @@ function require_document_owner(int $ownerId): void {
 /** Permissions only for company managers; never delegate these to operators. */
 function operator_permission_assignable(string $permission): bool {
     return array_key_exists($permission,permission_catalog())
-        && !in_array($permission,['users.manage','roles.manage','cashbox.manage','cashbox.approve','periods.manage','finance.reconcile'],true);
+        && !in_array($permission,['users.manage','roles.manage','cashbox.manage','cashbox.approve','periods.manage','finance.reconcile','sms.settings.manage'],true);
 }
 function permission_groups(): array {
     $names=[
         'customers'=>'تاکسیرانان', 'services'=>'خدمات', 'invoices'=>'فاکتورها',
         'bills'=>'فیش‌ها و قبوض', 'reports'=>'گزارش‌های مالی', 'activity'=>'گزارش فعالیت‌ها',
         'commissions'=>'پورسانت', 'pos'=>'کارتخوان‌ها', 'cashbox'=>'صندوق و تسویه', 'periods'=>'دوره مالی', 'users'=>'کاربران',
-        'roles'=>'مدیریت نقش‌ها', 'expenses'=>'هزینه‌ها', 'imports'=>'ورود اطلاعات'
+        'roles'=>'مدیریت نقش‌ها', 'expenses'=>'هزینه‌ها', 'imports'=>'ورود اطلاعات', 'sms'=>'پیامک'
     ];
     $groups=[];
     foreach(permission_catalog() as $key=>$label) {
