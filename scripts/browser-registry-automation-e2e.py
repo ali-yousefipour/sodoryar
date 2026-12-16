@@ -20,7 +20,10 @@ def open_page(page,route):
 def register(page,prefix):
     open_page(page,"page=correspondence&box=registry")
     form=page.locator("form").filter(has=page.locator('input[name="action"][value="registry"]'))
-    form.locator('select[name="desk_user_id"]').select_option(label=f"CI E2E Manager {prefix[-1]}")
+    options=form.locator('select[name="desk_user_id"] option')
+    matches=options.filter(has_text=re.compile(r"CI\s+E[2۲٢]E\s+Manager\s+"+prefix[-1],re.I))
+    assert matches.count()==1, f"Expected one registry manager; options: {options.all_text_contents()}"
+    form.locator('select[name="desk_user_id"]').select_option(value=matches.first.get_attribute("value"))
     form.locator('input[name="prefix"]').fill(prefix)
     form.locator("button").click()
     page.wait_for_url("**/?page=correspondence")
