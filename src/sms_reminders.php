@@ -132,7 +132,7 @@ function render_sms_reminders(int $company):void {
         echo '</select></label><label>خطوط (خالی: همه خطوط مجاز)<select multiple size="5" name="lines[]">';
         $chosen=json_decode($rule['line_filter'],true)?:[];
         sms_render_line_options($lines,$chosen);
-        echo '</select><small>خطوط بانک مرکزی و خطوط اختصاصی؛ گیرندگان فقط از پرونده‌های مجاز همین شرکت.</small></label><label><input type="checkbox" name="enabled" value="1" '.($rule['enabled']?'checked':'').'> فعال</label><label><input type="checkbox" name="confirm_enable" value="1"> ارسال خودکار با حساب شرکت را تأیید می‌کنم.</label><button>ذخیره قانون</button></form>';
+        echo '</select><small>محدوده ارسال بر اساس دسترسی تعیین‌شده توسط مدیر کل است؛ پس از تغییر دسترسی، قانون باید دوباره تأیید و فعال شود.</small></label><label><input type="checkbox" name="enabled" value="1" '.($rule['enabled']?'checked':'').'> فعال</label><label><input type="checkbox" name="confirm_enable" value="1"> ارسال خودکار با حساب شرکت را تأیید می‌کنم.</label><button>ذخیره قانون</button></form>';
         if($rule['id']&&$rule['enabled'])echo '<form method="post">'.csrf_field().'<input type="hidden" name="rule_id" value="'.(int)$rule['id'].'"><button name="action" value="disable_reminder">غیرفعال کردن فوری</button></form>';
     }
     echo '</section>';
