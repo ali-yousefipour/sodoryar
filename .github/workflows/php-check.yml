@@ -36,6 +36,20 @@ jobs:
         run: node --check public/assets/app.js && node --check public/assets/table-experience.js && node --check public/assets/report-progress.js
       - name: Verify Persian number, money and Jalali date formatting
         run: php tests/locale-formatting.php
+      - name: Verify registry reference and document expiry filters
+        run: php tests/registry_reference.php
+      - name: Verify rich correspondence HTML allowlist
+        run: php tests/correspondence_rich.php && node --check public/assets/correspondence-editor.js
+      - name: Verify correspondence validation
+        run: php tests/correspondence.php
+      - name: Verify SMS audience, templates and segmentation (offline)
+        run: php tests/sms_center.php
+      - name: Verify SMS credentials and provider contracts (offline)
+        run: php tests/sms_settings.php
+      - name: Verify registry column mapping
+        run: php tests/registry_mapping.php
+      - name: Verify shared registry import contracts
+        run: php tests/registry_import.php
       - name: Verify required driver mobile normalization
         run: php tests/invoice-driver-mobile.php
       - name: Verify Persian national-ID inputs for invoices and central drivers

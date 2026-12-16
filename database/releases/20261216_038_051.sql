@@ -1,0 +1,456 @@
+-- Sodoryar: apply only to a verified backup/restore of the intended database, with migrations 001–037 already installed.
+-- This bundle is additive, not a data reset. DDL is not transactionally reversible in MariaDB.
+
+-- database/migrations/038_registry_import.sql
+-- Shared reference import history. Does not alter tenant customers or financial records.
+CREATE TABLE IF NOT EXISTS registry_import_state (
+ dataset VARCHAR(32) PRIMARY KEY,
+ reference_date DATE NULL,
+ last_job_id BIGINT UNSIGNED NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+INSERT IGNORE INTO registry_import_state(dataset) VALUES ('drivers');
+CREATE TABLE IF NOT EXISTS registry_import_jobs (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ dataset VARCHAR(32) NOT NULL,
+ company_id BIGINT UNSIGNED NULL,
+ actor_id BIGINT UNSIGNED NOT NULL,
+ reference_date DATE NOT NULL,
+ file_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ content_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ processed INT UNSIGNED NOT NULL,
+ inserted_count INT UNSIGNED NOT NULL,
+ updated_count INT UNSIGNED NOT NULL,
+ unchanged_count INT UNSIGNED NOT NULL,
+ invalid_count INT UNSIGNED NOT NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE KEY uq_registry_content(dataset,content_hash),
+ KEY idx_registry_file(dataset,file_hash),
+ KEY idx_registry_time(dataset,created_at),
+ CONSTRAINT fk_registry_import_company FOREIGN KEY(company_id) REFERENCES companies(id),
+ CONSTRAINT fk_registry_import_actor FOREIGN KEY(actor_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS registry_import_changes (
+ job_id BIGINT UNSIGNED NOT NULL,
+ national_code CHAR(10) NOT NULL,
+ before_data JSON NULL,
+ after_data JSON NOT NULL,
+ PRIMARY KEY(job_id,national_code),
+ CONSTRAINT fk_registry_import_change_job FOREIGN KEY(job_id) REFERENCES registry_import_jobs(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- database/migrations/039_company_sms_settings.sql
+-- Tenant-bound SMS credentials. No credentials or operational data in this migration.
+CREATE TABLE IF NOT EXISTS company_sms_settings (
+ company_id BIGINT UNSIGNED PRIMARY KEY,
+ provider VARCHAR(32) NOT NULL DEFAULT 'negin',
+ enabled TINYINT(1) NOT NULL DEFAULT 0,
+ secret_envelope TEXT NOT NULL,
+ expected_line VARCHAR(64) NULL,
+ revision BIGINT UNSIGNED NOT NULL DEFAULT 1,
+ connection_status ENUM('unchecked','checking','verified','failed') NOT NULL DEFAULT 'unchecked',
+ provider_line VARCHAR(160) NULL,
+ credit_rial BIGINT UNSIGNED NULL,
+ last_check_at DATETIME NULL,
+ last_attempt_at DATETIME NULL,
+ updated_by BIGINT UNSIGNED NOT NULL,
+ updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ CONSTRAINT fk_company_sms_company FOREIGN KEY(company_id) REFERENCES companies(id),
+ CONSTRAINT fk_company_sms_actor FOREIGN KEY(updated_by) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- database/migrations/040_sms_center.sql
+-- Durable, tenant-scoped SMS campaigns and queue.
+CREATE TABLE IF NOT EXISTS sms_templates (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ company_id BIGINT UNSIGNED NOT NULL,
+ title VARCHAR(160) NOT NULL,
+ body TEXT NOT NULL,
+ archived_at DATETIME NULL,
+ created_by BIGINT UNSIGNED NOT NULL,
+ updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ KEY idx_sms_template_company(company_id,archived_at),
+ CONSTRAINT fk_sms_template_company FOREIGN KEY(company_id) REFERENCES companies(id),
+ CONSTRAINT fk_sms_template_actor FOREIGN KEY(created_by) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS sms_campaigns (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ company_id BIGINT UNSIGNED NOT NULL,
+ actor_id BIGINT UNSIGNED NOT NULL,
+ settings_revision BIGINT UNSIGNED NOT NULL,
+ request_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ kind ENUM('normal','excel','test','taxi_license','operation_license','insurance','inspection') NOT NULL,
+ audience_mode VARCHAR(24) NOT NULL,
+ requires_schedule TINYINT(1) NOT NULL DEFAULT 0,
+ title VARCHAR(160) NOT NULL,
+ template_body TEXT NOT NULL,
+ recipient_count INT UNSIGNED NOT NULL,
+ segment_count INT UNSIGNED NOT NULL,
+ scheduled_at DATETIME NOT NULL,
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE KEY uq_sms_campaign_request(company_id,request_key),
+ UNIQUE KEY uq_sms_campaign_tenant_id(id,company_id),
+ KEY idx_sms_campaign_company_time(company_id,scheduled_at),
+ CONSTRAINT fk_sms_campaign_company FOREIGN KEY(company_id) REFERENCES companies(id),
+ CONSTRAINT fk_sms_campaign_actor FOREIGN KEY(actor_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS sms_queue (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ company_id BIGINT UNSIGNED NOT NULL,
+ campaign_id BIGINT UNSIGNED NOT NULL,
+ mobile CHAR(11) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ message TEXT NOT NULL,
+ document_guard JSON NULL,
+ segments SMALLINT UNSIGNED NOT NULL,
+ status ENUM('queued','processing','accepted','delivered','delivery_failed','failed','unknown','cancelled') NOT NULL DEFAULT 'queued',
+ scheduled_at DATETIME NOT NULL,
+ started_at DATETIME NULL,
+ finished_at DATETIME NULL,
+ provider_id VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL,
+ provider_code INT NULL,
+ last_delivery_check DATETIME NULL,
+ UNIQUE KEY uq_sms_campaign_mobile(campaign_id,mobile),
+ KEY idx_sms_queue_due(status,scheduled_at,company_id),
+ KEY idx_sms_company_status(company_id,status,scheduled_at),
+ KEY idx_sms_company_started(company_id,started_at),
+ KEY idx_sms_company_mobile(company_id,mobile,status,campaign_id),
+ KEY idx_sms_delivery(status,last_delivery_check),
+ CONSTRAINT fk_sms_queue_campaign FOREIGN KEY(campaign_id,company_id) REFERENCES sms_campaigns(id,company_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS sms_delivery_logs (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ queue_id BIGINT UNSIGNED NOT NULL,
+ status VARCHAR(24) NOT NULL,
+ provider_code INT NULL,
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ KEY idx_sms_delivery_queue(queue_id,created_at),
+ CONSTRAINT fk_sms_delivery_queue FOREIGN KEY(queue_id) REFERENCES sms_queue(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- database/migrations/041_correspondence_core.sql
+-- Correspondence core: explicit per-user mailbox grants, independent of financial access.
+CREATE TABLE IF NOT EXISTS correspondence_registries (
+ scope_key VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+ desk_user_id BIGINT UNSIGNED NOT NULL,
+ prefix VARCHAR(24) NOT NULL,
+ FOREIGN KEY(desk_user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS correspondence_sequences (
+ scope_key VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ registry_year SMALLINT UNSIGNED NOT NULL,
+ last_number BIGINT UNSIGNED NOT NULL DEFAULT 0,
+ PRIMARY KEY(scope_key,registry_year)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS correspondences (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ sender_scope VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ created_by BIGINT UNSIGNED NOT NULL,
+ subject VARCHAR(250) NOT NULL,
+ body MEDIUMTEXT NOT NULL,
+ priority ENUM('normal','urgent') NOT NULL DEFAULT 'normal',
+ confidentiality ENUM('normal','confidential') NOT NULL DEFAULT 'normal',
+ status ENUM('draft','pending','approved','issued','voided') NOT NULL DEFAULT 'draft',
+ number VARCHAR(100) NULL,
+ revision INT UNSIGNED NOT NULL DEFAULT 1,
+ due_at DATE NULL,
+ related_id BIGINT UNSIGNED NULL,
+ issued_at DATETIME NULL,
+ issued_by BIGINT UNSIGNED NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ UNIQUE KEY uq_correspondence_number(sender_scope,number),
+ KEY idx_correspondence_sender(sender_scope,created_by,status,updated_at),
+ FOREIGN KEY(created_by) REFERENCES users(id),
+ FOREIGN KEY(issued_by) REFERENCES users(id),
+ FOREIGN KEY(related_id) REFERENCES correspondences(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS correspondence_recipients (
+ correspondence_id BIGINT UNSIGNED NOT NULL,
+ recipient_scope VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ recipient_user_id BIGINT UNSIGNED NOT NULL,
+ recipient_kind ENUM('to','cc') NOT NULL,
+ PRIMARY KEY(correspondence_id,recipient_scope,recipient_user_id),
+ FOREIGN KEY(correspondence_id) REFERENCES correspondences(id),
+ FOREIGN KEY(recipient_user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS correspondence_mailbox (
+ correspondence_id BIGINT UNSIGNED NOT NULL,
+ scope_key VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ user_id BIGINT UNSIGNED NOT NULL,
+ access_kind ENUM('sender','recipient','approver','referral') NOT NULL,
+ read_at DATETIME NULL,
+ archived_at DATETIME NULL,
+ deleted_at DATETIME NULL,
+ starred TINYINT(1) NOT NULL DEFAULT 0,
+ PRIMARY KEY(correspondence_id,scope_key,user_id),
+ KEY idx_correspondence_mailbox(scope_key,user_id,deleted_at,archived_at,read_at),
+ FOREIGN KEY(correspondence_id) REFERENCES correspondences(id),
+ FOREIGN KEY(user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS correspondence_approvals (
+ correspondence_id BIGINT UNSIGNED NOT NULL,
+ revision INT UNSIGNED NOT NULL,
+ step_number SMALLINT UNSIGNED NOT NULL,
+ approver_id BIGINT UNSIGNED NOT NULL,
+ decision ENUM('waiting','approved','rejected') NOT NULL DEFAULT 'waiting',
+ decided_at DATETIME NULL,
+ reason VARCHAR(1000) NULL,
+ PRIMARY KEY(correspondence_id,revision,step_number),
+ FOREIGN KEY(correspondence_id) REFERENCES correspondences(id),
+ FOREIGN KEY(approver_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS correspondence_events (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ correspondence_id BIGINT UNSIGNED NOT NULL,
+ scope_key VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ actor_id BIGINT UNSIGNED NOT NULL,
+ event_type VARCHAR(32) NOT NULL,
+ visibility ENUM('shared','internal','personal') NOT NULL,
+ detail TEXT NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ KEY idx_correspondence_events(correspondence_id,id),
+ FOREIGN KEY(correspondence_id) REFERENCES correspondences(id),
+ FOREIGN KEY(actor_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS correspondence_referrals (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ correspondence_id BIGINT UNSIGNED NOT NULL,
+ scope_key VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ from_user BIGINT UNSIGNED NOT NULL,
+ to_user BIGINT UNSIGNED NOT NULL,
+ instruction VARCHAR(1000) NOT NULL,
+ due_at DATE NULL,
+ completed_at DATETIME NULL,
+ result_text VARCHAR(1000) NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ KEY idx_correspondence_referral(scope_key,to_user,completed_at,due_at),
+ FOREIGN KEY(correspondence_id) REFERENCES correspondences(id),
+ FOREIGN KEY(from_user) REFERENCES users(id),
+ FOREIGN KEY(to_user) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS correspondence_versions (
+ correspondence_id BIGINT UNSIGNED NOT NULL,
+ revision INT UNSIGNED NOT NULL,
+ snapshot_json MEDIUMTEXT NOT NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(correspondence_id,revision),
+ FOREIGN KEY(correspondence_id) REFERENCES correspondences(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- database/migrations/042_registry_reference.sql
+-- Central reference records, independent of tenant ownership and financial data.
+INSERT IGNORE INTO registry_import_state(dataset) VALUES ('vehicles'),('taxi_license'),('operation_license'),('insurance'),('inspection');
+CREATE TABLE IF NOT EXISTS registry_reference_records (
+ dataset VARCHAR(32) NOT NULL,
+ identity_key VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ national_code CHAR(10) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ vin VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL,
+ chassis VARCHAR(60) CHARACTER SET ascii COLLATE ascii_bin NULL,
+ plate VARCHAR(80) NULL,
+ vehicle_model VARCHAR(120) NULL,
+ document_number VARCHAR(100) NULL,
+ issue_date DATE NULL,
+ expiry_date DATE NULL,
+ expiry_quality ENUM('valid','missing','invalid') NOT NULL DEFAULT 'missing',
+ expiry_raw VARCHAR(80) NULL,
+ reference_date DATE NOT NULL,
+ updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ PRIMARY KEY(dataset,identity_key),
+ KEY idx_registry_ref_owner(dataset,national_code),
+ KEY idx_registry_ref_expiry(dataset,expiry_quality,expiry_date),
+ UNIQUE KEY uq_registry_ref_chassis(dataset,chassis),
+ UNIQUE KEY uq_registry_ref_vin(dataset,vin)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS registry_reference_changes (
+ job_id BIGINT UNSIGNED NOT NULL,
+ identity_key VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ before_data JSON NULL,
+ after_data JSON NOT NULL,
+ PRIMARY KEY(job_id,identity_key),
+ FOREIGN KEY(job_id) REFERENCES registry_import_jobs(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- database/migrations/043_correspondence_attachments.sql
+-- Private attachments, bounded size, explicit letter authorization for downloads.
+CREATE TABLE IF NOT EXISTS correspondence_attachments (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ correspondence_id BIGINT UNSIGNED NOT NULL,
+ original_name VARCHAR(255) NOT NULL,
+ mime_type VARCHAR(120) NOT NULL,
+ byte_size INT UNSIGNED NOT NULL,
+ sha256 CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ file_data MEDIUMBLOB NOT NULL,
+ uploaded_by BIGINT UNSIGNED NOT NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE KEY uq_correspondence_attachment(correspondence_id,sha256),
+ FOREIGN KEY(correspondence_id) REFERENCES correspondences(id),
+ FOREIGN KEY(uploaded_by) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- database/migrations/044_registry_reversal.sql
+-- Audited reversal of the most recent import; never reduce the source-date watermark.
+CREATE TABLE IF NOT EXISTS registry_import_reversals (
+ job_id BIGINT UNSIGNED PRIMARY KEY,
+ actor_id BIGINT UNSIGNED NOT NULL,
+ reason VARCHAR(1000) NOT NULL,
+ reversed_count INT UNSIGNED NOT NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(job_id) REFERENCES registry_import_jobs(id),
+ FOREIGN KEY(actor_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- database/migrations/045_sms_reminders.sql
+-- Explicit opt-in reminder rules and one idempotent occurrence per rule/document/expiry.
+CREATE TABLE IF NOT EXISTS sms_reminder_rules (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ company_id BIGINT UNSIGNED NOT NULL,
+ actor_id BIGINT UNSIGNED NOT NULL,
+ template_id BIGINT UNSIGNED NOT NULL,
+ kind ENUM('taxi_license','operation_license','insurance','inspection') NOT NULL,
+ days_before SMALLINT NOT NULL,
+ send_time TIME NOT NULL,
+ line_filter JSON NOT NULL,
+ daily_limit SMALLINT UNSIGNED NOT NULL DEFAULT 100,
+ enabled TINYINT(1) NOT NULL DEFAULT 0,
+ revision INT UNSIGNED NOT NULL DEFAULT 1,
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ KEY idx_sms_reminder_enabled(enabled,company_id,id),
+ FOREIGN KEY(company_id) REFERENCES companies(id),
+ FOREIGN KEY(actor_id) REFERENCES users(id),
+ FOREIGN KEY(template_id) REFERENCES sms_templates(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS sms_reminder_occurrences (
+ rule_id BIGINT UNSIGNED NOT NULL,
+ identity_key VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ expiry_date DATE NOT NULL,
+ campaign_id BIGINT UNSIGNED NOT NULL,
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(rule_id,identity_key,expiry_date),
+ FOREIGN KEY(rule_id) REFERENCES sms_reminder_rules(id),
+ FOREIGN KEY(campaign_id) REFERENCES sms_campaigns(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- database/migrations/046_correspondence_organization.sql
+-- Organizational metadata and explicit issuance assignment.
+CREATE TABLE IF NOT EXISTS organization_units (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ scope_key VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ name VARCHAR(150) NOT NULL,
+ parent_id BIGINT UNSIGNED NULL,
+ manager_id BIGINT UNSIGNED NULL,
+ deputy_id BIGINT UNSIGNED NULL,
+ UNIQUE KEY uq_org_unit_name(scope_key,name),
+ UNIQUE KEY uq_org_unit_scope(id,scope_key),
+ FOREIGN KEY(parent_id,scope_key) REFERENCES organization_units(id,scope_key),
+ FOREIGN KEY(manager_id) REFERENCES users(id),
+ FOREIGN KEY(deputy_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS organization_positions (
+ scope_key VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ user_id BIGINT UNSIGNED NOT NULL,
+ unit_id BIGINT UNSIGNED NOT NULL,
+ title VARCHAR(150) NOT NULL,
+ PRIMARY KEY(scope_key,user_id),
+ KEY idx_org_position_unit(unit_id,scope_key),
+ FOREIGN KEY(unit_id,scope_key) REFERENCES organization_units(id,scope_key),
+ FOREIGN KEY(user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS correspondence_issuers (
+ correspondence_id BIGINT UNSIGNED NOT NULL,
+ revision INT UNSIGNED NOT NULL,
+ user_id BIGINT UNSIGNED NOT NULL,
+ PRIMARY KEY(correspondence_id,revision),
+ FOREIGN KEY(correspondence_id) REFERENCES correspondences(id),
+ FOREIGN KEY(user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- database/migrations/047_registry_import_queue.sql
+CREATE TABLE IF NOT EXISTS registry_import_queue (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ dataset VARCHAR(32) NOT NULL,
+ company_id BIGINT UNSIGNED NULL,
+ actor_id BIGINT UNSIGNED NOT NULL,
+ actor_auth_version BIGINT UNSIGNED NOT NULL,
+ request_key CHAR(48) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+ payload MEDIUMTEXT NULL,
+ status ENUM('queued','processing','completed','failed','cancelled') NOT NULL DEFAULT 'queued',
+ processed_count INT UNSIGNED NOT NULL DEFAULT 0,
+ job_id BIGINT UNSIGNED NULL,
+ error_message VARCHAR(500) NULL,
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ started_at DATETIME NULL,
+ finished_at DATETIME NULL,
+ KEY idx_registry_queue_due(status,id),
+ KEY idx_registry_queue_dataset(dataset,status),
+ KEY idx_registry_queue_actor(company_id,actor_id,id),
+ FOREIGN KEY(company_id) REFERENCES companies(id),
+ FOREIGN KEY(actor_id) REFERENCES users(id),
+ FOREIGN KEY(job_id) REFERENCES registry_import_jobs(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- database/migrations/048_correspondence_rich_notifications.sql
+-- Versioned rich content separate from searchable plain text.
+CREATE TABLE IF NOT EXISTS correspondence_rich_content (
+ correspondence_id BIGINT UNSIGNED PRIMARY KEY,
+ html MEDIUMTEXT NOT NULL,
+ FOREIGN KEY(correspondence_id) REFERENCES correspondences(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS correspondence_notifications (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ correspondence_id BIGINT UNSIGNED NOT NULL,
+ scope_key VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ user_id BIGINT UNSIGNED NOT NULL,
+ event_kind VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ event_key VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ read_at DATETIME NULL,
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE KEY uq_correspondence_notice(scope_key,user_id,event_key),
+ KEY idx_correspondence_notice_user(scope_key,user_id,read_at,id),
+ FOREIGN KEY(correspondence_id) REFERENCES correspondences(id),
+ FOREIGN KEY(user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- database/migrations/049_sms_reminder_policy.sql
+CREATE TABLE IF NOT EXISTS sms_reminder_policy (
+ rule_id BIGINT UNSIGNED PRIMARY KEY,
+ minimum_gap_days SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+ FOREIGN KEY(rule_id) REFERENCES sms_reminder_rules(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- database/migrations/050_correspondence_org_archive.sql
+-- Scoped organizational archive, independent of personal mailbox archive/trash.
+CREATE TABLE IF NOT EXISTS correspondence_archive_folders (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ scope_key VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ name VARCHAR(150) NOT NULL,
+ created_by BIGINT UNSIGNED NOT NULL,
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE KEY uq_archive_folder(scope_key,name),
+ UNIQUE KEY uq_archive_folder_scope(id,scope_key),
+ FOREIGN KEY(created_by) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS correspondence_archive_entries (
+ scope_key VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ correspondence_id BIGINT UNSIGNED NOT NULL,
+ folder_id BIGINT UNSIGNED NOT NULL,
+ archived_by BIGINT UNSIGNED NOT NULL,
+ archived_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(scope_key,correspondence_id),
+ KEY idx_correspondence_archive_folder(folder_id,scope_key),
+ FOREIGN KEY(folder_id,scope_key) REFERENCES correspondence_archive_folders(id,scope_key),
+ FOREIGN KEY(correspondence_id) REFERENCES correspondences(id),
+ FOREIGN KEY(archived_by) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- database/migrations/051_sms_budget.sql
+-- Optional company-approved maximum SMS expenditure; amounts in rial.
+CREATE TABLE IF NOT EXISTS company_sms_budget (
+ company_id BIGINT UNSIGNED PRIMARY KEY,
+ enabled TINYINT(1) NOT NULL DEFAULT 0,
+ segment_ceiling_rial INT UNSIGNED NOT NULL,
+ daily_ceiling_rial BIGINT UNSIGNED NOT NULL,
+ updated_by BIGINT UNSIGNED NOT NULL,
+ updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ FOREIGN KEY(company_id) REFERENCES companies(id),
+ FOREIGN KEY(updated_by) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

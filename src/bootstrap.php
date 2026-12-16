@@ -197,6 +197,10 @@ function require_admin(): void {
 }
 function permission_catalog(): array {
     return [
+        'automation.manage_archive'=>'مدیریت بایگانی سازمانی', 'automation.manage_organization'=>'مدیریت ساختار سازمانی', 'automation.view_reports'=>'گزارش تجمیعی مکاتبات', 'automation.view'=>'مشاهده کارتابل', 'automation.create'=>'ایجاد نامه', 'automation.send_internal'=>'ارسال داخلی', 'automation.send_external'=>'ارسال بین شرکتی', 'automation.receive'=>'دریافت نامه', 'automation.refer'=>'ارجاع نامه', 'automation.approve'=>'تأیید نامه', 'automation.sign'=>'تأیید داخلی و صدور نامه', 'automation.archive'=>'بایگانی شخصی', 'automation.delete'=>'حذف شخصی', 'automation.restore'=>'بازیابی نامه', 'automation.manage_registry'=>'مدیریت دبیرخانه', 'automation.view_confidential'=>'مشاهده نامه محرمانه مجاز',
+        'sms.reminders.manage'=>'مدیریت یادآوری خودکار مدارک', 'sms.send'=>'ارسال پیامک', 'sms.send_bulk'=>'ارسال گروهی پیامک', 'sms.templates.manage'=>'مدیریت قالب‌های پیامک', 'sms.schedules.manage'=>'زمان‌بندی ارسال پیامک', 'sms.reports.view'=>'گزارش پیامک شرکت',
+        'sms.settings.view'=>'مشاهده تنظیمات پیامک', 'sms.settings.manage'=>'مدیریت حساب پیامک شرکت',
+        'imports.rollback'=>'بازیابی بانک مشترک (مدیر کل)', 'imports.view'=>'مشاهده مرکز ایمپورت', 'imports.execute'=>'اجرای ایمپورت بانک مشترک', 'imports.history.view'=>'مشاهده سوابق ایمپورت',
         'expenses.view'=>'مشاهده هزینه‌ها', 'expenses.create'=>'ثبت هزینه',
         'expenses.export'=>'خروجی هزینه‌ها',
         'customers.view'=>'مشاهده تاکسیرانان', 'customers.create'=>'ثبت تاکسیران',
@@ -243,14 +247,14 @@ function require_document_owner(int $ownerId): void {
 /** Permissions only for company managers; never delegate these to operators. */
 function operator_permission_assignable(string $permission): bool {
     return array_key_exists($permission,permission_catalog())
-        && !in_array($permission,['users.manage','roles.manage','cashbox.manage','cashbox.approve','periods.manage','finance.reconcile'],true);
+        && !in_array($permission,['users.manage','roles.manage','cashbox.manage','cashbox.approve','periods.manage','finance.reconcile','sms.settings.manage','automation.manage_registry','automation.manage_organization','automation.manage_archive','imports.rollback'],true);
 }
 function permission_groups(): array {
     $names=[
         'customers'=>'تاکسیرانان', 'services'=>'خدمات', 'invoices'=>'فاکتورها',
         'bills'=>'فیش‌ها و قبوض', 'reports'=>'گزارش‌های مالی', 'activity'=>'گزارش فعالیت‌ها',
         'commissions'=>'پورسانت', 'pos'=>'کارتخوان‌ها', 'cashbox'=>'صندوق و تسویه', 'periods'=>'دوره مالی', 'users'=>'کاربران',
-        'roles'=>'مدیریت نقش‌ها', 'expenses'=>'هزینه‌ها'
+        'roles'=>'مدیریت نقش‌ها', 'expenses'=>'هزینه‌ها', 'imports'=>'ورود اطلاعات', 'sms'=>'پیامک', 'automation'=>'اتوماسیون اداری'
     ];
     $groups=[];
     foreach(permission_catalog() as $key=>$label) {

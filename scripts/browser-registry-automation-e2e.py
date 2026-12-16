@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Exercise new screens through real PHP sessions; never send real SMS."""
+import importlib.util
+import pathlib
+import re
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from playwright.sync_api import expect, sync_playwright
+
+spec=importlib.util.spec_from_file_location("financial_e2e",pathlib.Path(__file__).with_name("browser-financial-e2e.py"))
+financial=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(financial)
+ORIGIN,OUTPUT=financial.ORIGIN,financial.OUTPUT
+
+def open_page(page,route):
+    response=page.goto(f"{ORIGIN}/?{route}",wait_until="domcontentloaded")
+    assert response and response.status==200, f"Unexpected response on {route}"
+    assert not page.get_by_text("Fatal error",exact=False).count(),f"PHP error on {route}"
+
+def register(page,prefix):
+    open_page(page,"page=correspondence&box=registry")
+    form=page.locator("form").filter(has=page.locator('input[name="action"][value="registry"]'))
+    options=form.locator('select[name="desk_user_id"] option')
+    matches=options.filter(has_text=re.compile(r"CI\s+E[2۲٢]E\s+Manager\s+"+prefix[-1],re.I))
+    assert matches.count()==1, f"Expected one registry manager; options: {options.all_text_contents()}"
+    form.locator('select[name="desk_user_id"]').select_option(value=matches.first.get_attribute("value"))
+    form.locator('input[name="prefix"]').fill(prefix)
+    form.locator("button").click()
+    page.wait_for_url("**/?page=correspondence")
+
+def main():
+    with sync_playwright() as pw:
+        browser=pw.chromium.launch(headless=True,args=["--no-sandbox","--disable-dev-shm-usage"])
+        ca,a=financial.log_in(browser,"ci_manager_a")
+        cb,b=financial.log_in(browser,"ci_manager_b")
+        a.set_viewport_size({"width":1440,"height":900})
+        b.set_viewport_size({"width":390,"height":844})
+        responsive_routes=[("page=registry_import","ورود و به‌روزرسانی اطلاعات","registry-import"),("page=registry_reference&kind=insurance","بیمه","registry-insurance"),("page=sms_settings","تنظیمات وب‌سرویس پیامک","sms-settings"),("page=sms_center","مرکز ارسال پیامک","sms-center"),("page=correspondence","اتوماسیون اداری","correspondence")]
+        for route,title,artifact in responsive_routes:
+            open_page(a,route)
+            expect(a.get_by_role("heading",name=title,exact=True).first).to_be_visible()
+            for width in (360,390,768,1024,1440,1920):
+                a.set_viewport_size({"width":width,"height":900})
+                assert a.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"),f"{artifact} viewport overflow {width}"
+                if width in (390,1440):a.screenshot(path=str(OUTPUT/f"{artifact}-{width}.png"),full_page=True)
+        # No account or worker is configured for the disposable financial fixture.
+        open_page(a,"page=registry_reference&kind=insurance")
+        form=a.locator("form").filter(has=a.locator('input[name="action"][value="preview"]'))
+        form.locator('input[name="reference_date"]').fill(datetime.now(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d"))
+        prefix="001234567"
+        checksum=sum(int(x)*(10-i) for i,x in enumerate(prefix))%11
+        code=prefix+str(checksum if checksum<2 else 11-checksum)
+        csv=f"Identifier,Vehicle,Policy,Expires\n{code},1HGCM82633A004353,CI-INSURANCE,2090-01-01\n"
+        form.locator('input[type="file"]').set_input_files({"name":"mapping.csv","mimeType":"text/csv","buffer":csv.encode()})
+        form.locator("button").click()
+        expect(a.locator('select[name="mapping[national_code]"]')).to_be_visible()
+        for key,value in {"national_code":"0","vin":"1","document_number":"2","expiry_date":"3"}.items():
+            a.locator(f'select[name="mapping[{key}]"]').select_option(value)
+        a.locator('button[value="map_columns"]').click()
+        expect(a.locator('button[value="apply"]')).to_be_visible()
+        a.locator('button[value="apply"]').click()
+        expect(a.get_by_text("آخرین ایمپورت موفق:",exact=False).first).to_be_visible()
+        open_page(b,"page=registry_reference&kind=insurance")
+        expect(b.get_by_text("آخرین ایمپورت موفق:",exact=False).first).not_to_contain_text("ثبت نشده")
+        register(a,"E2EA")
+        register(b,"E2EB")
+        open_page(a,"page=correspondence&box=new")
+        form=a.locator("form").filter(has=a.locator('input[name="action"][value="save"]'))
+        form.locator('input[name="subject"]').fill("CI rich cross-company letter")
+        editor=form.locator("[data-letter-content]")
+        expect(editor).to_be_visible()
+        editor.fill("نامه آزمایشی بین شرکت‌ها")
+        dest=form.locator('select[name="to[]"] option').filter(has_text=re.compile(r"^دبیرخانه "))
+        # Fixture has multiple companies; choose the named company B using the recipient label from its own settings.
+        choices=dest.all_text_contents()
+        selected=next((label for label in choices if re.search(r"(?:Tenant B|CI.*B|شرکت.*ب)",label,re.I)),None)
+        if selected is None:
+            raise AssertionError(f"No B registry choice: {choices}")
+        form.locator('select[name="to[]"]').select_option(label=selected)
+        form.locator("button",has_text="ذخیره پیش‌نویس").click()
+        a.wait_for_url(re.compile(r"page=correspondence&id=\d+"))
+        letter_id=re.search(r"id=(\d+)",a.url).group(1)
+        open_page(b,f"page=correspondence&id={letter_id}")
+        expect(b.get_by_text("نامه یافت نشد یا در محدوده دسترسی شما نیست.",exact=True)).to_be_visible()
+        a.locator('button[value="submit"]').click()
+        expect(a.locator('button[value="issue"]')).to_be_visible()
+        a.locator('button[value="issue"]').click()
+        expect(a.get_by_text("CI rich cross-company letter",exact=True)).to_be_visible()
+        open_page(b,f"page=correspondence&id={letter_id}")
+        expect(b.get_by_text("نامه آزمایشی بین شرکت‌ها",exact=True)).to_be_visible()
+        for width in (360,390,768,1024,1440,1920):
+            b.set_viewport_size({"width":width,"height":844})
+            assert b.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"),f"Correspondence viewport overflow {width}"
+        pdf=b.request.get(f"{ORIGIN}/?page=correspondence&id={letter_id}&export=pdf")
+        assert pdf.ok and pdf.body().startswith(b"%PDF"),"PDF export failed"
+        docx=b.request.get(f"{ORIGIN}/?page=correspondence&id={letter_id}&export=docx")
+        assert docx.ok and docx.body().startswith(b"PK"),"DOCX export failed"
+        b.screenshot(path=str(OUTPUT/"correspondence-issued.png"),full_page=True)
+        open_page(a,f"page=correspondence&id={letter_id}")
+        expect(a.get_by_role("heading",name="وضعیت دریافت و مشاهده گیرندگان")).to_be_visible()
+        co,o=financial.log_in(browser,"ci_expense_none")
+        response=o.goto(f"{ORIGIN}/?page=correspondence")
+        assert response and response.status==403,"Unauthorized operator accessed automation"
+        co.close();cb.close();ca.close();browser.close()
+    print("Registry mapping, shared visibility, real correspondence workflow, exports and route RBAC passed.")
+
+if __name__=="__main__":
+    main()

@@ -80,9 +80,16 @@ jobs:
       - name: Verify expense migrations and financial isolation
         run: php integration/expense-ledger-smoke.php
       - name: Install MariaDB client for isolated backup and recovery verification
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq mariadb-client
+        run: |
+          if ! command -v mariadb-dump >/dev/null; then
+            sudo apt-get update -qq -o Acquire::Retries=3 || true
+            sudo apt-get install -y -qq -o Acquire::Retries=3 mariadb-client
+          fi
+          command -v mariadb-dump
       - name: Verify complete restore and financial checksums on disposable database
         run: bash scripts/verify-disposable-restore.sh
+      - name: Verify shared registry and SMS isolation using mock provider
+        run: php integration/registry-sms-smoke.php
       - name: Set up Python for isolated financial browser E2E
         uses: actions/setup-python@v5
         with:
@@ -119,6 +126,7 @@ jobs:
           fi
           python scripts/browser-financial-e2e.py
           python scripts/browser-expense-ledger-e2e.py
+          python scripts/browser-registry-automation-e2e.py
       - name: Save disposable browser QA screenshots and print sample
         if: always()
         uses: actions/upload-artifact@v4
@@ -398,7 +406,7 @@ jobs:
           set -euo pipefail
           # Read-only FTP readback: verify the critical private source that
           # the public PHP router uses; never expose PHP source over HTTPS.
-          for file in bootstrap.php modules.php localization.php reporting.php invoice_numbers.php cashbox.php expenses.php expenses_page.php expense_workflow.php expense_settlement.php expense_returns.php expense_reports.php expense_report_center.php expense_pdf.php finance_schema_health.php; do
+          for file in bootstrap.php modules.php localization.php reporting.php invoice_numbers.php cashbox.php expenses.php expenses_page.php expense_workflow.php expense_settlement.php expense_returns.php expense_reports.php expense_report_center.php expense_pdf.php finance_schema_health.php registry_import.php registry_queue.php registry_mapping.php sms_settings.php sms_center.php sms_reminders.php correspondence.php correspondence_rich.php correspondence_organization.php; do
             test -s "deploy-payload/_private/src/$file"
           done
           lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
@@ -423,12 +431,21 @@ jobs:
           get "_private/src/expense_report_center.php" -o "$RUNNER_TEMP/sodoryar-readback-expense_report_center.php"
           get "_private/src/expense_pdf.php" -o "$RUNNER_TEMP/sodoryar-readback-expense_pdf.php"
           get "_private/src/finance_schema_health.php" -o "$RUNNER_TEMP/sodoryar-readback-finance_schema_health.php"
+          get "_private/src/registry_import.php" -o "$RUNNER_TEMP/sodoryar-readback-registry_import.php"
+          get "_private/src/registry_queue.php" -o "$RUNNER_TEMP/sodoryar-readback-registry_queue.php"
+          get "_private/src/registry_mapping.php" -o "$RUNNER_TEMP/sodoryar-readback-registry_mapping.php"
+          get "_private/src/sms_settings.php" -o "$RUNNER_TEMP/sodoryar-readback-sms_settings.php"
+          get "_private/src/sms_center.php" -o "$RUNNER_TEMP/sodoryar-readback-sms_center.php"
+          get "_private/src/sms_reminders.php" -o "$RUNNER_TEMP/sodoryar-readback-sms_reminders.php"
+          get "_private/src/correspondence.php" -o "$RUNNER_TEMP/sodoryar-readback-correspondence.php"
+          get "_private/src/correspondence_rich.php" -o "$RUNNER_TEMP/sodoryar-readback-correspondence_rich.php"
+          get "_private/src/correspondence_organization.php" -o "$RUNNER_TEMP/sodoryar-readback-correspondence_organization.php"
           get "_private/vendor/autoload.php" -o "$RUNNER_TEMP/sodoryar-readback-autoload.php"
           get "_private/src/fonts/Vazirmatn-Regular.ttf" -o "$RUNNER_TEMP/sodoryar-readback-Vazirmatn-Regular.ttf"
           get "_private/src/fonts/Vazirmatn-Bold.ttf" -o "$RUNNER_TEMP/sodoryar-readback-Vazirmatn-Bold.ttf"
           bye
           EOF
-          for file in bootstrap.php modules.php localization.php reporting.php invoice_numbers.php cashbox.php expenses.php expenses_page.php expense_workflow.php expense_settlement.php expense_returns.php expense_reports.php expense_report_center.php expense_pdf.php finance_schema_health.php; do
+          for file in bootstrap.php modules.php localization.php reporting.php invoice_numbers.php cashbox.php expenses.php expenses_page.php expense_workflow.php expense_settlement.php expense_returns.php expense_reports.php expense_report_center.php expense_pdf.php finance_schema_health.php registry_import.php registry_queue.php registry_mapping.php sms_settings.php sms_center.php sms_reminders.php correspondence.php correspondence_rich.php correspondence_organization.php; do
             expected="$(sha256sum "deploy-payload/_private/src/$file" | cut -d' ' -f1)"
             actual="$(sha256sum "$RUNNER_TEMP/sodoryar-readback-$file" | cut -d' ' -f1)"
             if [[ "$expected" != "$actual" ]]; then
@@ -510,7 +527,7 @@ jobs:
             echo "::error::Expected the fixed Sodoryar HTTPS origin."
             exit 1
           fi
-          for file in ux-unified.css iam-ux.css print-engine.css login-experience.css workspace-refresh.css login-ui.js app.js company-management.css company-management.js invoice-manager-workspace.css invoice-manager-workspace.js table-experience.js report-progress.js expenses.css expenses.js expense-print.css expense-print-landscape.css expense-print-portrait.css expense-print.js; do
+          for file in ux-unified.css iam-ux.css print-engine.css login-experience.css workspace-refresh.css login-ui.js app.js company-management.css company-management.js invoice-manager-workspace.css invoice-manager-workspace.js table-experience.js report-progress.js expenses.css expenses.js expense-print.css expense-print-landscape.css expense-print-portrait.css expense-print.js correspondence.css correspondence-editor.js; do
             local_file="public/assets/$file"
             expected="$(sha256sum "$local_file" | cut -d' ' -f1)"
             curl --fail --location --silent --show-error --retry 4 --retry-delay 3 --max-time 30 \
@@ -560,7 +577,7 @@ jobs:
         run: |
           set -euo pipefail
           origin="https://taxiranico.ir"
-          for private_path in "_private/.env.example" "_private/src/bootstrap.php" "_private/src/expense_pdf.php" "_private/vendor/autoload.php" "_private/.sodoryar-instance"; do
+          for private_path in "_private/.env.example" "_private/src/bootstrap.php" "_private/src/expense_pdf.php" "_private/src/sms_settings.php" "_private/src/sms_worker_cli.php" "_private/src/registry_worker_cli.php" "_private/src/correspondence_files.php" "_private/vendor/autoload.php" "_private/.sodoryar-instance"; do
             status="$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code}' "$origin/$private_path")"
             case "$status" in
               403|404|410) echo "Private-path access blocked: $private_path (HTTP $status)" ;;
