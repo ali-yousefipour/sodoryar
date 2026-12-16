@@ -445,7 +445,7 @@ jobs:
           get "_private/src/fonts/Vazirmatn-Bold.ttf" -o "$RUNNER_TEMP/sodoryar-readback-Vazirmatn-Bold.ttf"
           bye
           EOF
-          for file in bootstrap.php modules.php localization.php reporting.php invoice_numbers.php cashbox.php expenses.php expenses_page.php expense_workflow.php expense_settlement.php expense_returns.php expense_reports.php expense_report_center.php expense_pdf.php finance_schema_health.php; do
+          for file in bootstrap.php modules.php localization.php reporting.php invoice_numbers.php cashbox.php expenses.php expenses_page.php expense_workflow.php expense_settlement.php expense_returns.php expense_reports.php expense_report_center.php expense_pdf.php finance_schema_health.php registry_import.php registry_queue.php registry_mapping.php sms_settings.php sms_center.php sms_reminders.php correspondence.php correspondence_rich.php correspondence_organization.php; do
             expected="$(sha256sum "deploy-payload/_private/src/$file" | cut -d' ' -f1)"
             actual="$(sha256sum "$RUNNER_TEMP/sodoryar-readback-$file" | cut -d' ' -f1)"
             if [[ "$expected" != "$actual" ]]; then
