@@ -8,6 +8,7 @@ require_once __DIR__.'/registry_reference.php';
 require_once __DIR__.'/sms_documents.php';
 require_once __DIR__.'/sms_settings.php';
 require_once __DIR__.'/sms_center.php';
+require_once __DIR__.'/sms_reminders.php';
 if(config('SMS_WORKER_ENABLED','0')!=='1'){fwrite(STDOUT,"SMS worker disabled.\n");exit(0);}
 if(!sms_queue_ready()){fwrite(STDERR,"SMS migrations are missing.\n");exit(2);}
 if(!sms_provider_lock_acquire()){fwrite(STDOUT,"SMS provider is busy.\n");exit(0);}
@@ -21,7 +22,7 @@ try{
         if(!$claimed)break;
         if(isset($claimed['skipped']))continue;
         $q=$claimed['queue'];
-        if($q['audience_mode']==='documents'&&!sms_document_guard_current($q)){sms_worker_finish($q,['status'=>'failed']);continue;}
+        if(($q['audience_mode']==='documents'&&!sms_document_guard_current($q))||($q['audience_mode']==='reminder'&&!sms_reminder_guard_current($q))){sms_worker_finish($q,['status'=>'failed']);continue;}
         try{$result=sms_provider_for($claimed['provider'])->send($claimed['credentials'],$q['mobile'],$q['message']);}
         catch(Throwable $e){$result=['status'=>'unknown'];}
         sms_worker_finish($q,$result);

@@ -8,6 +8,7 @@ require dirname(__DIR__).'/src/localization.php';
 require dirname(__DIR__).'/src/registry_import.php';
 require dirname(__DIR__).'/src/sms_settings.php';
 require dirname(__DIR__).'/src/sms_center.php';
+require dirname(__DIR__).'/src/sms_reminders.php';
 require dirname(__DIR__).'/src/registry_reference.php';
 require dirname(__DIR__).'/src/registry_reversal.php';
 require dirname(__DIR__).'/src/sms_documents.php';
@@ -21,7 +22,7 @@ function smoke_login(int $company,int $actor):void{
     $_SESSION['user']=['id'=>$actor,'company_id'=>$company,'role'=>'company_admin','full_name'=>'CI'];
     $_SESSION['auth_version']=1;$_SESSION['last_activity']=time();$_SESSION['regenerated_at']=time();
 }
-foreach([38,39,40,41,42,43,44] as $version){
+foreach([38,39,40,41,42,43,44,45] as $version){
     $path=glob(dirname(__DIR__).'/database/migrations/'.sprintf('%03d',$version).'_*.sql')[0];
     $raw=preg_replace('/^\s*--[^\n]*(?:\n|$)/m','',(string)file_get_contents($path));
     for($pass=0;$pass<2;$pass++)foreach(explode(';',$raw) as $sql){$sql=trim($sql);if($sql!=='')db()->exec($sql);}
@@ -124,3 +125,23 @@ smoke_assert(query('SELECT first_name FROM global_drivers WHERE national_code=?'
 smoke_assert(query('SELECT first_name FROM customers WHERE id=? AND company_id=?',[$customer,$b])->fetchColumn()==='محلی','Rollback altered tenant data');
 smoke_reject(fn()=>registry_reverse_latest('drivers',$id,'Second rollback'));
 echo "Audited import reversal passed.\n";
+
+smoke_login($b,$ub);
+$template=smoke_insert('INSERT INTO sms_templates(company_id,title,body,created_by) VALUES(?,?,?,?)',[$b,'CI reminder','سلام {{driver_name}} - {{expiry_date}}',$ub]);
+$input=['kind'=>'taxi_license','days_before'=>'7','send_time'=>'00:00','daily_limit'=>'10','template_id'=>$template];
+sms_reminder_save($b,$ub,$input);
+$rule=(int)query('SELECT id FROM sms_reminder_rules WHERE company_id=? ORDER BY id DESC LIMIT 1',[$b])->fetchColumn();
+smoke_assert((int)query('SELECT enabled FROM sms_reminder_rules WHERE id=?',[$rule])->fetchColumn()===0,'Reminder not disabled by default');
+$input+=['rule_id'=>$rule,'enabled'=>'1'];
+smoke_reject(fn()=>sms_reminder_save($b,$ub,$input));
+$input['confirm_enable']='1';sms_reminder_save($b,$ub,$input);
+$now=new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran'));
+$target=sms_reminder_target_date($now->format('Y-m-d'),7);
+query("UPDATE registry_reference_records SET expiry_date=? WHERE dataset='taxi_license' AND identity_key=?",[$target,$code]);
+smoke_assert(sms_reminder_enqueue_rule($rule,$now)===1,'Reminder did not enqueue');
+smoke_assert(sms_reminder_enqueue_rule($rule,$now)===0,'Reminder occurrence not idempotent');
+$q=query("SELECT q.* FROM sms_queue q JOIN sms_campaigns c ON c.id=q.campaign_id WHERE q.company_id=? AND c.audience_mode='reminder' ORDER BY q.id DESC LIMIT 1",[$b])->fetch();
+smoke_assert($q&&sms_reminder_guard_current($q),'Reminder guard rejected current rule');
+sms_reminder_disable($b,$rule);
+smoke_assert(!sms_reminder_guard_current($q),'Disabled reminder still sendable');
+echo "Opt-in automatic reminder, occurrence idempotency and cancellation guard passed.\n";

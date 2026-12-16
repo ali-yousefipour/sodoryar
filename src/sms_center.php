@@ -249,7 +249,8 @@ function sms_worker_authorized(array $campaign):bool {
     $permissions=effective_operator_permissions($actor,$company);
     return in_array('sms.send',$permissions,true)&&((int)$campaign['recipient_count']===1||in_array('sms.send_bulk',$permissions,true))
         &&(!(int)$campaign['requires_schedule']||in_array('sms.schedules.manage',$permissions,true))
-        &&(!in_array($campaign['audience_mode'],['lines','search','all','documents'],true)||in_array('customers.view',$permissions,true));
+        &&(!in_array($campaign['audience_mode'],['lines','search','all','documents','reminder'],true)||in_array('customers.view',$permissions,true))
+        &&($campaign['audience_mode']!=='reminder'||in_array('sms.reminders.manage',$permissions,true));
 }
 function sms_worker_log(int $id,string $status,?int $code):void {
     query('INSERT INTO sms_delivery_logs(queue_id,status,provider_code) VALUES(?,?,?)',[$id,$status,$code]);
@@ -269,7 +270,7 @@ function sms_worker_claim():?array {
             query("UPDATE sms_queue SET status='failed',finished_at=NOW() WHERE id=? AND company_id=? AND status='queued'",[$q['id'],$company]);
             sms_worker_log((int)$q['id'],'failed',null);$db->commit();return ['skipped'=>true];
         }
-        if($q['audience_mode']==='documents'&&!sms_document_guard_current($q)){
+        if(($q['audience_mode']==='documents'&&!sms_document_guard_current($q))||($q['audience_mode']==='reminder'&&!sms_reminder_guard_current($q))){
             query("UPDATE sms_queue SET status='cancelled',finished_at=NOW() WHERE id=? AND company_id=? AND status='queued'",[$q['id'],$company]);sms_worker_log((int)$q['id'],'cancelled',null);$db->commit();return ['skipped'=>true];
         }
         $day=date('Y-m-d');$end=(new DateTimeImmutable($day))->modify('+1 day')->format('Y-m-d');

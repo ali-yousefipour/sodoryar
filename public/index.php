@@ -62,6 +62,7 @@ require __DIR__ . '/_private/src/sms_documents.php';
 require __DIR__ . '/_private/src/sms_settings.php';
 require __DIR__ . '/_private/src/sms_settings_page.php';
 require __DIR__ . '/_private/src/sms_center.php';
+require __DIR__ . '/_private/src/sms_reminders.php';
 require __DIR__ . '/_private/src/sms_center_page.php';
 require __DIR__ . '/_private/src/correspondence.php';
 require __DIR__ . '/_private/src/correspondence_files.php';

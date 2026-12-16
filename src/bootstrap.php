@@ -198,7 +198,7 @@ function require_admin(): void {
 function permission_catalog(): array {
     return [
         'automation.view'=>'مشاهده کارتابل', 'automation.create'=>'ایجاد نامه', 'automation.send_internal'=>'ارسال داخلی', 'automation.send_external'=>'ارسال بین شرکتی', 'automation.receive'=>'دریافت نامه', 'automation.refer'=>'ارجاع نامه', 'automation.approve'=>'تأیید نامه', 'automation.sign'=>'تأیید داخلی و صدور نامه', 'automation.archive'=>'بایگانی شخصی', 'automation.delete'=>'حذف شخصی', 'automation.restore'=>'بازیابی نامه', 'automation.manage_registry'=>'مدیریت دبیرخانه', 'automation.view_confidential'=>'مشاهده نامه محرمانه مجاز',
-        'sms.send'=>'ارسال پیامک', 'sms.send_bulk'=>'ارسال گروهی پیامک', 'sms.templates.manage'=>'مدیریت قالب‌های پیامک', 'sms.schedules.manage'=>'زمان‌بندی ارسال پیامک', 'sms.reports.view'=>'گزارش پیامک شرکت',
+        'sms.reminders.manage'=>'مدیریت یادآوری خودکار مدارک', 'sms.send'=>'ارسال پیامک', 'sms.send_bulk'=>'ارسال گروهی پیامک', 'sms.templates.manage'=>'مدیریت قالب‌های پیامک', 'sms.schedules.manage'=>'زمان‌بندی ارسال پیامک', 'sms.reports.view'=>'گزارش پیامک شرکت',
         'sms.settings.view'=>'مشاهده تنظیمات پیامک', 'sms.settings.manage'=>'مدیریت حساب پیامک شرکت',
         'imports.rollback'=>'بازیابی بانک مشترک (مدیر کل)', 'imports.view'=>'مشاهده مرکز ایمپورت', 'imports.execute'=>'اجرای ایمپورت بانک مشترک', 'imports.history.view'=>'مشاهده سوابق ایمپورت',
         'expenses.view'=>'مشاهده هزینه‌ها', 'expenses.create'=>'ثبت هزینه',

@@ -17,9 +17,11 @@ function sms_document_filter(string $status,string $today,?string $from=null,?st
 }
 function sms_audience_documents(int $company,string $kind,array $input):array {
     require_permission('customers.view');
+    return sms_document_candidates($company,$kind,$input,(new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran')))->format('Y-m-d'));
+}
+function sms_document_candidates(int $company,string $kind,array $input,string $today):array {
     if(!registry_reference_ready()||$kind==='vehicles')throw new RuntimeException('بانک مدارک آماده نیست.');
     registry_reference_kind($kind);
-    $today=(new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran')))->format('Y-m-d');
     [$filter,$args]=sms_document_filter((string)($input['document_status']??'expired'),$today,(string)($input['date_from']??''),(string)($input['date_to']??''));
     $where=['c.company_id=?','('.$filter.')'];$params=[$kind,$company,...$args];
     $lines=(array)($input['lines']??[]);

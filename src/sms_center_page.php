@@ -3,6 +3,8 @@ declare(strict_types=1);
 function sms_center_post(string $action):never {
     $company=tenant_id();$actor=(int)user()['id'];
     if(!sms_queue_ready())throw new RuntimeException('ابتدا مهاجرت ۰۴۰ را اجرا کنید.');
+    if($action==='save_reminder'){sms_reminder_save($company,$actor,$_POST);header('Location: ?page=sms_center&tab=reminders');exit;}
+    if($action==='disable_reminder'){sms_reminder_disable($company,(int)($_POST['rule_id']??0));header('Location: ?page=sms_center&tab=reminders');exit;}
     if($action==='preview'){
         unset($_SESSION['sms_preview']);
         $_SESSION['sms_preview']=sms_build_preview($company,$actor,$_POST,$_FILES['sms_file']??[]);
@@ -64,7 +66,9 @@ function render_sms_center(int $company):void {
         $tab=(string)($_GET['tab']??'normal');
         echo '<nav class="card sy-tabs" aria-label="مرکز پیامک"><a class="button-link secondary" href="?page=sms_center&amp;tab=normal">ارسال عادی</a><a class="button-link secondary" href="?page=sms_center&amp;tab=excel">لیست اکسل</a><a class="button-link secondary" href="?page=sms_center&amp;tab=templates">قالب‌ها</a><a class="button-link secondary" href="?page=sms_center&amp;tab=history">سوابق</a></nav>';
         if(can('sms.send')&&can('customers.view')){echo '<nav class="card sy-tabs">';foreach(REGISTRY_REFERENCE_LABELS as $key=>$label)if($key!=='vehicles')echo '<a class="button-link secondary" href="?page=sms_center&tab='.e($key).'">'.e($label).'</a> ';echo '</nav>';}
-        if(can('sms.settings.manage')&&$tab==='test'){
+        if(can('sms.reminders.manage'))echo '<p><a class="button-link secondary" href="?page=sms_center&tab=reminders">یادآوری خودکار مدارک</a></p>';
+        if($tab==='reminders'){render_sms_reminders($company);}
+        elseif(can('sms.settings.manage')&&$tab==='test'){
             echo '<section class="card"><h2>ارسال پیامک آزمایشی</h2><form method="post" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="preview"><input type="hidden" name="kind" value="test"><label>شماره همراه آزمایشی<input name="numbers" required inputmode="tel" dir="ltr"></label><div class="wide"><button>پیش‌نمایش پیامک آزمایشی</button></div></form></section>';
         }elseif(can('sms.send')&&in_array($tab,['normal','excel','taxi_license','operation_license','insurance','inspection'],true)){
             $templates=query('SELECT id,title FROM sms_templates WHERE company_id=? AND archived_at IS NULL ORDER BY title LIMIT 100',[$company])->fetchAll();
