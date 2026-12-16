@@ -1,6 +1,12 @@
 -- Durable, bounded registry upload staging and truthful import progress.
-ALTER TABLE registry_import_jobs ADD COLUMN IF NOT EXISTS duplicate_count INT UNSIGNED NOT NULL DEFAULT 0;
-ALTER TABLE registry_import_queue ADD COLUMN IF NOT EXISTS total_count INT UNSIGNED NOT NULL DEFAULT 0;
+SET @sodoryar_ddl = IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'registry_import_jobs' AND COLUMN_NAME = 'duplicate_count'), 'SELECT 1', 'ALTER TABLE registry_import_jobs ADD COLUMN duplicate_count INT UNSIGNED NOT NULL DEFAULT 0');
+PREPARE sodoryar_migration FROM @sodoryar_ddl;
+EXECUTE sodoryar_migration;
+DEALLOCATE PREPARE sodoryar_migration;
+SET @sodoryar_ddl = IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'registry_import_queue' AND COLUMN_NAME = 'total_count'), 'SELECT 1', 'ALTER TABLE registry_import_queue ADD COLUMN total_count INT UNSIGNED NOT NULL DEFAULT 0');
+PREPARE sodoryar_migration FROM @sodoryar_ddl;
+EXECUTE sodoryar_migration;
+DEALLOCATE PREPARE sodoryar_migration;
 
 CREATE TABLE IF NOT EXISTS registry_import_staging (
  stage_token CHAR(48) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
