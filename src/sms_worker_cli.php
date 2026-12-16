@@ -10,7 +10,7 @@ require_once __DIR__.'/sms_settings.php';
 require_once __DIR__.'/sms_center.php';
 require_once __DIR__.'/sms_reminders.php';
 if(config('SMS_WORKER_ENABLED','0')!=='1'){fwrite(STDOUT,"SMS worker disabled.\n");exit(0);}
-if(!sms_queue_ready()){fwrite(STDERR,"SMS migrations are missing.\n");exit(2);}
+if(!sms_queue_ready()||!sms_recovery_ready()){fwrite(STDERR,"SMS migrations are missing.\n");exit(2);}
 if(!sms_provider_lock_acquire()){fwrite(STDOUT,"SMS provider is busy.\n");exit(0);}
 $exitCode=0;
 try{
@@ -22,7 +22,7 @@ try{
         if(!$claimed)break;
         if(isset($claimed['skipped']))continue;
         $q=$claimed['queue'];
-        if(($q['audience_mode']==='documents'&&!sms_document_guard_current($q))||($q['audience_mode']==='reminder'&&!sms_reminder_guard_current($q))){sms_worker_finish($q,['status'=>'failed']);continue;}
+        if(($q['audience_mode']==='documents'&&!sms_document_guard_current($q))||($q['audience_mode']==='reminder'&&!sms_reminder_guard_current($q))){sms_worker_finish($q,['status'=>'failed','failure_stage'=>'preflight']);continue;}
         $ready=false;
         try{
             $provider=sms_provider_for($claimed['provider']);
@@ -30,10 +30,11 @@ try{
                 &&($q['audience_mode']!=='documents'||sms_document_guard_current($q))
                 &&($q['audience_mode']!=='reminder'||sms_reminder_guard_current($q));
         }catch(Throwable $e){$ready=false;}
-        if(!$ready)$result=['status'=>'failed'];
+        if(!$ready)$result=['status'=>'failed','failure_stage'=>'preflight'];
         else{
-            try{$result=$provider->send($claimed['credentials'],$q['mobile'],$q['message']);}
-            catch(Throwable $e){$result=['status'=>'unknown'];}
+            if(!sms_worker_mark_send_attempt($q))$result=['status'=>'failed','failure_stage'=>'preflight'];
+            else try{$result=$provider->send($claimed['credentials'],$q['mobile'],$q['message']);$result['send_attempted']=true;}
+            catch(Throwable $e){$result=['status'=>'unknown','send_attempted'=>true];}
         }
         sms_worker_finish($q,$result);
         unset($claimed,$q,$result);

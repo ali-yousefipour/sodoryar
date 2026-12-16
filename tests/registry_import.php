@@ -10,6 +10,7 @@ $p=registry_import_parse([$h,$r1,$r2,['0000000000','الف','ب','','']]);
 $q=registry_import_parse([$h,$r2,$r1]);
 check($p['content_hash']===$q['content_hash'],'Content fingerprint must ignore order and invalid rows');
 check($p['processed']===3 && count($p['errors'])===1,'Invalid row accounting');
+check($p['duplicate_count']===0,'No duplicate rows were reported');
 check($p['rows'][$a]['mobile']==='09123456789','Persian digits');
 $old=$p['rows'][$b];$old['mobile']='09111111111';$old['imported_at']='2026-12-16 00:00:00';
 $plan=registry_import_plan($p['rows'],[$b=>$old]);
@@ -17,6 +18,8 @@ check($plan['new']===1 && $plan['unchanged']===1,'Blank cells must preserve exis
 $bad=$r1;$bad[1]='متفاوت';
 try{registry_import_parse([$h,$r1,$bad]);throw new LogicException('Conflict accepted');}catch(RuntimeException $e){}
 check(!registry_import_valid_code('1111111111'),'Repeated national ID digits');
+$dupes=registry_import_parse([$h,$r1,$r1]);
+check($dupes['processed']===2&&$dupes['duplicate_count']===1&&$dupes['errors']===[],'Identical duplicate rows are counted separately from invalid rows');
 check(registry_import_mobile('+989123456789')==='09123456789','International mobile normalization');
 echo "Registry import normalization, deterministic fingerprint and merge contracts passed.\n";
 
@@ -32,6 +35,18 @@ try{
     check($count===10001,'Streaming 10001 rows');
     echo "Streaming OOXML 10001-row fixture passed.\n";
 }finally{@unlink($xlsx);putenv('REGISTRY_IMPORT_MAX_ROWS');}
+
+putenv('SODORYAR_INTEGRATION=1');putenv('REGISTRY_IMPORT_MAX_ROWS=50000');
+$large=tempnam(sys_get_temp_dir(),'registry-50k-');
+try{
+    $z=new ZipArchive();check($z->open($large,ZipArchive::OVERWRITE)===true,'50k XLSX fixture');
+    $xml='<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>';
+    for($i=1;$i<=50001;$i++)$xml.='<row r="'.$i.'"><c r="A'.$i.'"><v>'.$i.'</v></c></row>';
+    $z->addFromString('xl/worksheets/sheet1.xml',$xml.'</sheetData></worksheet>');$z->close();unset($xml);
+    $count=0;foreach(registry_import_xlsx($large) as $_)$count++;
+    check(registry_import_row_limit()===50000&&$count===50001,'Integration-only 50000 data-row streaming cap');
+    echo "Streaming OOXML 50000-row integration fixture passed.\n";
+}finally{@unlink($large);putenv('REGISTRY_IMPORT_MAX_ROWS');putenv('SODORYAR_INTEGRATION');}
 
 $sparse=tempnam(sys_get_temp_dir(),'registry-sparse-');
 try{

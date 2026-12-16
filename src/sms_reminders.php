@@ -4,6 +4,12 @@ function sms_reminders_ready():bool {
     try{query('SELECT 1 FROM sms_reminder_rules LIMIT 0');query('SELECT 1 FROM sms_reminder_occurrences LIMIT 0');query('SELECT 1 FROM sms_reminder_policy LIMIT 0');return true;}
     catch(PDOException $e){if($e->getCode()==='42S02')return false;throw $e;}
 }
+function sms_reminder_occurrence_state(array $queue,string $state):void {
+    if(($queue['audience_mode']??'')!=='reminder'||!sms_reminders_ready()||!in_array($state,['queued','accepted','unknown','retryable','failed','cancelled'],true))return;
+    try{$g=json_decode((string)($queue['document_guard']??''),true,16,JSON_THROW_ON_ERROR);}catch(Throwable){return;}
+    if(!is_array($g)||!isset($g['rule_id'],$g['identity_key'],$g['expiry_date']))return;
+    query('UPDATE sms_reminder_occurrences SET send_state=? WHERE rule_id=? AND identity_key=? AND expiry_date=? AND campaign_id=?',[$state,$g['rule_id'],$g['identity_key'],$g['expiry_date'],$queue['campaign_id']]);
+}
 function sms_reminder_save(int $company,int $actor,array $input):void {
     require_permission('sms.reminders.manage');require_permission('sms.send');require_permission('sms.send_bulk');require_permission('customers.view');
     if(!sms_reminders_ready())throw new RuntimeException('مهاجرت ۰۴۵ لازم است.');

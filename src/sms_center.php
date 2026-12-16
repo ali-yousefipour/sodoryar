@@ -12,6 +12,10 @@ function sms_queue_ready():bool {
     }
     return true;
 }
+function sms_recovery_ready():bool {
+    try{query('SELECT failure_stage,send_attempted_at FROM sms_queue LIMIT 0');query('SELECT send_state FROM sms_reminder_occurrences LIMIT 0');return true;}
+    catch(PDOException $e){if($e->getCode()==='42S02'||$e->getCode()==='42S22')return false;throw $e;}
+}
 function sms_normalize_phone(string $s):string {
     $s=registry_import_mobile($s);
     if(!preg_match('/^09[0-9]{9}$/D',$s))throw new InvalidArgumentException('شماره همراه نامعتبر است.');
@@ -216,8 +220,27 @@ function sms_cancel_campaign(int $company,int $actor,int $id):void {
         $campaign=query('SELECT actor_id FROM sms_campaigns WHERE id=? AND company_id=? FOR UPDATE',[$id,$company])->fetch();
         if(!$campaign||(!can('sms.reports.view')&&(int)$campaign['actor_id']!==$actor))throw new RuntimeException('عملیات ارسال در محدوده دسترسی شما نیست.');
         $count=query("UPDATE sms_queue SET status='cancelled',finished_at=NOW() WHERE company_id=? AND campaign_id=? AND status='queued'",[$company,$id])->rowCount();
+        if($campaign['audience_mode']==='reminder'&&function_exists('sms_reminders_ready')&&sms_reminders_ready())query("UPDATE sms_reminder_occurrences SET send_state='cancelled' WHERE campaign_id=? AND send_state='queued'",[$id]);
         audit('sms.campaign.cancel',json_encode(['campaign_id'=>$id,'cancelled'=>$count],JSON_THROW_ON_ERROR),$company);
         $db->commit();
+    }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+function sms_retry_preflight_campaign(int $company,int $actor,int $id):int {
+    require_permission('sms.send');
+    if(!sms_recovery_ready())throw new RuntimeException('مهاجرت ۰۵۳ لازم است.');
+    $db=db();$db->beginTransaction();
+    try{
+        $settings=query('SELECT revision,enabled,connection_status FROM company_sms_settings WHERE company_id=? FOR UPDATE',[$company])->fetch();
+        $campaign=query('SELECT * FROM sms_campaigns WHERE id=? AND company_id=? FOR UPDATE',[$id,$company])->fetch();
+        if(!$settings||!$campaign||(!can('sms.reports.view')&&(int)$campaign['actor_id']!==$actor))throw new RuntimeException('عملیات ارسال در محدوده دسترسی شما نیست.');
+        if(!(int)$settings['enabled']||$settings['connection_status']!=='verified'||(int)$settings['revision']!==(int)$campaign['settings_revision']||!sms_worker_authorized($campaign))throw new RuntimeException('تنظیمات یا مجوز ارسال تغییر کرده است؛ ابتدا حساب را تأیید و پیش‌نمایش تازه بسازید.');
+        $ids=query("SELECT id FROM sms_queue WHERE company_id=? AND campaign_id=? AND status='failed' AND failure_stage='preflight' AND send_attempted_at IS NULL ORDER BY id FOR UPDATE",[$company,$id])->fetchAll(PDO::FETCH_COLUMN);
+        if(!$ids){$db->commit();return 0;}
+        $marks=implode(',',array_fill(0,count($ids),'?'));
+        $n=query("UPDATE sms_queue SET status='queued',scheduled_at=NOW(),started_at=NULL,finished_at=NULL,provider_id=NULL,provider_code=NULL,last_delivery_check=NULL,failure_stage=NULL WHERE company_id=? AND campaign_id=? AND status='failed' AND failure_stage='preflight' AND send_attempted_at IS NULL AND id IN ($marks)",[$company,$id,...$ids])->rowCount();
+        if($campaign['audience_mode']==='reminder')query("UPDATE sms_reminder_occurrences SET send_state='queued' WHERE campaign_id=? AND send_state='retryable'",[$id]);
+        audit('sms.campaign.retry_preflight',json_encode(['campaign_id'=>$id,'count'=>$n],JSON_THROW_ON_ERROR),$company);
+        $db->commit();return $n;
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
 function sms_template_save(int $company,int $actor,array $input):void {
@@ -268,11 +291,12 @@ function sms_worker_claim():?array {
         $q=query("SELECT q.*,c.actor_id,c.kind,c.audience_mode,c.requires_schedule,c.settings_revision,c.recipient_count FROM sms_queue q JOIN sms_campaigns c ON c.id=q.campaign_id AND c.company_id=q.company_id WHERE q.company_id=? AND q.status='queued' AND q.scheduled_at<=NOW() ORDER BY q.scheduled_at,q.id LIMIT 1 FOR UPDATE",[$company])->fetch();
         if(!$q){$db->commit();return null;}
         if(!(int)$s['enabled']||$s['connection_status']!=='verified'||(int)$s['revision']!==(int)$q['settings_revision']||!sms_worker_authorized($q)){
-            query("UPDATE sms_queue SET status='failed',finished_at=NOW() WHERE id=? AND company_id=? AND status='queued'",[$q['id'],$company]);
+            query("UPDATE sms_queue SET status='failed',failure_stage='preflight',send_attempted_at=NULL,finished_at=NOW() WHERE id=? AND company_id=? AND status='queued'",[$q['id'],$company]);
+            if(function_exists('sms_reminder_occurrence_state'))sms_reminder_occurrence_state($q,'retryable');
             sms_worker_log((int)$q['id'],'failed',null);$db->commit();return ['skipped'=>true];
         }
         if(($q['audience_mode']==='documents'&&!sms_document_guard_current($q))||($q['audience_mode']==='reminder'&&!sms_reminder_guard_current($q))){
-            query("UPDATE sms_queue SET status='cancelled',finished_at=NOW() WHERE id=? AND company_id=? AND status='queued'",[$q['id'],$company]);sms_worker_log((int)$q['id'],'cancelled',null);$db->commit();return ['skipped'=>true];
+            query("UPDATE sms_queue SET status='cancelled',finished_at=NOW() WHERE id=? AND company_id=? AND status='queued'",[$q['id'],$company]);if(function_exists('sms_reminder_occurrence_state'))sms_reminder_occurrence_state($q,'cancelled');sms_worker_log((int)$q['id'],'cancelled',null);$db->commit();return ['skipped'=>true];
         }
         $day=date('Y-m-d');$end=(new DateTimeImmutable($day))->modify('+1 day')->format('Y-m-d');
         $attempted=(int)query('SELECT COALESCE(SUM(segments),0) FROM sms_queue WHERE company_id=? AND started_at>=? AND started_at<?',[$company,$day,$end])->fetchColumn();
@@ -281,7 +305,7 @@ function sms_worker_claim():?array {
             $db->commit();return ['skipped'=>true];
         }
         try{$creds=sms_credentials_decrypt($company,$s['secret_envelope'],sms_key_decode(config('SMS_ENCRYPTION_KEY')));}
-        catch(Throwable $e){query("UPDATE sms_queue SET status='failed',finished_at=NOW() WHERE id=? AND company_id=?",[$q['id'],$company]);sms_worker_log((int)$q['id'],'failed',null);$db->commit();return ['skipped'=>true];}
+        catch(Throwable $e){query("UPDATE sms_queue SET status='failed',failure_stage='preflight',send_attempted_at=NULL,finished_at=NOW() WHERE id=? AND company_id=?",[$q['id'],$company]);if(function_exists('sms_reminder_occurrence_state'))sms_reminder_occurrence_state($q,'retryable');sms_worker_log((int)$q['id'],'failed',null);$db->commit();return ['skipped'=>true];}
         query("UPDATE sms_queue SET status='processing',started_at=NOW() WHERE id=? AND company_id=? AND status='queued'",[$q['id'],$company]);
         query('UPDATE company_sms_settings SET last_attempt_at=NOW() WHERE company_id=?',[$company]);
         sms_worker_log((int)$q['id'],'processing',null);
@@ -295,10 +319,14 @@ function sms_worker_finish(array $q,array $result):void {
     $code=sms_negin_result_code($result['code']??null);
     $db=db();$db->beginTransaction();
     try{
-        $n=query("UPDATE sms_queue SET status=?,provider_id=?,provider_code=?,finished_at=NOW() WHERE id=? AND company_id=? AND status='processing'",[$status,$status==='accepted'?$id:null,$code,$q['id'],$q['company_id']])->rowCount();
-        if($n)sms_worker_log((int)$q['id'],$status,$code);
+        $failureStage=$status==='failed'?((($result['failure_stage']??'')==='preflight'||empty($result['send_attempted']))?'preflight':'provider_rejected'):null;
+        $n=query("UPDATE sms_queue SET status=?,provider_id=?,provider_code=?,failure_stage=?,finished_at=NOW() WHERE id=? AND company_id=? AND status='processing'",[$status,$status==='accepted'?$id:null,$code,$failureStage,$q['id'],$q['company_id']])->rowCount();
+        if($n){if(function_exists('sms_reminder_occurrence_state'))sms_reminder_occurrence_state($q,$status==='accepted'?'accepted':($status==='unknown'?'unknown':($failureStage==='preflight'?'retryable':'failed')));sms_worker_log((int)$q['id'],$status,$code);}
         $db->commit();
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+function sms_worker_mark_send_attempt(array $q):bool {
+    return query("UPDATE sms_queue SET send_attempted_at=NOW() WHERE id=? AND company_id=? AND status='processing' AND send_attempted_at IS NULL",[$q['id'],$q['company_id']])->rowCount()===1;
 }
 function sms_worker_recover():void {
     // A dead worker could have sent successfully. Mark unknown, never requeue automatically.

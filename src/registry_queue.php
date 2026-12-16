@@ -33,7 +33,8 @@ function registry_queue_submit(string $kind,array $p):int {
             $db->commit();return (int)$old['id'];
         }
         if(query("SELECT id FROM registry_import_queue WHERE dataset=? AND status IN ('queued','processing') LIMIT 1",[$kind])->fetchColumn())throw new RuntimeException('یک عملیات برای این مجموعه در صف است.');
-        query('INSERT INTO registry_import_queue(dataset,company_id,actor_id,actor_auth_version,request_key,payload,processed_count) VALUES(?,?,?,?,?,?,?)',[$kind,$ctx['company'],$ctx['actor'],$v,$p['token'],$payload,$p['processed']]);
+        $total=(int)($p['counts']['new']??0)+(int)($p['counts']['updated']??0);
+        query('INSERT INTO registry_import_queue(dataset,company_id,actor_id,actor_auth_version,request_key,payload,processed_count,total_count) VALUES(?,?,?,?,?,?,0,?)',[$kind,$ctx['company'],$ctx['actor'],$v,$p['token'],$payload,$total]);
         $id=(int)$db->lastInsertId();$db->commit();return $id;
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
@@ -46,7 +47,7 @@ function registry_queue_process_one():bool {
     $lock='sy_import_'.substr(hash('sha256',config('DB_NAME')),0,40);
     if((int)query('SELECT GET_LOCK(?,0)',[$lock])->fetchColumn()!==1)return false;
     try{
-        query("UPDATE registry_import_queue SET status='queued',started_at=NULL WHERE status='processing'");
+        query("UPDATE registry_import_queue SET status='queued',started_at=NULL,processed_count=0 WHERE status='processing'");
         $r=query("SELECT * FROM registry_import_queue WHERE status='queued' ORDER BY id LIMIT 1")->fetch();
         if(!$r)return false;
         if(!query("UPDATE registry_import_queue SET status='processing',started_at=NOW() WHERE id=? AND status='queued'",[$r['id']])->rowCount())return true;
@@ -56,14 +57,19 @@ function registry_queue_process_one():bool {
             $ctx=['actor'=>(int)$r['actor_id'],'company'=>$r['company_id']===null?null:(int)$r['company_id']];
             if($p['context']!==$ctx||($r['dataset']!=='drivers'&&$p['kind']!==$r['dataset']))throw new RuntimeException('اطلاعات صف ناسازگار است.');
             $finish=function(int $job)use($r):void{
-                if(!query("UPDATE registry_import_queue SET status='completed',job_id=?,payload=NULL,finished_at=NOW() WHERE id=? AND status='processing'",[$job,$r['id']])->rowCount())throw new RuntimeException('وضعیت صف تغییر کرده است.');
+                if(!query("UPDATE registry_import_queue SET status='completed',processed_count=total_count,job_id=?,payload=NULL,finished_at=NOW() WHERE id=? AND status='processing'",[$job,$r['id']])->rowCount())throw new RuntimeException('وضعیت صف تغییر کرده است.');
+            };
+            $progress=static function(int $done,int $total)use($r):void{
+                static $progressDb=null;
+                if(!$progressDb){$dsn=sprintf('mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4',config('DB_HOST','localhost'),config('DB_PORT','3306'),config('DB_NAME'));$progressDb=new PDO($dsn,config('DB_USER'),config('DB_PASS'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);$progressDb->exec("SET time_zone = '+03:30'");}
+                $st=$progressDb->prepare("UPDATE registry_import_queue SET processed_count=LEAST(total_count,?) WHERE id=? AND status='processing'");$st->execute([max(0,min($done,$total)),$r['id']]);
             };
             $p['expires']=time()+60;
-            if($r['dataset']==='drivers')registry_import_apply_context($p,$ctx,$finish);
-            else registry_reference_apply_context($p,$ctx,$finish);
+            if($r['dataset']==='drivers')registry_import_apply_context($p,$ctx,$finish,$progress);
+            else registry_reference_apply_context($p,$ctx,$finish,$progress);
         }catch(Throwable $e){
             if(db()->inTransaction())db()->rollBack();
-            query("UPDATE registry_import_queue SET status='failed',payload=NULL,error_message=?,finished_at=NOW() WHERE id=? AND status='processing'",['پردازش ناموفق یا مجوز منقضی شده است؛ پیش‌نمایش جدید تهیه کنید.',$r['id']]);
+            query("UPDATE registry_import_queue SET status='failed',processed_count=0,payload=NULL,error_message=?,finished_at=NOW() WHERE id=? AND status='processing'",['پردازش ناموفق یا مجوز منقضی شده است؛ پیش‌نمایش جدید تهیه کنید.',$r['id']]);
         }
         return true;
     }finally{query('SELECT RELEASE_LOCK(?)',[$lock]);}
@@ -72,12 +78,13 @@ function registry_queue_panel(string $kind):void {
     if(!registry_queue_ready()||!can('imports.history.view'))return;
     $ctx=registry_import_context();$params=[$kind];$where='';
     if(!is_super()){$where=' AND company_id=? AND actor_id=?';array_push($params,$ctx['company'],$ctx['actor']);}
-    $rows=query('SELECT id,company_id,actor_id,status,processed_count,job_id,error_message,created_at FROM registry_import_queue WHERE dataset=?'.$where.' ORDER BY id DESC LIMIT 30',$params)->fetchAll();
+    $rows=query('SELECT id,company_id,actor_id,status,processed_count,total_count,job_id,error_message,created_at FROM registry_import_queue WHERE dataset=?'.$where.' ORDER BY id DESC LIMIT 30',$params)->fetchAll();
     if(!$rows)return;
-    echo '<section class="card"><h2>صف پردازش ایمپورت</h2><p><a href="?page='.($kind==='drivers'?'registry_import':'registry_reference&kind='.e($kind)).'">تازه‌سازی وضعیت</a></p><div class="table-wrap"><table><thead><tr><th>شناسه</th><th>زمان</th><th>ردیف</th><th>وضعیت واقعی</th><th>نتیجه</th></tr></thead><tbody>';
+    echo '<section class="card"><h2>صف پردازش ایمپورت</h2><p><a href="?page='.($kind==='drivers'?'registry_import':'registry_reference&kind='.e($kind)).'">تازه‌سازی وضعیت</a></p><div class="table-wrap"><table><thead><tr><th>شناسه</th><th>زمان</th><th>پیشرفت</th><th>درصد</th><th>وضعیت واقعی</th><th>نتیجه</th></tr></thead><tbody>';
     $labels=['queued'=>'در انتظار','processing'=>'در حال پردازش','completed'=>'ثبت موفق','failed'=>'ناموفق','cancelled'=>'لغو'];
     foreach($rows as $r){
-        echo '<tr><td>'.e(fa_digits($r['id'])).'</td><td>'.e(jalali_datetime($r['created_at'])).'</td><td>'.e(fa_digits($r['processed_count'])).'</td><td>'.e($labels[$r['status']]).'</td><td>'.e($r['error_message']??($r['job_id']?'عملیات '.fa_digits($r['job_id']):'—'));
+        $total=(int)$r['total_count'];$done=min($total,(int)$r['processed_count']);$percent=$total>0?(int)floor(100*$done/$total):($r['status']==='completed'?100:0);
+        echo '<tr><td>'.e(fa_digits($r['id'])).'</td><td>'.e(jalali_datetime($r['created_at'])).'</td><td>'.e(fa_digits($done).' / '.fa_digits($total)).'</td><td>'.e(fa_digits($percent)).'٪</td><td>'.e($labels[$r['status']]).'</td><td>'.e($r['error_message']??($r['job_id']?'عملیات '.fa_digits($r['job_id']):'—'));
         if($r['status']==='queued'&&(int)$r['actor_id']===$ctx['actor']&&can('imports.execute'))echo '<form method="post">'.csrf_field().'<input type="hidden" name="kind" value="'.e($kind).'"><input type="hidden" name="queue_id" value="'.(int)$r['id'].'"><button name="action" value="cancel_queue">لغو</button></form>';
         echo '</td></tr>';
     }

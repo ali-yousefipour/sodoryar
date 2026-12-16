@@ -7,7 +7,14 @@ const REGISTRY_IMPORT_MAX_BYTES = 5242880;
 // Higher limits are explicitly opt-in and remain capped; no unbounded input.
 function registry_import_row_limit():int {
     $configured=function_exists('config')?config('REGISTRY_IMPORT_MAX_ROWS','5000'):(getenv('REGISTRY_IMPORT_MAX_ROWS')?:'5000');
-    return max(5000,min(20000,(int)$configured));
+    $cap=getenv('SODORYAR_INTEGRATION')==='1'?50000:20000;
+    return max(5000,min($cap,(int)$configured));
+}
+function registry_import_batch_size():int {
+    $configured=function_exists('config')?config('REGISTRY_IMPORT_BATCH_SIZE','100'):(getenv('REGISTRY_IMPORT_BATCH_SIZE')?:'100');
+    if(!is_string($configured)&&!is_int($configured))return 100;
+    if(!preg_match('/^[0-9]{1,4}$/D',(string)$configured))return 100;
+    return max(10,min(500,(int)$configured));
 }
 const REGISTRY_IMPORT_FIELDS = ['national_code','first_name','last_name','mobile','line_area','line_code','vehicle_plate'];
 
@@ -164,7 +171,7 @@ function registry_import_csv(string $path): Generator {
     try { while(($row=fgetcsv($f,0,',','"',''))!==false)yield $row; } finally{fclose($f);}
 }
 function registry_import_parse(iterable $input): array {
-    $map=null;$rows=[];$errors=[];$processed=0;$line=0;
+    $map=null;$rows=[];$errors=[];$processed=0;$duplicates=0;$line=0;
     foreach($input as $raw) {
         $line++;
         if($line>registry_import_row_limit()+1)throw new RuntimeException('تعداد ردیف بیش از سقف تنظیم‌شده است.');
@@ -176,13 +183,13 @@ function registry_import_parse(iterable $input): array {
         $id=$row['national_code'];
         if(isset($rows[$id])){
             if($rows[$id]!==$row)throw new RuntimeException('کد ملی تکراری با اطلاعات متعارض؛ فایل را اصلاح کنید.');
-            $errors[]=['row'=>$line,'reason'=>'ردیف تکراری یکسان'];continue;
+            $duplicates++;continue;
         }
         $rows[$id]=$row;
     }
     if($map===null||!$rows)throw new RuntimeException('هیچ ردیف معتبر برای ایمپورت یافت نشد.');
     ksort($rows,SORT_STRING);
-    return ['rows'=>$rows,'errors'=>$errors,'processed'=>$processed,'content_hash'=>registry_import_fingerprint($rows)];
+    return ['rows'=>$rows,'errors'=>$errors,'processed'=>$processed,'duplicate_count'=>$duplicates,'content_hash'=>registry_import_fingerprint($rows)];
 }
 function registry_import_existing(array $rows,bool $lock=false): array {
     $found=[];
@@ -258,7 +265,7 @@ function registry_import_preview_rows(iterable $input,string $reference,string $
 function registry_import_apply(array $p): int {
     require_permission('imports.execute');return registry_import_apply_context($p,registry_import_context());
 }
-function registry_import_apply_context(array $p,array $ctx,?callable $finish=null): int {
+function registry_import_apply_context(array $p,array $ctx,?callable $finish=null,?callable $progress=null): int {
     if($p['context']!==$ctx||$p['expires']<time())throw new RuntimeException('پیش‌نمایش منقضی شده یا متعلق به نشست دیگری است.');
     $db=db();$db->beginTransaction();
     try{
@@ -268,7 +275,7 @@ function registry_import_apply_context(array $p,array $ctx,?callable $finish=nul
         $existing=registry_import_existing($p['rows'],true);
         if(!hash_equals($p['snapshot'],hash('sha256',json_encode($existing,JSON_THROW_ON_ERROR))))throw new RuntimeException('اطلاعات بانک بعد از پیش‌نمایش تغییر کرده است.');
         $plan=registry_import_plan($p['rows'],$existing);
-        query('INSERT INTO registry_import_jobs(dataset,company_id,actor_id,reference_date,file_hash,content_hash,processed,inserted_count,updated_count,unchanged_count,invalid_count) VALUES(?,?,?,?,?,?,?,?,?,?,?)',['drivers',$ctx['company'],$ctx['actor'],$p['reference'],$p['file_hash'],$p['content_hash'],$p['processed'],$plan['new'],$plan['updated'],$plan['unchanged'],count($p['errors'])]);
+        query('INSERT INTO registry_import_jobs(dataset,company_id,actor_id,reference_date,file_hash,content_hash,processed,inserted_count,updated_count,unchanged_count,invalid_count,duplicate_count) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',['drivers',$ctx['company'],$ctx['actor'],$p['reference'],$p['file_hash'],$p['content_hash'],$p['processed'],$plan['new'],$plan['updated'],$plan['unchanged'],count($p['errors']),(int)($p['duplicate_count']??0)]);
         $job=(int)$db->lastInsertId();
         $inserts=[];$updates=[];$logs=[];
         foreach($plan['changes'] as $id=>$change){
@@ -278,8 +285,10 @@ function registry_import_apply_context(array $p,array $ctx,?callable $finish=nul
             else $updates[$id]=$write;
             $logs[]=[$job,(string)$id,$change['before']===null?null:json_encode($change['before'],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),json_encode($after,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)];
         }
-        registry_batch_insert('global_drivers',[...REGISTRY_IMPORT_FIELDS,'national_code_valid','source_name'],$inserts);
-        registry_batch_update('global_drivers','national_code',[...array_slice(REGISTRY_IMPORT_FIELDS,1),'national_code_valid','source_name'],$updates);
+        $done=0;$advance=static function(int $count)use(&$done,$progress,$plan):void{$done+=$count;if($progress)$progress($done,count($plan['changes']));};
+        if($progress)$progress(0,count($plan['changes']));
+        registry_batch_insert('global_drivers',[...REGISTRY_IMPORT_FIELDS,'national_code_valid','source_name'],$inserts,$advance);
+        registry_batch_update('global_drivers','national_code',[...array_slice(REGISTRY_IMPORT_FIELDS,1),'national_code_valid','source_name'],$updates,null,$advance);
         registry_batch_insert('registry_import_changes',['job_id','national_code','before_data','after_data'],$logs);
         // Completion timestamp is the watermark for conservative reversal conflict checks.
         query('UPDATE registry_import_jobs SET created_at=NOW() WHERE id=?',[$job]);
@@ -291,22 +300,23 @@ function registry_import_apply_context(array $p,array $ctx,?callable $finish=nul
 }
 
 /** Fixed internal table/column names; values are always prepared parameters. */
-function registry_batch_insert(string $table,array $cols,array $rows):void {
+function registry_batch_insert(string $table,array $cols,array $rows,?callable $progress=null):void {
     if(!$rows)return;
     if(!in_array($table,['global_drivers','registry_import_changes','registry_reference_records','registry_reference_changes'],true))throw new LogicException('Invalid batch table');
     foreach($cols as $col)if(!preg_match('/^[a-z_]+$/D',$col))throw new LogicException('Invalid batch column');
     $width=count($cols);$tuple='('.implode(',',array_fill(0,$width,'?')).')';
-    foreach(array_chunk($rows,100) as $chunk){
+    foreach(array_chunk($rows,registry_import_batch_size()) as $chunk){
         $params=[];
         foreach($chunk as $row){if(count($row)!==$width)throw new LogicException('Invalid batch width');array_push($params,...array_values($row));}
         query('INSERT INTO '.$table.'('.implode(',',$cols).') VALUES '.implode(',',array_fill(0,count($chunk),$tuple)),$params);
+        if($progress)$progress(count($chunk));
     }
 }
-function registry_batch_update(string $table,string $key,array $fields,array $rows,?string $dataset=null):void {
+function registry_batch_update(string $table,string $key,array $fields,array $rows,?string $dataset=null,?callable $progress=null):void {
     if(!$rows)return;
     if(!(($table==='global_drivers'&&$key==='national_code'&&$dataset===null)||($table==='registry_reference_records'&&$key==='identity_key'&&$dataset!==null)))throw new LogicException('Invalid batch target');
     foreach($fields as $field)if(!preg_match('/^[a-z_]+$/D',$field))throw new LogicException('Invalid update column');
-    foreach(array_chunk($rows,100,true) as $chunk){
+    foreach(array_chunk($rows,registry_import_batch_size(),true) as $chunk){
         $params=[];$sets=[];
         foreach($fields as $field){
             $cases=[];foreach($chunk as $id=>$row){$cases[]='WHEN ? THEN ?';array_push($params,(string)$id,$row[$field]);}
@@ -316,5 +326,6 @@ function registry_batch_update(string $table,string $key,array $fields,array $ro
         foreach(array_keys($chunk) as $id)$params[]=(string)$id;
         if($dataset!==null){$where.=' AND dataset=?';$params[]=$dataset;}
         query('UPDATE '.$table.' SET '.implode(',',$sets).' WHERE '.$where,$params);
+        if($progress)$progress(count($chunk));
     }
 }

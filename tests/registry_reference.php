@@ -12,4 +12,7 @@ $bad=false;try{registry_reference_date('2026-02-29');}catch(InvalidArgumentExcep
 check(str_contains($filter,"expiry_quality='valid'")&&$params===['2026-12-16'],'expired excludes invalid and missing');
 [$filter,$params]=sms_document_filter('next7','2026-12-16');check($params===['2026-12-16','2026-12-23'],'next seven days');
 [$filter,$params]=sms_document_filter('missing','2026-12-16');check(str_contains($filter,'IS NULL'),'missing records');
+$prefix='001234567';$sum=0;for($i=0;$i<9;$i++)$sum+=(int)$prefix[$i]*(10-$i);$rem=$sum%11;$validCode=$prefix.($rem<2?$rem:11-$rem);
+$same=registry_reference_parse('taxi_license',[['کد ملی','شماره مدرک','تاریخ انقضا'],[$validCode,'T-1','2027-01-01'],[$validCode,'T-1','2027-01-01']]);
+check($same['duplicate_count']===1&&$same['errors']===[],'Identical reference document duplicates are counted separately');
 echo "Reference date and document-filter tests passed\n";

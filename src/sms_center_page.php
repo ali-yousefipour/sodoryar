@@ -6,11 +6,29 @@ function sms_center_post(string $action):never {
     if($action==='save_reminder'){sms_reminder_save($company,$actor,$_POST);header('Location: ?page=sms_center&tab=reminders');exit;}
     if($action==='disable_reminder'){sms_reminder_disable($company,(int)($_POST['rule_id']??0));header('Location: ?page=sms_center&tab=reminders');exit;}
     if($action==='preview'){
-        unset($_SESSION['sms_preview']);
+        unset($_SESSION['sms_preview'],$_SESSION['sms_document_selection']);
+        $kind=(string)($_POST['kind']??'');
+        if(in_array($kind,['taxi_license','operation_license','insurance','inspection'],true)){
+            $source=sms_audience_documents($company,$kind,$_POST);
+            if(!empty($source['selection_required'])){
+                $_SESSION['sms_document_selection']=['company'=>$company,'actor'=>$actor,'kind'=>$kind,'input'=>sms_document_selection_input($_POST),'token'=>bin2hex(random_bytes(24)),'expires'=>time()+900];
+                redirect('sms_center','برای شماره‌های دارای چند مدرک، مدرک دقیق را انتخاب کنید.');
+            }
+        }
         $_SESSION['sms_preview']=sms_build_preview($company,$actor,$_POST,$_FILES['sms_file']??[]);
         redirect('sms_center');
     }
-    if($action==='discard'){unset($_SESSION['sms_preview']);redirect('sms_center');}
+    if($action==='select_documents'){
+        $s=$_SESSION['sms_document_selection']??null;
+        if(!$s||$s['company']!==$company||$s['actor']!==$actor||$s['expires']<time()||!hash_equals($s['token'],(string)($_POST['selection_token']??'')))throw new RuntimeException('فهرست انتخاب مدرک منقضی یا نامعتبر است؛ جستجو را دوباره اجرا کنید.');
+        $input=$s['input'];$input['document_choice']=$_POST['document_choice']??[];
+        $source=sms_audience_documents($company,$s['kind'],$input);
+        if(!empty($source['selection_required']))throw new RuntimeException('برای هر شماره، یک مدرک یا خودرو انتخاب کنید.');
+        $_SESSION['sms_preview']=sms_build_preview($company,$actor,$input);
+        unset($_SESSION['sms_document_selection']);redirect('sms_center');
+    }
+    if($action==='cancel_document_selection'){unset($_SESSION['sms_document_selection']);redirect('sms_center');}
+    if($action==='discard'){unset($_SESSION['sms_preview'],$_SESSION['sms_document_selection']);redirect('sms_center');}
     if($action==='confirm'){
         $p=$_SESSION['sms_preview']??null;
         if(!$p||!hash_equals($p['request_key'],(string)($_POST['request_key']??'')))throw new RuntimeException('پیش‌نمایش معتبر نیست.');
@@ -19,9 +37,17 @@ function sms_center_post(string $action):never {
         redirect('sms_center','ارسال در صف پایدار ثبت شد؛ شماره عملیات: '.fa_digits((string)$id));
     }
     if($action==='cancel'){sms_cancel_campaign($company,$actor,(int)($_POST['campaign_id']??0));redirect('sms_center','پیامک‌های ارسال‌نشده لغو شدند.');}
+    if($action==='retry_preflight'){if(($_POST['confirm_retry']??'')!=='1')throw new RuntimeException('تأیید تلاش مجدد لازم است.');$n=sms_retry_preflight_campaign($company,$actor,(int)($_POST['campaign_id']??0));redirect('sms_center',$n?'ارسال‌های قطع‌شده پیش از ارتباط با ارائه‌دهنده دوباره در صف قرار گرفتند.':'مورد قابل تلاش مجدد پیدا نشد.');}
     if($action==='save_template'){sms_template_save($company,$actor,$_POST);redirect('sms_center','قالب ذخیره شد.');}
     if($action==='archive_template'){sms_template_archive($company,(int)($_POST['template_id']??0));redirect('sms_center','قالب بایگانی شد.');}
     throw new RuntimeException('عملیات مرکز پیامک نامعتبر است.');
+}
+function sms_document_selection_input(array $post):array {
+    $out=[];$fields=['kind'=>16,'document_status'=>32,'date_from'=>20,'date_to'=>20,'search'=>160,'sms_history'=>16,'title'=>160,'body'=>3000,'template_id'=>20,'schedule_date'=>20,'schedule_time'=>12,'excluded'=>50000];
+    foreach($fields as $key=>$max){$v=$post[$key]??'';if(is_string($v)&&strlen($v)<=$max*4&&mb_strlen($v)<=$max)$out[$key]=$v;}
+    $lines=$post['lines']??[];$out['lines']=is_array($lines)?array_values(array_filter($lines,static fn($v)=>is_string($v)&&strlen($v)<=720)):[];
+    if(count($out['lines'])>100)throw new RuntimeException('تعداد خطوط انتخابی بیش از حد مجاز است.');
+    return $out;
 }
 function sms_center_allowed():void {
     if(!can('sms.send')&&!can('sms.reports.view')&&!can('sms.settings.manage')&&!can('sms.templates.manage')){http_response_code(403);exit('دسترسی مجاز نیست');}
@@ -39,10 +65,10 @@ function sms_center_export():void {
         require_permission('sms.reports.view');
         $id=filter_var($_GET['campaign_id']??null,FILTER_VALIDATE_INT);
         if(!$id||!query('SELECT id FROM sms_campaigns WHERE id=? AND company_id=?',[$id,$company])->fetchColumn())throw new RuntimeException('گزارش متعلق به شرکت نیست.');
-        $rows=query('SELECT mobile,message,segments,status,provider_id,started_at,finished_at FROM sms_queue WHERE company_id=? AND campaign_id=? ORDER BY id LIMIT 1001',[$company,$id])->fetchAll();
+        $rows=query('SELECT mobile,message,segments,status,provider_id,failure_stage,send_attempted_at,started_at,finished_at FROM sms_queue WHERE company_id=? AND campaign_id=? ORDER BY id LIMIT 1001',[$company,$id])->fetchAll();
         if(count($rows)>1000)throw new RuntimeException('تعداد رکوردهای گزارش بیش از محدوده مجاز است.');
         $labels=sms_status_labels();
-        export_excel_xlsx('sms-campaign-'.$id,['شماره همراه','متن','بخش','وضعیت','شناسه ارائه‌دهنده','شروع ارسال','نتیجه'],array_map(static fn($r)=>[fa_digits($r['mobile']),$r['message'],fa_digits($r['segments']),$labels[$r['status']]??$r['status'],fa_digits((string)$r['provider_id']),jalali_datetime($r['started_at']),jalali_datetime($r['finished_at'])],$rows));exit;
+        export_excel_xlsx('sms-campaign-'.$id,['شماره همراه','متن','بخش','وضعیت','مرحله خطا','تلاش ارسال','شناسه ارائه‌دهنده','شروع ارسال','نتیجه'],array_map(static fn($r)=>[fa_digits($r['mobile']),$r['message'],fa_digits($r['segments']),$labels[$r['status']]??$r['status'],match($r['failure_stage']){'preflight'=>'پیش‌بررسی؛ ارسال نشده','provider_rejected'=>'پس از شروع ارسال؛ پاسخ ناموفق',default=>'—'},jalali_datetime($r['send_attempted_at']),fa_digits((string)$r['provider_id']),jalali_datetime($r['started_at']),jalali_datetime($r['finished_at'])],$rows));exit;
     }
 }
 function sms_status_labels():array{return ['queued'=>'در انتظار','processing'=>'در حال پردازش','accepted'=>'پذیرفته‌شده','delivered'=>'تحویل‌شده','delivery_failed'=>'تحویل‌ناموفق','failed'=>'خطای ارسال','unknown'=>'نامشخص','cancelled'=>'لغوشده'];}
@@ -56,6 +82,24 @@ function render_sms_center(int $company):void {
     echo '</section>';
     $p=$_SESSION['sms_preview']??null;
     if($p&&($p['company']!==$company||$p['actor']!==$actor||$p['expires']<time())){unset($_SESSION['sms_preview']);$p=null;}
+    $selection=$_SESSION['sms_document_selection']??null;
+    if($selection){
+        if($selection['company']!==$company||$selection['actor']!==$actor||$selection['expires']<time()){unset($_SESSION['sms_document_selection']);}
+        else{
+            $current=sms_audience_documents($company,$selection['kind'],$selection['input']);
+            if(empty($current['selection_required']))unset($_SESSION['sms_document_selection']);
+            else{
+                echo '<section class="card"><h2>انتخاب مدرک یا خودرو برای شماره‌های مشترک</h2><p>برای هر شماره یک ردیف انتخاب می‌شود تا متن پیامک فقط از همان راننده و مدرک ساخته شود.</p><form method="post">'.csrf_field().'<input type="hidden" name="action" value="select_documents"><input type="hidden" name="selection_token" value="'.e($selection['token']).'">';
+                foreach($current['groups'] as $phone=>$options){
+                    echo '<label class="wide">شماره '.e(fa_digits($phone)).'<select name="document_choice['.e($phone).']" required><option value="">یک مورد را انتخاب کنید</option>';
+                    foreach($options as $key=>$row){$parts=array_filter([$row['driver_name'],fa_digits($row['national_code']),$row['line_name'],isset($row['vehicle_plate'])?fa_digits((string)$row['vehicle_plate']):'', $row['document_number']?'مدرک '.(string)$row['document_number']:'', $row['expiry_date']?'انقضا '.$row['expiry_date']:'']);echo '<option value="'.e($key).'">'.e(implode(' | ',$parts)).'</option>';}
+                    echo '</select></label>';
+                }
+                echo '<div class="wide"><button>ادامه و ساخت پیش‌نمایش پیامک</button></div></form><form method="post">'.csrf_field().'<input type="hidden" name="action" value="cancel_document_selection"><button class="secondary">انصراف</button></form></section>';
+                return;
+            }
+        }
+    }
     if($p){
         echo '<section class="card"><h2>تأیید نهایی ارسال</h2><div class="stats"><article class="stat"><span>گیرندگان</span><b>'.e(fa_digits(count($p['recipients']))).'</b></article><article class="stat"><span>کل بخش‌ها</span><b>'.e(fa_digits($p['segments'])).'</b></article><article class="stat"><span>نامعتبر</span><b>'.e(fa_digits(count($p['errors']))).'</b></article></div><p>زمان ثبت برای ارسال: '.e(jalali_datetime($p['scheduled_at'])).' | حساب: شرکت جاری (شناسه '.e(fa_digits($company)).')</p><div class="table-wrap"><table><thead><tr><th>شماره همراه</th><th>مخاطب و مدرک</th><th>متن نهایی</th><th>کدگذاری</th><th>بخش</th></tr></thead><tbody>';
         foreach($p['recipients'] as $r){$v=$r['display']??[];$meta=array_filter([$v['driver_name']??'',isset($v['national_code'])?fa_digits($v['national_code']):'',isset($v['vehicle_plate'])?fa_digits($v['vehicle_plate']):'',$v['line_name']??'',$v['document_type']??'',$v['document_number']??'',$v['expiry_date']??'',isset($v['last_sms'])?'آخرین ارسال: '.jalali_datetime($v['last_sms']):'']);echo '<tr><td>'.e(fa_digits($r['mobile'])).'</td><td>'.e(implode(' | ',$meta)).'</td><td>'.e($r['message']).'</td><td>'.e($r['encoding']).'</td><td>' .e(fa_digits($r['segments'])).'</td></tr>';}
@@ -108,14 +152,15 @@ function render_sms_center(int $company):void {
     $scope=can('sms.reports.view')?'':' AND actor_id=?';
     $campaigns=query('SELECT id,title,kind,recipient_count,segment_count,scheduled_at,created_at FROM sms_campaigns WHERE company_id=?'.$scope.' ORDER BY id DESC LIMIT 50',can('sms.reports.view')?[$company]:[$company,$actor])->fetchAll();
     echo '<section class="card"><h2>سوابق اخیر و وضعیت ارسال</h2><div class="table-wrap"><table><thead><tr><th>عملیات</th><th>عنوان</th><th>زمان برنامه‌ریزی</th><th>گیرنده / بخش</th><th>وضعیت‌ها</th><th>عملیات</th></tr></thead><tbody>';
-    $statusMap=[];$labels=sms_status_labels();
-    if($campaigns){$ids=array_column($campaigns,'id');foreach(query('SELECT campaign_id,status,COUNT(*) n FROM sms_queue WHERE company_id=? AND campaign_id IN ('.implode(',',array_fill(0,count($ids),'?')).') GROUP BY campaign_id,status',[$company,...$ids])->fetchAll() as $r)$statusMap[$r['campaign_id']][$r['status']]=$r['n'];}
+    $statusMap=[];$retryableMap=[];$labels=sms_status_labels();$recoveryReady=sms_recovery_ready();
+    if($campaigns){$ids=array_column($campaigns,'id');$retryExpr=$recoveryReady?",SUM(status='failed' AND failure_stage='preflight' AND send_attempted_at IS NULL) retryable":'';foreach(query('SELECT campaign_id,status,COUNT(*) n'.$retryExpr.' FROM sms_queue WHERE company_id=? AND campaign_id IN ('.implode(',',array_fill(0,count($ids),'?')).') GROUP BY campaign_id,status',[$company,...$ids])->fetchAll() as $r){$statusMap[$r['campaign_id']][$r['status']]=$r['n'];if($r['status']==='failed'&&$recoveryReady)$retryableMap[$r['campaign_id']]=(int)$r['retryable'];}}
     foreach($campaigns as $c){
         echo '<tr><td>'.e(fa_digits($c['id'])).'</td><td>'.e($c['title']).'</td><td>'.e(jalali_datetime($c['scheduled_at'])).'</td><td>'.e(fa_digits($c['recipient_count'])).' / '.e(fa_digits($c['segment_count'])).'</td><td>';
         foreach($statusMap[$c['id']]??[] as $status=>$n)echo '<p>'.e($labels[$status]??$status).' : '.e(fa_digits($n)).'</p>';
         echo '</td><td>';
         if(can('sms.reports.view'))echo '<a href="?page=sms_center&amp;export=report&amp;campaign_id='.(int)$c['id'].'">اکسل گزارش</a>';
         if(can('sms.send')&&!empty($statusMap[$c['id']]['queued']))echo '<form method="post">'.csrf_field().'<input type="hidden" name="action" value="cancel"><input type="hidden" name="campaign_id" value="'.e($c['id']).'"><button class="small secondary">لغو ارسال‌نشده</button></form>';
+        if(can('sms.send')&&!empty($retryableMap[$c['id']])&&$recoveryReady)echo '<p>ارسال‌های قطع‌شده پیش از ارائه‌دهنده: '.e(fa_digits($retryableMap[$c['id']])).'</p><form method="post">'.csrf_field().'<input type="hidden" name="action" value="retry_preflight"><input type="hidden" name="campaign_id" value="'.e($c['id']).'"><label><input type="checkbox" name="confirm_retry" value="1" required> فقط پیام‌هایی که ارسالشان آغاز نشده دوباره صف شوند.</label><button class="small secondary">تلاش دوباره</button></form>';
         echo '</td></tr>';
     }
     if(!$campaigns)echo '<tr><td colspan="6">هنوز ارسالی ثبت نشده است.</td></tr>';

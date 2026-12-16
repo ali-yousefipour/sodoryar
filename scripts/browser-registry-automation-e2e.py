@@ -35,9 +35,14 @@ def main():
         cb,b=financial.log_in(browser,"ci_manager_b")
         a.set_viewport_size({"width":1440,"height":900})
         b.set_viewport_size({"width":390,"height":844})
-        for route,title in [("page=registry_import","ورود و به‌روزرسانی اطلاعات"),("page=registry_reference&kind=insurance","بیمه"),("page=sms_settings","تنظیمات وب‌سرویس پیامک"),("page=sms_center","مرکز ارسال پیامک"),("page=correspondence","اتوماسیون اداری")]:
+        responsive_routes=[("page=registry_import","ورود و به‌روزرسانی اطلاعات","registry-import"),("page=registry_reference&kind=insurance","بیمه","registry-insurance"),("page=sms_settings","تنظیمات وب‌سرویس پیامک","sms-settings"),("page=sms_center","مرکز ارسال پیامک","sms-center"),("page=correspondence","اتوماسیون اداری","correspondence")]
+        for route,title,artifact in responsive_routes:
             open_page(a,route)
             expect(a.get_by_role("heading",name=title,exact=True).first).to_be_visible()
+            for width in (360,390,768,1024,1440,1920):
+                a.set_viewport_size({"width":width,"height":900})
+                assert a.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"),f"{artifact} viewport overflow {width}"
+                if width in (390,1440):a.screenshot(path=str(OUTPUT/f"{artifact}-{width}.png"),full_page=True)
         # No account or worker is configured for the disposable financial fixture.
         open_page(a,"page=registry_reference&kind=insurance")
         form=a.locator("form").filter(has=a.locator('input[name="action"][value="preview"]'))
@@ -83,7 +88,7 @@ def main():
         expect(a.get_by_text("CI rich cross-company letter",exact=True)).to_be_visible()
         open_page(b,f"page=correspondence&id={letter_id}")
         expect(b.get_by_text("نامه آزمایشی بین شرکت‌ها",exact=True)).to_be_visible()
-        for width in (390,768,1440):
+        for width in (360,390,768,1024,1440,1920):
             b.set_viewport_size({"width":width,"height":844})
             assert b.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"),f"Correspondence viewport overflow {width}"
         pdf=b.request.get(f"{ORIGIN}/?page=correspondence&id={letter_id}&export=pdf")

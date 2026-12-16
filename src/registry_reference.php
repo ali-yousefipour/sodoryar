@@ -34,7 +34,7 @@ function registry_reference_parse(string $kind,iterable $input):array {
         'issue_date'=>['issue_date','تاریخ صدور',$kind==='taxi_license'?'taxi_lic_issue':'op_lic_issue'],
         'expiry_date'=>['expiry_date','تاریخ انقضا','تاریخ اعتبار','تاریخ پایان اعتبار',match($kind){'taxi_license'=>'taxi_lic_expire','operation_license'=>'op_lic_expire','insurance'=>'insurance_expire','inspection'=>'tech_inspection_expire',default=>'expiry_date'}]
     ];
-    $rows=[];$errors=[];$map=null;$line=0;$processed=0;
+    $rows=[];$errors=[];$map=null;$line=0;$processed=0;$duplicates=0;
     foreach($input as $raw){
         if(++$line>registry_import_row_limit()+1||count($raw)>100)throw new RuntimeException('تعداد ردیف یا ستون بیش از حد مجاز است.');
         if(!array_filter($raw,fn($v)=>trim((string)$v)!==''))continue;
@@ -75,13 +75,13 @@ function registry_reference_parse(string $kind,iterable $input):array {
             $identity=$kind==='taxi_license'?$code:$vin;
             $r=['national_code'=>$code,'vin'=>$vin?:null,'chassis'=>$chassis?:null,'plate'=>$plate?:null,'vehicle_model'=>$model?:null,'document_number'=>$number?:null,'issue_date'=>$issue,'expiry_date'=>$expiry,'expiry_quality'=>$quality,'expiry_raw'=>$expiryRaw];
             if(isset($rows[$identity])&&$rows[$identity]!==$r)throw new DomainException('هویت تکراری با اطلاعات متعارض؛ فایل را اصلاح کنید.');
-            if(isset($rows[$identity])){$errors[]=['row'=>$line,'reason'=>'ردیف تکراری'];continue;}
+            if(isset($rows[$identity])){$duplicates++;continue;}
             $rows[$identity]=$r;
         }catch(InvalidArgumentException $e){$errors[]=['row'=>$line,'reason'=>$e->getMessage()];}
     }
     if(!$rows)throw new RuntimeException('هیچ ردیف معتبر یافت نشد.');
     ksort($rows,SORT_STRING);
-    return ['rows'=>$rows,'errors'=>$errors,'processed'=>$processed,'content_hash'=>registry_import_fingerprint($rows)];
+    return ['rows'=>$rows,'errors'=>$errors,'processed'=>$processed,'duplicate_count'=>$duplicates,'content_hash'=>registry_import_fingerprint($rows)];
 }
 function registry_reference_existing(string $kind,array $rows,bool $lock=false):array {
     $out=[];
@@ -129,7 +129,7 @@ function registry_reference_preview_rows(string $kind,iterable $input,string $da
 function registry_reference_apply(array $p):int {
     require_permission('imports.execute');return registry_reference_apply_context($p,registry_import_context());
 }
-function registry_reference_apply_context(array $p,array $ctx,?callable $finish=null):int {
+function registry_reference_apply_context(array $p,array $ctx,?callable $finish=null,?callable $progress=null):int {
     $kind=registry_reference_kind($p['kind']);
     if($p['context']!==$ctx||$p['expires']<time())throw new RuntimeException('پیش‌نمایش منقضی یا نامعتبر است.');
     $db=db();$db->beginTransaction();
@@ -140,7 +140,7 @@ function registry_reference_apply_context(array $p,array $ctx,?callable $finish=
         $old=registry_reference_existing($kind,$p['rows'],true);
         if(!hash_equals($p['snapshot'],hash('sha256',json_encode($old,JSON_THROW_ON_ERROR))))throw new RuntimeException('اطلاعات از زمان پیش‌نمایش تغییر کرده است.');
         $plan=registry_reference_plan($p['rows'],$old);
-        query('INSERT INTO registry_import_jobs(dataset,company_id,actor_id,reference_date,file_hash,content_hash,processed,inserted_count,updated_count,unchanged_count,invalid_count) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[$kind,$ctx['company'],$ctx['actor'],$p['reference'],$p['file_hash'],$p['content_hash'],$p['processed'],$plan['new'],$plan['updated'],$plan['unchanged'],count($p['errors'])]);
+        query('INSERT INTO registry_import_jobs(dataset,company_id,actor_id,reference_date,file_hash,content_hash,processed,inserted_count,updated_count,unchanged_count,invalid_count,duplicate_count) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[$kind,$ctx['company'],$ctx['actor'],$p['reference'],$p['file_hash'],$p['content_hash'],$p['processed'],$plan['new'],$plan['updated'],$plan['unchanged'],count($p['errors']),(int)($p['duplicate_count']??0)]);
         $id=(int)$db->lastInsertId();
         $inserts=[];$updates=[];$logs=[];
         foreach($plan['changes'] as $key=>$change){
@@ -149,8 +149,10 @@ function registry_reference_apply_context(array $p,array $ctx,?callable $finish=
             else $updates[$key]=$write;
             $logs[]=[$id,(string)$key,$change['before']===null?null:json_encode($change['before'],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),json_encode($after,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)];
         }
-        registry_batch_insert('registry_reference_records',['dataset','identity_key',...REGISTRY_REFERENCE_FIELDS,'reference_date'],$inserts);
-        registry_batch_update('registry_reference_records','identity_key',[...REGISTRY_REFERENCE_FIELDS,'reference_date'],$updates,$kind);
+        $done=0;$advance=static function(int $count)use(&$done,$progress,$plan):void{$done+=$count;if($progress)$progress($done,count($plan['changes']));};
+        if($progress)$progress(0,count($plan['changes']));
+        registry_batch_insert('registry_reference_records',['dataset','identity_key',...REGISTRY_REFERENCE_FIELDS,'reference_date'],$inserts,$advance);
+        registry_batch_update('registry_reference_records','identity_key',[...REGISTRY_REFERENCE_FIELDS,'reference_date'],$updates,$kind,$advance);
         registry_batch_insert('registry_reference_changes',['job_id','identity_key','before_data','after_data'],$logs);
         query('UPDATE registry_import_jobs SET created_at=NOW() WHERE id=?',[$id]);
         query('UPDATE registry_import_state SET reference_date=?,last_job_id=? WHERE dataset=?',[$p['reference'],$id,$kind]);
@@ -168,13 +170,13 @@ function registry_reference_post(string $action):never {
         registry_reverse_latest($kind,(int)($_POST['job_id']??0),(string)($_POST['reason']??''));$_SESSION['flash']='بازیابی ثبت شد.';
     }elseif($action==='preview'){unset($_SESSION['registry_reference_preview']);registry_mapping_stage($kind,$_FILES['registry_file']??[],(string)($_POST['reference_date']??''));}
     elseif($action==='map_columns')$_SESSION['registry_reference_preview']=registry_mapping_confirm($kind,$_POST);
-    elseif($action==='cancel')unset($_SESSION['registry_reference_preview'],$_SESSION['registry_mapping_stage']);
+    elseif($action==='cancel')registry_mapping_cancel_current();
     elseif($action==='apply'){
-        $p=$_SESSION['registry_reference_preview']??null;
+        $p=registry_mapping_preview_current($_SESSION['registry_reference_preview']??null,$kind);
         if(!$p||$p['kind']!==$kind||!hash_equals($p['token'],(string)($_POST['preview_token']??'')))throw new RuntimeException('پیش‌نمایش نامعتبر است.');
         if($p['errors']&&($_POST['accept_invalid']??'')!=='1')throw new RuntimeException('رد شدن ردیف‌های نامعتبر باید تأیید شود.');
-        if(config('REGISTRY_IMPORT_WORKER_ENABLED','0')==='1'){$id=registry_queue_submit($kind,$p);$_SESSION['flash']='در صف پردازش ثبت شد: '.fa_digits($id);}
-        else{$id=registry_reference_apply($p);$_SESSION['flash']='عملیات '.fa_digits($id).' ثبت شد.';}
+        if(config('REGISTRY_IMPORT_WORKER_ENABLED','0')==='1'){$id=registry_queue_submit($kind,$p);registry_mapping_preview_delete($p);$_SESSION['flash']='در صف پردازش ثبت شد: '.fa_digits($id);}
+        else{$id=registry_reference_apply($p);registry_mapping_preview_delete($p);$_SESSION['flash']='عملیات '.fa_digits($id).' ثبت شد.';}
         unset($_SESSION['registry_reference_preview']);
     }else throw new RuntimeException('عملیات نامعتبر است.');
     header('Location: ?page=registry_reference&kind='.rawurlencode($kind));exit;
@@ -185,8 +187,8 @@ function registry_reference_export():void {
         $fields=$kind==='vehicles'?['کد ملی','VIN','شماره شاسی','پلاک خودرو','مدل خودرو']:($kind==='taxi_license'?['کد ملی','شماره مدرک','تاریخ صدور','تاریخ انقضا']:['کد ملی','VIN','پلاک خودرو','شماره مدرک','تاریخ صدور','تاریخ انقضا']);
         export_excel_xlsx($kind.'-template',$fields,[]);exit;
     }
-    $p=$_SESSION['registry_reference_preview']??null;
-    if(!$p||$p['kind']!==$kind||$p['context']!==registry_import_context()||$p['expires']<time())throw new RuntimeException('پیش‌نمایش نامعتبر است.');
+    $p=registry_mapping_preview_current($_SESSION['registry_reference_preview']??null,$kind);
+    if(!$p)throw new RuntimeException('پیش‌نمایش نامعتبر است.');
     export_excel_xlsx($kind.'-errors',['ردیف','علت'],array_map(fn($r)=>[fa_digits($r['row']),$r['reason']],$p['errors']));exit;
 }
 function render_registry_reference():void {
@@ -195,6 +197,7 @@ function render_registry_reference():void {
     foreach(REGISTRY_REFERENCE_LABELS as $key=>$label)echo ' | <a href="?page=registry_reference&kind='.e($key).'">'.e($label).'</a>';
     echo '</nav></section>';
     if(!registry_reference_ready()){echo '<p class="notice">مهاجرت ۰۴۲ لازم است.</p>';return;}
+    registry_mapping_cleanup_expired();
     $last=query('SELECT j.*,c.name company_name FROM registry_import_state s JOIN registry_import_jobs j ON j.id=s.last_job_id LEFT JOIN companies c ON c.id=j.company_id WHERE s.dataset=?',[$kind])->fetch();
     echo '<section class="card"><h2>'.e(REGISTRY_REFERENCE_LABELS[$kind]).'</h2><p>آخرین ایمپورت موفق: '.($last?e(jalali_datetime($last['created_at']).' — '.($last['company_name']??'مدیریت کل')):'ثبت نشده').'</p>';
     if($last)foreach(['processed'=>'پردازش','inserted_count'=>'جدید','updated_count'=>'تغییر','unchanged_count'=>'بدون تغییر','invalid_count'=>'ردشده'] as $f=>$label)echo '<p>'.e($label).' : '.e(fa_digits($last[$f])).'</p>';
@@ -202,14 +205,15 @@ function render_registry_reference():void {
     registry_reversal_panel($kind,$last?:null);
     registry_queue_panel($kind);
     if(can('imports.execute')){
-        $p=$_SESSION['registry_reference_preview']??null;
+        $p=registry_mapping_preview_current($_SESSION['registry_reference_preview']??null,$kind);
+        if(!$p)unset($_SESSION['registry_reference_preview']);
         if(registry_mapping_panel($kind)){}
         elseif(!$p||$p['kind']!==$kind||$p['context']!==registry_import_context()||$p['expires']<time()){
             echo '<section class="card"><h2>بارگذاری و اعتبارسنجی</h2><p>برای خودرو و مدارک وابسته به خودرو VIN معتبر الزامی است. شماره پلاک به تنهایی هویت نیست.</p><a href="?page=registry_reference&kind='.e($kind).'&export=template">قالب نمونه اکسل</a><form method="post" enctype="multipart/form-data">'.csrf_field().'<input type="hidden" name="action" value="preview"><input type="hidden" name="kind" value="'.e($kind).'"><label>تاریخ مرجع<input name="reference_date" placeholder="۱۴۰۵/۰۹/۲۵" required></label><label>فایل<input type="file" name="registry_file" accept=".xlsx,.csv" required></label><button>پیش‌نمایش</button></form></section>';
         }else{
             echo '<section class="card"><h2>۳ و ۴. اعتبارسنجی و پیش‌نمایش تغییرات</h2>';
             foreach(['new'=>'جدید','updated'=>'به‌روزرسانی','unchanged'=>'بدون تغییر'] as $f=>$label)echo '<p>'.e($label).' : '.e(fa_digits($p['counts'][$f])).'</p>';
-            echo '<p>ردشده: '.e(fa_digits(count($p['errors']))).'</p><div class="table-wrap"><table><thead><tr><th>شناسه</th><th>کد ملی</th><th>انقضا</th><th>وضعیت تاریخ</th></tr></thead><tbody>';
+            echo '<p>نامعتبر: '.e(fa_digits(count($p['errors']))).' — تکراری: '.e(fa_digits($p['duplicate_count']??0)).'</p><div class="table-wrap"><table><thead><tr><th>شناسه</th><th>کد ملی</th><th>انقضا</th><th>وضعیت تاریخ</th></tr></thead><tbody>';
             foreach(array_slice($p['rows'],0,20,true) as $key=>$r)echo '<tr><td>'.e($key).'</td><td>'.e(fa_digits($r['national_code'])).'</td><td>'.e(jalali_datetime($r['expiry_date'],true)).'</td><td>'.e(['valid'=>'معتبر','missing'=>'فاقد تاریخ','invalid'=>'نامعتبر'][$r['expiry_quality']]).'</td></tr>';
             echo '</tbody></table></div><form method="post">'.csrf_field().'<input type="hidden" name="kind" value="'.e($kind).'"><input type="hidden" name="preview_token" value="'.e($p['token']).'">';
             if($p['errors'])echo '<a href="?page=registry_reference&kind='.e($kind).'&export=errors">گزارش خطا</a><label><input type="checkbox" name="accept_invalid" value="1" required> فقط ردیف‌های قابل ثبت اعمال شوند</label>';
@@ -217,8 +221,8 @@ function render_registry_reference():void {
         }
     }
     if(can('imports.history.view')){
-        echo '<section class="card"><h2>سوابق ایمپورت</h2><div class="table-wrap"><table><thead><tr><th>زمان</th><th>شرکت</th><th>تعداد پردازش</th><th>تاریخ مرجع</th></tr></thead><tbody>';
-        foreach(query('SELECT j.*,c.name company_name FROM registry_import_jobs j LEFT JOIN companies c ON c.id=j.company_id WHERE j.dataset=? ORDER BY j.id DESC LIMIT 50',[$kind])->fetchAll() as $r)echo '<tr><td>'.e(jalali_datetime($r['created_at'])).'</td><td>'.e($r['company_name']??'مدیریت کل').'</td><td>'.e(fa_digits($r['processed'])).'</td><td>'.e(jalali_datetime($r['reference_date'],true)).'</td></tr>';
+        echo '<section class="card"><h2>سوابق ایمپورت</h2><div class="table-wrap"><table><thead><tr><th>زمان</th><th>شرکت</th><th>کاربر</th><th>تعداد پردازش</th><th>تکراری</th><th>تاریخ مرجع</th></tr></thead><tbody>';
+        foreach(query('SELECT j.*,c.name company_name,u.full_name actor_name FROM registry_import_jobs j LEFT JOIN companies c ON c.id=j.company_id LEFT JOIN users u ON u.id=j.actor_id WHERE j.dataset=? ORDER BY j.id DESC LIMIT 50',[$kind])->fetchAll() as $r)echo '<tr><td>'.e(jalali_datetime($r['created_at'])).'</td><td>'.e($r['company_name']??'مدیریت کل').'</td><td>'.e($r['actor_name']??'—').'</td><td>'.e(fa_digits($r['processed'])).'</td><td>'.e(fa_digits($r['duplicate_count'])).'</td><td>'.e(jalali_datetime($r['reference_date'],true)).'</td></tr>';
         echo '</tbody></table></div></section>';
     }
 }

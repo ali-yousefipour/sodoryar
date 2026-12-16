@@ -245,6 +245,7 @@ CREATE TABLE IF NOT EXISTS registry_import_jobs (
  updated_count INT UNSIGNED NOT NULL,
  unchanged_count INT UNSIGNED NOT NULL,
  invalid_count INT UNSIGNED NOT NULL,
+ duplicate_count INT UNSIGNED NOT NULL DEFAULT 0,
  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
  UNIQUE KEY uq_registry_content(dataset,content_hash),
  KEY idx_registry_file(dataset,file_hash),
@@ -329,12 +330,15 @@ CREATE TABLE IF NOT EXISTS sms_queue (
  provider_id VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL,
  provider_code INT NULL,
  last_delivery_check DATETIME NULL,
+ failure_stage ENUM('preflight','provider_rejected') NULL,
+ send_attempted_at DATETIME NULL,
  UNIQUE KEY uq_sms_campaign_mobile(campaign_id,mobile),
  KEY idx_sms_queue_due(status,scheduled_at,company_id),
  KEY idx_sms_company_status(company_id,status,scheduled_at),
  KEY idx_sms_company_started(company_id,started_at),
  KEY idx_sms_company_mobile(company_id,mobile,status,campaign_id),
  KEY idx_sms_delivery(status,last_delivery_check),
+ KEY idx_sms_queue_attempted(company_id,send_attempted_at,status,segments),
  CONSTRAINT fk_sms_queue_campaign FOREIGN KEY(campaign_id,company_id) REFERENCES sms_campaigns(id,company_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS sms_delivery_logs (
@@ -540,6 +544,7 @@ CREATE TABLE IF NOT EXISTS sms_reminder_occurrences (
  identity_key VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
  expiry_date DATE NOT NULL,
  campaign_id BIGINT UNSIGNED NOT NULL,
+ send_state ENUM('queued','accepted','unknown','retryable','failed','cancelled') NOT NULL DEFAULT 'queued',
  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
  PRIMARY KEY(rule_id,identity_key,expiry_date),
  FOREIGN KEY(rule_id) REFERENCES sms_reminder_rules(id),
@@ -589,6 +594,7 @@ CREATE TABLE IF NOT EXISTS registry_import_queue (
  payload MEDIUMTEXT NULL,
  status ENUM('queued','processing','completed','failed','cancelled') NOT NULL DEFAULT 'queued',
  processed_count INT UNSIGNED NOT NULL DEFAULT 0,
+ total_count INT UNSIGNED NOT NULL DEFAULT 0,
  job_id BIGINT UNSIGNED NULL,
  error_message VARCHAR(500) NULL,
  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -600,6 +606,29 @@ CREATE TABLE IF NOT EXISTS registry_import_queue (
  FOREIGN KEY(company_id) REFERENCES companies(id),
  FOREIGN KEY(actor_id) REFERENCES users(id),
  FOREIGN KEY(job_id) REFERENCES registry_import_jobs(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS registry_import_staging (
+ stage_token CHAR(48) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+ dataset VARCHAR(32) NOT NULL,
+ company_id BIGINT UNSIGNED NULL,
+ actor_id BIGINT UNSIGNED NOT NULL,
+ actor_auth_version BIGINT UNSIGNED NOT NULL,
+ reference_date DATE NOT NULL,
+ file_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ file_extension ENUM('csv','xlsx') NOT NULL,
+ header_line INT UNSIGNED NOT NULL,
+ source_rows INT UNSIGNED NOT NULL DEFAULT 0,
+ header_json MEDIUMTEXT NOT NULL,
+ source_file MEDIUMBLOB NULL,
+ preview_data MEDIUMTEXT NULL,
+ status ENUM('mapping','preview','queued') NOT NULL DEFAULT 'mapping',
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ expires_at DATETIME NOT NULL,
+ KEY idx_registry_staging_owner(company_id,actor_id,status,expires_at),
+ KEY idx_registry_staging_cleanup(status,expires_at),
+ FOREIGN KEY(company_id) REFERENCES companies(id),
+ FOREIGN KEY(actor_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Versioned rich content separate from searchable plain text.

@@ -46,13 +46,14 @@ function sms_document_candidates(int $company,string $kind,array $input,string $
         if(!$lines||count($lines)>100)throw new RuntimeException('خط نامعتبر است.');
         $where[]='c.line_area IN ('.implode(',',array_fill(0,count($lines),'?')).')';array_push($params,...$lines);
     }
-    $rows=query("SELECT c.national_code,COALESCE(NULLIF(g.first_name,''),c.first_name) first_name,COALESCE(NULLIF(g.last_name,''),c.last_name) last_name,COALESCE(NULLIF(g.mobile,''),c.mobile) mobile,c.line_area line_name,c.line_code driver_code,COALESCE(r.plate,g.vehicle_plate) vehicle_plate,r.vehicle_model,r.document_number,r.issue_date,r.expiry_date,r.identity_key,r.expiry_quality FROM customers c LEFT JOIN global_drivers g ON g.national_code=c.national_code LEFT JOIN registry_reference_records r ON r.dataset=? AND r.national_code=c.national_code WHERE ".implode(' AND ',$where).' ORDER BY c.id,r.identity_key LIMIT '.(SMS_MAX_RECIPIENTS+1),$params)->fetchAll();
-    if(count($rows)>SMS_MAX_RECIPIENTS)throw new RuntimeException('نتایج بیش از ۱۰۰۰ مورد است؛ فیلتر را محدود کنید.');
-    $out=[];$errors=[];
+    $rows=query("SELECT c.national_code,COALESCE(NULLIF(g.first_name,''),c.first_name) first_name,COALESCE(NULLIF(g.last_name,''),c.last_name) last_name,COALESCE(NULLIF(g.mobile,''),c.mobile) mobile,c.line_area line_name,c.line_code driver_code,COALESCE(r.plate,g.vehicle_plate) vehicle_plate,r.vehicle_model,r.document_number,r.issue_date,r.expiry_date,r.identity_key,r.expiry_quality FROM customers c LEFT JOIN global_drivers g ON g.national_code=c.national_code LEFT JOIN registry_reference_records r ON r.dataset=? AND r.national_code=c.national_code WHERE ".implode(' AND ',$where).' ORDER BY c.id,r.identity_key LIMIT '.(SMS_MAX_RECIPIENTS*10+1),$params)->fetchAll();
+    if(count($rows)>SMS_MAX_RECIPIENTS*10)throw new RuntimeException('نتایج بیش از محدودهٔ انتخاب است؛ فیلتر را محدود کنید.');
+    $groups=[];$errors=[];
     foreach($rows as $i=>$r){
         try{$phone=sms_normalize_phone((string)$r['mobile']);}catch(InvalidArgumentException $e){$errors[]=['row'=>$i+1,'reason'=>'شماره همراه نامعتبر'];continue;}
         $r['mobile']=$phone;$r['driver_name']=trim($r['first_name'].' '.$r['last_name']);$r['document_type']=REGISTRY_REFERENCE_LABELS[$kind];
         $r['document_guard']=['kind'=>$kind,'national_code'=>$r['national_code'],'identity_key'=>$r['identity_key'],'expiry_date'=>$r['expiry_date'],'expiry_quality'=>$r['expiry_quality'],'document_number'=>$r['document_number']];
+        $r['selection_key']=hash('sha256',json_encode([$phone,$r['national_code'],$r['identity_key'],$r['document_number'],$r['vehicle_plate'],$r['line_name']],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
         $expiry=$r['expiry_date'];$r['issue_date']=$r['issue_date']?jalali_datetime($r['issue_date'],true):'';
         $r['expiry_date']=$expiry?jalali_datetime($expiry,true):'';
         if($expiry){
@@ -61,10 +62,25 @@ function sms_document_candidates(int $company,string $kind,array $input,string $
             $r[$kind.'_expiry']=$r['expiry_date'];
         }
         $r[$kind.'_number']=$r['document_number'];
-        if(isset($out[$phone])&&$out[$phone]!==$r)throw new RuntimeException('یک شماره به چند مدرک تعلق دارد. برای جلوگیری از متن اشتباه فیلتر محدودتر انتخاب کنید.');
-        $out[$phone]=$r;
+        $groups[$phone][$r['selection_key']]=$r;
     }
-    return ['audience'=>$out,'errors'=>$errors];
+    foreach($groups as $phone=>$options)if(count($options)>20)throw new RuntimeException('برای یک شماره بیش از ۲۰ مدرک پیدا شد؛ فیلتر را محدود کنید.');
+    if(count($groups)>SMS_MAX_RECIPIENTS)throw new RuntimeException('نتایج بیش از ۱۰۰۰ شماره است؛ فیلتر را محدود کنید.');
+    $choices=$input['document_choice']??[];
+    if(!is_array($choices)||count($choices)>SMS_MAX_RECIPIENTS)throw new RuntimeException('انتخاب مدرک نامعتبر است.');
+    $out=[];$needsChoice=false;$used=[];
+    foreach($groups as $phone=>$options){
+        if(count($options)===1&&!isset($choices[$phone])){$out[$phone]=reset($options);continue;}
+        if(!isset($choices[$phone])){$needsChoice=true;continue;}
+        $key=$choices[$phone];
+        if(!is_string($key)||!preg_match('/^[a-f0-9]{64}$/D',$key)||!isset($options[$key]))throw new RuntimeException('انتخاب یکی از مدارک منقضی یا نامعتبر است؛ دوباره فهرست را بررسی کنید.');
+        $out[$phone]=$options[$key];$used[$phone]=true;
+    }
+    foreach($choices as $phone=>$key)if(!isset($groups[$phone]))throw new RuntimeException('شماره انتخاب‌شده دیگر در فهرست مجاز نیست.');
+    if($needsChoice)return ['audience'=>[],'errors'=>$errors,'selection_required'=>true,'groups'=>$groups];
+    if(count($used)!==count($choices))throw new RuntimeException('انتخاب مدرک اضافه یا ناسازگار است.');
+    if(!$out)return ['audience'=>[],'errors'=>$errors,'selection_required'=>false,'groups'=>$groups];
+    return ['audience'=>$out,'errors'=>$errors,'selection_required'=>false,'groups'=>$groups];
 }
 
 /** A renewed/reassigned document or changed recipient invalidates the frozen send. */
