@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 function correspondence_ready():bool {
-    foreach(['correspondence_registries','correspondence_sequences','correspondences','correspondence_recipients','correspondence_mailbox','correspondence_approvals','correspondence_events','correspondence_referrals','correspondence_versions','correspondence_attachments'] as $table){
+    foreach(['correspondence_registries','correspondence_sequences','correspondences','correspondence_recipients','correspondence_mailbox','correspondence_approvals','correspondence_events','correspondence_referrals','correspondence_versions','correspondence_attachments','correspondence_issuers'] as $table){
         try{query('SELECT 1 FROM '.$table.' LIMIT 0');}catch(PDOException $e){if($e->getCode()==='42S02')return false;throw $e;}
     }
     return true;
@@ -116,6 +116,9 @@ function correspondence_transition(string $scope,int $uid,int $id,string $action
         if($action==='submit'){
             require_permission('automation.create');
             if(!$owner||$d['status']!=='draft')throw new RuntimeException('فقط ایجادکننده می‌تواند پیش‌نویس را ارسال کند.');
+            $issuer=(int)($input['issuer_id']??$uid);
+            if(!correspondence_user_allowed($scope,$issuer,'automation.sign',$conf))throw new RuntimeException('مسئول صدور مجاز تعیین نشده است.');
+            query('INSERT INTO correspondence_issuers(correspondence_id,revision,user_id) VALUES(?,?,?)',[$id,$d['revision'],$issuer]);
             correspondence_snapshot($d);
             $steps=$input['approvers']??[];if(!is_array($steps)||count($steps)>10)throw new RuntimeException('گردش تأیید نامعتبر است.');
             $steps=array_values(array_unique(array_map('intval',$steps)));
@@ -124,6 +127,7 @@ function correspondence_transition(string $scope,int $uid,int $id,string $action
                 query('INSERT INTO correspondence_approvals(correspondence_id,revision,step_number,approver_id) VALUES(?,?,?,?)',[$id,$d['revision'],$i+1,$approver]);
             }
             if($steps)correspondence_grant($id,$scope,$steps[0],'approver');
+            else correspondence_grant($id,$scope,$issuer,'approver');
             query('UPDATE correspondences SET status=? WHERE id=?',[$steps?'pending':'approved',$id]);
             correspondence_event($id,$scope,$uid,'submitted');
         }elseif(in_array($action,['approve','reject'],true)){
@@ -139,12 +143,18 @@ function correspondence_transition(string $scope,int $uid,int $id,string $action
             }else{
                 $next=query('SELECT approver_id FROM correspondence_approvals WHERE correspondence_id=? AND revision=? AND decision=\'waiting\' ORDER BY step_number LIMIT 1',[$id,$d['revision']])->fetchColumn();
                 if($next)correspondence_grant($id,$scope,(int)$next,'approver');
-                else query('UPDATE correspondences SET status=\'approved\' WHERE id=?',[$id]);
+                else {
+                    $issuer=(int)query('SELECT user_id FROM correspondence_issuers WHERE correspondence_id=? AND revision=?',[$id,$d['revision']])->fetchColumn();
+                    if(!$issuer||!correspondence_user_allowed($scope,$issuer,'automation.sign',$conf))throw new RuntimeException('مسئول صدور دیگر مجاز نیست؛ نامه باید بازگردانده شود.');
+                    correspondence_grant($id,$scope,$issuer,'approver');
+                    query('UPDATE correspondences SET status=\'approved\' WHERE id=?',[$id]);
+                }
             }
             correspondence_event($id,$scope,$uid,$action,'internal',$reason);
         }elseif($action==='issue'){
             require_permission('automation.sign');
             if($d['sender_scope']!==$scope||$d['status']!=='approved')throw new RuntimeException('نامه آماده صدور نیست.');
+            if((int)query('SELECT user_id FROM correspondence_issuers WHERE correspondence_id=? AND revision=?',[$id,$d['revision']])->fetchColumn()!==$uid)throw new RuntimeException('صدور فقط توسط مسئول تعیین‌شده مجاز است.');
             $recipients=query('SELECT * FROM correspondence_recipients WHERE correspondence_id=?',[$id])->fetchAll();
             foreach($recipients as $r){
                 require_permission($r['recipient_scope']===$scope?'automation.send_internal':'automation.send_external');
@@ -200,6 +210,7 @@ function correspondence_post(string $action):never {
     [$scope,$uid]=correspondence_context();$id=(int)($_POST['id']??0);
     if($action==='save')$id=correspondence_save($scope,$uid,$_POST);
     elseif($action==='registry'){correspondence_registry_save($scope,$uid,$_POST);redirect('correspondence','دبیرخانه ذخیره شد.');}
+    elseif(in_array($action,['save_unit','save_position'],true)){correspondence_org_save($scope,$_POST,$action);header('Location: ?page=correspondence&box=organization');exit;}
     elseif($action==='add_attachment')correspondence_attachment_add($scope,$uid,$id,$_FILES['attachment']??[]);
     elseif($action==='remove_attachment')correspondence_attachment_remove($scope,$uid,$id,(int)($_POST['attachment_id']??0));
     else correspondence_transition($scope,$uid,$id,$action,$_POST);

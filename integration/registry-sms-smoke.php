@@ -13,6 +13,7 @@ require dirname(__DIR__).'/src/registry_reference.php';
 require dirname(__DIR__).'/src/registry_reversal.php';
 require dirname(__DIR__).'/src/sms_documents.php';
 require dirname(__DIR__).'/src/correspondence.php';
+require dirname(__DIR__).'/src/correspondence_organization.php';
 require dirname(__DIR__).'/src/correspondence_files.php';
 function smoke_assert(bool $v,string $msg):void{if(!$v)throw new RuntimeException($msg);}
 function smoke_reject(callable $fn):void{try{$fn();}catch(RuntimeException $e){return;}throw new LogicException('Expected rejection');}
@@ -22,7 +23,7 @@ function smoke_login(int $company,int $actor):void{
     $_SESSION['user']=['id'=>$actor,'company_id'=>$company,'role'=>'company_admin','full_name'=>'CI'];
     $_SESSION['auth_version']=1;$_SESSION['last_activity']=time();$_SESSION['regenerated_at']=time();
 }
-foreach([38,39,40,41,42,43,44,45] as $version){
+foreach([38,39,40,41,42,43,44,45,46] as $version){
     $path=glob(dirname(__DIR__).'/database/migrations/'.sprintf('%03d',$version).'_*.sql')[0];
     $raw=preg_replace('/^\s*--[^\n]*(?:\n|$)/m','',(string)file_get_contents($path));
     for($pass=0;$pass<2;$pass++)foreach(explode(';',$raw) as $sql){$sql=trim($sql);if($sql!=='')db()->exec($sql);}
@@ -145,3 +146,14 @@ smoke_assert($q&&sms_reminder_guard_current($q),'Reminder guard rejected current
 sms_reminder_disable($b,$rule);
 smoke_assert(!sms_reminder_guard_current($q),'Disabled reminder still sendable');
 echo "Opt-in automatic reminder, occurrence idempotency and cancellation guard passed.\n";
+
+smoke_login($a,$ua);
+correspondence_org_save('c:'.$a,['name'=>'CI unit','manager_id'=>$ua],'save_unit');
+$unit=(int)query('SELECT id FROM organization_units WHERE scope_key=? AND name=?',['c:'.$a,'CI unit'])->fetchColumn();
+smoke_assert($unit>0,'Organization unit not created');
+smoke_reject(fn()=>correspondence_org_save('c:'.$a,['unit_id'=>$unit,'name'=>'CI unit','parent_id'=>$unit],'save_unit'));
+smoke_reject(fn()=>correspondence_org_save('c:'.$a,['user_id'=>$ub,'unit_id'=>$unit,'title'=>'Invalid'],'save_position'));
+correspondence_org_save('c:'.$a,['user_id'=>$ua,'unit_id'=>$unit,'title'=>'Manager'],'save_position');
+smoke_assert((int)query('SELECT COUNT(*) FROM organization_positions WHERE scope_key=?',['c:'.$a])->fetchColumn()===1,'Position not recorded');
+smoke_assert((int)correspondence_summary('c:'.$a,$ua)['sent']>=1,'Mailbox summary inaccurate');
+echo "Organization hierarchy, cross-tenant position rejection and mailbox summary passed.\n";
