@@ -63,7 +63,7 @@ function registry_import_stepper(int $current):void {
     foreach($steps as $index=>$label){$number=$index+1;$state=$number===$current?'current':($number<$current?'complete':'upcoming');echo '<li class="sy-import-step is-'.e($state).'"'.($number===$current?' aria-current="step"':'').'><span class="sy-import-step__number">'.e(fa_digits((string)$number)).'</span><span class="sy-import-step__label">'.e($label).'</span></li>';}
     echo '</ol></nav>';
 }
-function registry_import_upload_form(string $kind):void {
+function registry_import_upload_form(string $kind,bool $hubRow=true):void {
     $labels=registry_import_kinds();if(!isset($labels[$kind]))throw new InvalidArgumentException('نوع اطلاعات نامعتبر است.');
     $isDriver=$kind==='drivers';$label=$labels[$kind];$template=$isDriver?'?page=registry_import&amp;export=template':'?page=registry_reference&amp;kind='.e($kind).'&amp;export=template';
     $target=$isDriver?'?page=registry_import':'?page=registry_reference&amp;kind='.e($kind);
@@ -79,7 +79,8 @@ function registry_import_upload_form(string $kind):void {
     }
     echo '<form class="sy-import-row-form sy-import-form" method="post" action="'.$target.'" enctype="multipart/form-data">';
     echo csrf_field().'<input type="hidden" name="action" value="preview">';if(!$isDriver)echo '<input type="hidden" name="kind" value="'.e($kind).'">';
-    echo '<div class="sy-import-row__dataset"><strong>'.e($label).'</strong><small>'.e($description).'</small><a class="sy-import-template" href="'.$template.'">دریافت قالب نمونه</a></div>';
+    if($hubRow)echo '<div class="sy-import-row__dataset"><strong>'.e($label).'</strong><small>'.e($description).'</small><a class="sy-import-template" href="'.$template.'">دریافت قالب نمونه</a></div>';
+    else echo '<div class="sy-import-row__dataset"><strong>بارگذاری فایل</strong><small>فایل اکسل یا CSV را همراه با تاریخ مرجع انتخاب کنید.</small><a class="sy-import-template" href="'.$template.'">دریافت قالب نمونه</a></div>';
     echo '<label class="sy-import-reference">تاریخ مرجع<input name="reference_date" placeholder="۱۴۰۵/۰۹/۲۵" inputmode="numeric" maxlength="10" required></label>';
     echo '<label class="sy-import-file"><span class="sy-import-file__button">انتخاب فایل</span><input class="sy-import-file__input" type="file" name="registry_file" accept=".xlsx,.csv" required><span class="sy-import-file__name" data-file-name>فایلی انتخاب نشده است</span></label>';
     echo '<button class="sy-import-submit" type="submit">بارگذاری و ادامه</button><span class="sy-import-feedback" aria-live="polite"></span></form>';
