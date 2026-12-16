@@ -58,7 +58,7 @@ function sms_reminder_enqueue_rule(int $id,DateTimeImmutable $now):int {
     if(!$candidate||$clock<$candidate['send_time']||!sms_reminder_rule_authorized($candidate))return 0;
     $company=(int)$candidate['company_id'];$pdo=db();$pdo->beginTransaction();
     try{
-        $s=query('SELECT enabled,revision,connection_status FROM company_sms_settings WHERE company_id=? FOR UPDATE',[$company])->fetch();
+        $s=query('SELECT enabled,revision,connection_status,credit_rial,last_check_at FROM company_sms_settings WHERE company_id=? FOR UPDATE',[$company])->fetch();
         $rule=query('SELECT * FROM sms_reminder_rules WHERE id=? AND company_id=? FOR UPDATE',[$id,$company])->fetch();
         if(!$s||!(int)$s['enabled']||$s['connection_status']!=='verified'||!$rule||!(int)$rule['enabled']||$rule['revision']!==$candidate['revision']||!sms_reminder_rule_authorized($rule)){$pdo->commit();return 0;}
         $template=query('SELECT title,body FROM sms_templates WHERE id=? AND company_id=? AND archived_at IS NULL',[$rule['template_id'],$company])->fetch();

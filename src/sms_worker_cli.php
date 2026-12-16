@@ -23,7 +23,10 @@ try{
         if(isset($claimed['skipped']))continue;
         $q=$claimed['queue'];
         if(($q['audience_mode']==='documents'&&!sms_document_guard_current($q))||($q['audience_mode']==='reminder'&&!sms_reminder_guard_current($q))){sms_worker_finish($q,['status'=>'failed']);continue;}
-        try{$result=sms_provider_for($claimed['provider'])->send($claimed['credentials'],$q['mobile'],$q['message']);}
+        try{$provider=sms_provider_for($claimed['provider']);
+            if(!sms_budget_worker_credit($claimed,$provider)){$result=['status'=>'failed'];}
+            elseif(($q['audience_mode']==='documents'&&!sms_document_guard_current($q))||($q['audience_mode']==='reminder'&&!sms_reminder_guard_current($q))){$result=['status'=>'failed'];}
+            else $result=$provider->send($claimed['credentials'],$q['mobile'],$q['message']);}
         catch(Throwable $e){$result=['status'=>'unknown'];}
         sms_worker_finish($q,$result);
         unset($claimed,$q,$result);

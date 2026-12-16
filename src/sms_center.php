@@ -192,10 +192,11 @@ function sms_enqueue_preview(array $p,int $company,int $actor):int {
     if(in_array($p['audience_mode'],['lines','search','all','documents'],true))require_permission('customers.view');
     $db=db();$db->beginTransaction();
     try{
-        $settings=query('SELECT enabled,revision,connection_status FROM company_sms_settings WHERE company_id=? FOR UPDATE',[$company])->fetch();
+        $settings=query('SELECT enabled,revision,connection_status,credit_rial,last_check_at FROM company_sms_settings WHERE company_id=? FOR UPDATE',[$company])->fetch();
         if(!$settings||(int)$settings['enabled']!==1||(int)$settings['revision']!==$p['revision']||$settings['connection_status']!=='verified')throw new RuntimeException('تنظیمات حساب پیامک پس از پیش‌نمایش تغییر کرده است.');
         $existing=query('SELECT id FROM sms_campaigns WHERE company_id=? AND request_key=?',[$company,$p['request_key']])->fetchColumn();
         if($existing){$db->commit();return (int)$existing;}
+        sms_budget_check($company,$p['segments'],$p['scheduled_at'],$settings);
         $day=substr($p['scheduled_at'],0,10);
         $end=(new DateTimeImmutable($day))->modify('+1 day')->format('Y-m-d');
         $reserved=(int)query("SELECT COALESCE(SUM(q.segments),0) FROM sms_queue q WHERE q.company_id=? AND q.scheduled_at>=? AND q.scheduled_at<? AND q.status<>'cancelled'",[$company,$day,$end])->fetchColumn();

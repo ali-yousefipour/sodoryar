@@ -5,6 +5,7 @@ function sms_settings_post(string $action): never {
     $tenant=tenant_id();
     if(!sms_settings_ready())throw new RuntimeException('ابتدا مهاجرت ۰۳۹ را اجرا کنید.');
     if($action==='save'){sms_settings_save($tenant,(int)user()['id'],$_POST);redirect('sms_settings','تنظیمات پیامک شرکت ذخیره شد.');}
+    if($action==='save_budget'){sms_budget_save($tenant,(int)user()['id'],$_POST);redirect('sms_settings','سیاست سقف هزینه ذخیره شد.');}
     if($action==='check'){
         $ok=sms_settings_check($tenant);
         if(!$ok)throw new RuntimeException('احراز اتصال تأیید نشد. مشخصات ورود، شماره خط و TLS سرور را بررسی کنید.');
@@ -31,5 +32,9 @@ function render_sms_settings(?int $tenant): void {
     echo '<section class="card"><h2>پیکربندی حساب مستقل</h2><form method="post" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="save"><label>ارائه‌دهنده<input value="نگین / الماس" readonly></label><label>نام کاربری جدید<input name="username" autocomplete="off" dir="ltr" maxlength="256"'.($s?'':' required').'></label><label>رمز جدید<input type="password" name="password" autocomplete="new-password" maxlength="512"'.($s?'':' required').'></label><label>شماره خط مورد انتظار (اختیاری)<input name="expected_line" dir="ltr" inputmode="tel" maxlength="33" value="'.e($s['expected_line']??'').'"></label><label class="choice"><input type="checkbox" name="enabled" value="1"'.($s&&(int)$s['enabled']===1?' checked':'').'> سرویس فعال باشد</label><p class="wide muted">نام کاربری و رمز را برای حفظ اطلاعات موجود خالی بگذارید. خط واقعی را حساب وب‌سرویس تعیین می‌کند.</p><div class="wide"><button>ذخیره تنظیمات پیامک</button></div></form>';
     if($s && (int)$s['enabled']===1 && $s['connection_status']==='verified')echo '<p><a class="button-link secondary" href="?page=sms_center&amp;tab=test">ارسال پیامک آزمایشی</a></p>';
     if($s)echo '<form method="post">'.csrf_field().'<input type="hidden" name="action" value="check"><button class="secondary">آزمون اتصال و دریافت اعتبار</button></form>';
+    if($s&&sms_budget_ready()){
+        $budget=sms_budget_get($tenant);
+        echo '</section><section class="card"><h2>کنترل اعتبار و سقف برآورد هزینه</h2><p>تعرفه واقعی باید از قرارداد نگین تأیید شود. مبلغ حداکثری به‌ازای هر بخش را با مالیات و هزینه احتمالی وارد کنید. با فعال‌سازی، صف و اعتبار قبل از ارسال کنترل می‌شود. تغییر سیاست، پیش‌نمایش و ارسال‌های قدیمی را نامعتبر می‌کند.</p><form method="post" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="save_budget"><label>حداکثر هزینه هر بخش (ریال)<input name="segment_ceiling_rial" required inputmode="numeric" value="'.e(fa_digits($budget['segment_ceiling_rial']??'')).'"></label><label>سقف روزانه (ریال)<input name="daily_ceiling_rial" required inputmode="numeric" value="'.e(fa_digits($budget['daily_ceiling_rial']??'')).'"></label><label class="choice"><input type="checkbox" name="budget_enabled" value="1" '.(!empty($budget['enabled'])?'checked':'').'>فعال</label><label class="choice"><input type="checkbox" name="confirm_rial" value="1">واحد اعتبار ارائه‌دهنده و تعرفه حداکثری به ریال تأیید شده است.</label><button>ذخیره سیاست هزینه</button></form>';
+    }
     echo '</section>';
 }

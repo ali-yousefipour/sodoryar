@@ -26,7 +26,7 @@ function smoke_login(int $company,int $actor):void{
     $_SESSION['user']=['id'=>$actor,'company_id'=>$company,'role'=>'company_admin','full_name'=>'CI'];
     $_SESSION['auth_version']=1;$_SESSION['last_activity']=time();$_SESSION['regenerated_at']=time();
 }
-foreach([38,39,40,41,42,43,44,45,46,47,48,49,50] as $version){
+foreach([38,39,40,41,42,43,44,45,46,47,48,49,50,51] as $version){
     $path=glob(dirname(__DIR__).'/database/migrations/'.sprintf('%03d',$version).'_*.sql')[0];
     $raw=preg_replace('/^\s*--[^\n]*(?:\n|$)/m','',(string)file_get_contents($path));
     for($pass=0;$pass<2;$pass++)foreach(explode(';',$raw) as $sql){$sql=trim($sql);if($sql!=='')db()->exec($sql);}
@@ -219,3 +219,10 @@ correspondence_transition('c:'.$a,$ua,$letter,'void',['reason'=>'CI void']);
 smoke_assert(correspondence_verify_lookup('c:'.$a,$ua,$v['code'])['status']==='voided','Authenticity must reflect void status');
 unset($_GET['number']);
 echo "Scoped archive and authenticity with void status passed.\n";
+
+smoke_login($b,$ub);
+sms_budget_save($b,$ub,['budget_enabled'=>'1','confirm_rial'=>'1','segment_ceiling_rial'=>'۱۰۰۰','daily_ceiling_rial'=>'۱۰۰۰۰']);
+smoke_assert(sms_budget_estimate($b,2)===2000,'Budget estimate incorrect');
+smoke_reject(fn()=>sms_budget_check($b,100,date('Y-m-d H:i:s'),sms_settings_public($b)));
+smoke_assert(sms_budget_get($a)===null,'Budget leaked across tenants');
+echo "Tenant SMS budget and estimated cost ceiling passed.\n";

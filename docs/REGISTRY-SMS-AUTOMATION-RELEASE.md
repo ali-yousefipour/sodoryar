@@ -1,12 +1,12 @@
 # Sodoryar — registry, SMS and correspondence rollout
 
-This release introduces additive migrations 038–050. No production secrets are part of the repository.
+This release introduces additive migrations 038–051. No production secrets are part of the repository.
 
 ## Gate and operational prerequisites
 
 1. Verify the current live commit and database name for **taxiranico.ir**; do not use the ServiceYar or Khatyar databases.
 2. Create a complete encrypted database backup and verify restoration in an isolated database before applying the bundle. Existing migrations 001–037 must already be applied.
-3. Apply database/releases/20261216_038_050.sql via the authorized database administration path (phpMyAdmin or CLI). MySQL/MariaDB DDL implicitly commits. Do not rerun if an earlier draft schema with different columns was deployed; inspect that schema first.
+3. Apply database/releases/20261216_038_051.sql via the authorized database administration path (phpMyAdmin or CLI). MySQL/MariaDB DDL implicitly commits. Do not rerun if an earlier draft schema with different columns was deployed; inspect that schema first.
 4. Verify the tables and required columns; use a dedicated non-production company for operational smoke tests. Verify old invoice and expense totals are unchanged.
 5. Set SMS_ENCRYPTION_KEY to a unique base64-encoded 32-byte key outside Git. Preserve a secure key backup; never rotate without re-encrypting existing credentials.
 6. Configure PHP DOM, ZIP, mbstring, PDO MySQL, OpenSSL, SOAP and the locked PDF runtime. Verify TLS for Negin without disabling certificate checks.
@@ -24,3 +24,5 @@ Pause all three workers before maintenance. Keep the application and database ba
 Import files are capped at 5 MB and default to 5,000 rows. XMLReader streams worksheet rows and shared strings; REGISTRY_IMPORT_MAX_ROWS permits up to 20,000 rows after host validation. The mapping stage and queue retain separate 8 MiB payload bounds. Confirmed writes are batched and can be queued, while upload and validation remain bounded synchronous operations. Reference identity uses VIN for vehicle-bound documents and national ID for taxi-license records. Correspondence internal approval is not a cryptographic digital signature. Word and PDF preserve the supported sanitized formatting subset. The authenticity code checks a registered revision and current status within the authorized mailbox; it is not a cryptographic digital signature. External malware scanning and live Negin delivery depend on the host/provider infrastructure.
 
 For mandatory attachment malware screening, provision a local ClamAV daemon and set CORRESPONDENCE_MALWARE_SCAN=required and CORRESPONDENCE_CLAMD_SOCKET. Missing or failed scans reject uploads. The default is off until the daemon has been verified. Organizational folders never grant mailbox access.
+
+Optional SMS budget uses an administrator-confirmed maximum price per billed segment and rial credit units, never an assumed provider tariff. Verify real tariff and balance units before enabling.

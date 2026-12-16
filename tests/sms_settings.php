@@ -17,3 +17,5 @@ sms_assert($r['status']==='accepted'&&$r['provider_id']==='1234567890123456789',
 sms_assert(sms_negin_classify_send((object)['SendSmsResult'=>18])['status']==='failed','Definite provider rejection');
 sms_assert(sms_negin_classify_send((object)['SendSmsResult'=>-1])['status']==='unknown','Ambiguous result must not be retried');
 echo "SMS credential encryption, tenant binding and provider response contracts passed.\n";
+
+if(sms_budget_amount('۱٬۲۳۴',1000000)!==1234)throw new RuntimeException('Rial normalization failed');

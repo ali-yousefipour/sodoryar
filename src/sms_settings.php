@@ -162,3 +162,58 @@ function sms_settings_check_locked(int $company,?SodoryarSmsProvider $provider=n
     audit('sms.settings.check',json_encode(['verified'=>$ok&&$updated>0],JSON_THROW_ON_ERROR),$company);
     return $ok&&$updated>0;
 }
+
+function sms_budget_ready():bool {
+    try{query('SELECT 1 FROM company_sms_budget LIMIT 0');return true;}catch(PDOException $e){if($e->getCode()==='42S02')return false;throw $e;}
+}
+function sms_budget_get(int $company):?array {
+    if(!sms_budget_ready())return null;
+    return query('SELECT enabled,segment_ceiling_rial,daily_ceiling_rial FROM company_sms_budget WHERE company_id=?',[$company])->fetch()?:null;
+}
+function sms_budget_amount(mixed $v,int $max):int {
+    $s=str_replace(['۰','۱','۲','۳','۴','۵','۶','۷','۸','۹','٠','١','٢','٣','٤','٥','٦','٧','٨','٩'],str_split('01234567890123456789'),trim((string)$v));
+    $s=str_replace(['٬',','],'',$s);
+    if(!preg_match('/^[0-9]{1,12}$/D',$s)||(int)$s<1||(int)$s>$max)throw new RuntimeException('مبلغ سقف هزینه معتبر نیست.');
+    return (int)$s;
+}
+function sms_budget_save(int $company,int $actor,array $input):void {
+    require_permission('sms.settings.manage');if(!sms_budget_ready())throw new RuntimeException('مهاجرت ۰۵۱ لازم است.');
+    $enabled=($input['budget_enabled']??'')==='1'?1:0;
+    if($enabled&&($input['confirm_rial']??'')!=='1')throw new RuntimeException('واحد ریال و تعرفه حداکثری باید صریحاً تأیید شود.');
+    $rate=sms_budget_amount($input['segment_ceiling_rial']??'',1000000);
+    $daily=sms_budget_amount($input['daily_ceiling_rial']??'',100000000000);
+    if($daily<$rate)throw new RuntimeException('سقف روزانه از هزینه یک بخش کمتر است.');
+    $pdo=db();$pdo->beginTransaction();
+    try{
+        if(!query('SELECT company_id FROM company_sms_settings WHERE company_id=? FOR UPDATE',[$company])->fetchColumn())throw new RuntimeException('ابتدا تنظیمات حساب را ثبت کنید.');
+        query('INSERT INTO company_sms_budget(company_id,enabled,segment_ceiling_rial,daily_ceiling_rial,updated_by) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled),segment_ceiling_rial=VALUES(segment_ceiling_rial),daily_ceiling_rial=VALUES(daily_ceiling_rial),updated_by=VALUES(updated_by)',[$company,$enabled,$rate,$daily,$actor]);
+        query("UPDATE company_sms_settings SET revision=revision+1 WHERE company_id=?",[$company]);
+        audit('sms.budget.update','Budget policy updated',$company);$pdo->commit();
+    }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
+}
+function sms_budget_estimate(int $company,int $segments):?int {
+    $b=sms_budget_get($company);return $b&&$b['enabled']?(int)$b['segment_ceiling_rial']*$segments:null;
+}
+function sms_budget_check(int $company,int $segments,string $scheduled,array $settings):void {
+    $b=sms_budget_get($company);if(!$b||!(int)$b['enabled'])return;
+    $rate=(int)$b['segment_ceiling_rial'];
+    $day=substr($scheduled,0,10);$end=(new DateTimeImmutable($day))->modify('+1 day')->format('Y-m-d');
+    $sameDay=(int)query("SELECT COALESCE(SUM(segments),0) FROM sms_queue WHERE company_id=? AND scheduled_at>=? AND scheduled_at<? AND status<>'cancelled'",[$company,$day,$end])->fetchColumn();
+    if(($sameDay+$segments)*$rate>(int)$b['daily_ceiling_rial'])throw new RuntimeException('سقف برآورد هزینه روزانه پیامک کافی نیست.');
+    $pending=(int)query("SELECT COALESCE(SUM(segments),0) FROM sms_queue WHERE company_id=? AND (status IN ('queued','processing','unknown') OR (status IN ('accepted','delivered','delivery_failed') AND started_at>=COALESCE(?, '1970-01-01')))",[$company,$settings['last_check_at']??null])->fetchColumn();
+    if($settings['credit_rial']===null||($pending+$segments)*$rate>(int)$settings['credit_rial'])throw new RuntimeException('اعتبار گزارش‌شده برای صف و ارسال جدید کافی نیست؛ اعتبار را به‌روز کنید.');
+}
+function sms_budget_worker_credit(array $claimed,SodoryarSmsProvider $provider):bool {
+    $q=$claimed['queue'];$company=(int)$q['company_id'];$b=sms_budget_get($company);
+    $settings=sms_settings_public($company);
+    if(!$settings||(int)$settings['revision']!==(int)$q['settings_revision']||!(int)$settings['enabled']||$settings['connection_status']!=='verified'||!sms_worker_authorized($q))return false;
+    if(!$b||!(int)$b['enabled'])return true;
+    $today=date('Y-m-d');$tomorrow=(new DateTimeImmutable($today))->modify('+1 day')->format('Y-m-d');
+    $attempted=(int)query("SELECT COALESCE(SUM(segments),0) FROM sms_queue WHERE company_id=? AND started_at>=? AND started_at<?",[$company,$today,$tomorrow])->fetchColumn();
+    if($attempted*(int)$b['segment_ceiling_rial']>(int)$b['daily_ceiling_rial'])return false;
+    try{$info=$provider->info($claimed['credentials']);}catch(Throwable $e){return false;}
+    if(($info['ok']??false)!==true||!isset($info['credit_rial'])||!preg_match('/^[0-9]{1,18}$/D',(string)$info['credit_rial'])||($settings['expected_line']!==null&&$settings['expected_line']!==($info['line']??null)))return false;
+    query('UPDATE company_sms_settings SET credit_rial=?,last_check_at=NOW() WHERE company_id=? AND revision=?',[$info['credit_rial'],$company,$settings['revision']]);
+    $current=sms_settings_public($company);
+    return $current&&(int)$current['revision']===(int)$q['settings_revision']&&(int)$info['credit_rial']>=(int)$q['segments']*(int)$b['segment_ceiling_rial'];
+}
