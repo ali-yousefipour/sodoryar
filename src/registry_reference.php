@@ -212,9 +212,8 @@ function render_registry_reference():void {
     if(can('imports.execute')){
         if($mapping){echo '<section class="card sy-import-selected"><h2>بانک انتخاب‌شده: '.e(REGISTRY_REFERENCE_LABELS[$kind]).'</h2><p>برای تغییر بانک، این مرحله را لغو کنید و از فهرست بانک‌ها انتخاب تازه‌ای انجام دهید.</p></section>';registry_mapping_panel($kind);}
         elseif(!$p||$p['kind']!==$kind||$p['context']!==registry_import_context()||$p['expires']<time()){
-            echo '<section class="card sy-import-selected-form"><div class="sy-import-hub__heading"><div><h2>بارگذاری فایل '.e(REGISTRY_REFERENCE_LABELS[$kind]).'</h2><p>فایل و تاریخ مرجع را انتخاب کنید؛ تغییرات پیش از ثبت نهایی پیش‌نمایش داده می‌شوند.</p></div><a class="sy-import-template" href="?page=registry_reference&amp;kind='.e($kind).'&amp;export=template">دریافت قالب نمونه</a></div>';
-            if($kind==='vehicles'||in_array($kind,['taxi_license','operation_license','insurance','inspection'],true))echo '<p class="muted">برای خودرو و مدارک وابسته به خودرو، VIN معتبر الزامی است؛ شماره پلاک به‌تنهایی شناسه یکتا نیست.</p>';
-            if(can('imports.execute'))registry_import_upload_form($kind);else echo '<p class="notice" role="status">نمایش این بانک برای شما مجاز است؛ ثبت اطلاعات نیازمند مجوز اجرای ایمپورت است.</p>';echo '</section>';
+            if($kind==='vehicles'||in_array($kind,['taxi_license','operation_license','insurance','inspection'],true))echo '<p class="sy-import-security-note">برای خودرو و مدارک وابسته به خودرو، VIN معتبر الزامی است؛ شماره پلاک به‌تنهایی شناسه یکتا نیست.</p>';
+            registry_import_upload_form($kind,false);
         }else{
             echo '<section class="card sy-import-preview"><h2>۴. پیش‌نمایش تغییرات — '.e(REGISTRY_REFERENCE_LABELS[$kind]).'</h2>';
             foreach(['new'=>'جدید','updated'=>'به‌روزرسانی','unchanged'=>'بدون تغییر'] as $f=>$label)echo '<p>'.e($label).' : '.e(fa_digits($p['counts'][$f])).'</p>';
