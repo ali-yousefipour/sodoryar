@@ -26,3 +26,5 @@ Import files are capped at 5 MB and default to 5,000 rows. XMLReader streams wor
 For mandatory attachment malware screening, provision a local ClamAV daemon and set CORRESPONDENCE_MALWARE_SCAN=required and CORRESPONDENCE_CLAMD_SOCKET. Missing or failed scans reject uploads. The default is off until the daemon has been verified. Organizational folders never grant mailbox access.
 
 Optional SMS budget uses an administrator-confirmed maximum price per billed segment and rial credit units, never an assumed provider tariff. Verify real tariff and balance units before enabling.
+
+SMS manual and automatic reminder reservations share a company-scoped budget check under the settings lock. Insufficient credit does not consume reminder occurrences. The worker distinguishes preflight failures (no send attempted) from ambiguous submission outcomes (never automatically retried).
