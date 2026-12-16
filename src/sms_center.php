@@ -217,7 +217,7 @@ function sms_cancel_campaign(int $company,int $actor,int $id):void {
     $db=db();$db->beginTransaction();
     try{
         query('SELECT company_id FROM company_sms_settings WHERE company_id=? FOR UPDATE',[$company])->fetch();
-        $campaign=query('SELECT actor_id FROM sms_campaigns WHERE id=? AND company_id=? FOR UPDATE',[$id,$company])->fetch();
+        $campaign=query('SELECT actor_id,audience_mode FROM sms_campaigns WHERE id=? AND company_id=? FOR UPDATE',[$id,$company])->fetch();
         if(!$campaign||(!can('sms.reports.view')&&(int)$campaign['actor_id']!==$actor))throw new RuntimeException('عملیات ارسال در محدوده دسترسی شما نیست.');
         $count=query("UPDATE sms_queue SET status='cancelled',finished_at=NOW() WHERE company_id=? AND campaign_id=? AND status='queued'",[$company,$id])->rowCount();
         if($campaign['audience_mode']==='reminder'&&function_exists('sms_reminders_ready')&&sms_reminders_ready())query("UPDATE sms_reminder_occurrences SET send_state='cancelled' WHERE campaign_id=? AND send_state='queued'",[$id]);
