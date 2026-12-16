@@ -23,6 +23,7 @@ function correspondence_clean_html(string $input):array {
         if(!in_array($tag,$safeTags,true))return $inside;
         if($tag==='br')return '<br>';
         $attr='';$style=$node->getAttribute('style');$align=$node->getAttribute('align');
+        if(preg_match('/\bletter-align-(right|left|center|justify)\b/',$node->getAttribute('class'),$cm))$align=$cm[1];
         if(preg_match('/(?:^|;)\s*text-align\s*:\s*(right|left|center|justify)\s*(?:;|$)/i',$style,$m))$align=strtolower($m[1]);
         if(in_array($align,['right','left','center','justify'],true))$attr.=' class="letter-align-'.$align.'"';
         if(in_array($tag,['td','th'],true))foreach(['colspan','rowspan'] as $key){$v=$node->getAttribute($key);if(preg_match('/^[1-9][0-9]?$/D',$v)&&(int)$v<=20)$attr.=' '.$key.'="'.(int)$v.'"';}

@@ -75,15 +75,78 @@ function correspondence_export_metadata(array $d):array {
     }
     return ['company'=>$name,'company_id'=>$company,'body_html'=>correspondence_rich_html($d),'plain_body'=>$d['body'],'lines'=>[$name,'شماره: '.fa_digits($d['number']),'تاریخ: '.jalali_datetime($d['issued_at'],true),'موضوع: '.$d['subject'],...$recipientNames,'',$d['body'],'','تأیید داخلی ثبت‌شده در سامانه — فاقد امضای دیجیتال رمزنگاری‌شده']];
 }
-function correspondence_docx_bytes(array $lines):string {
+
+function correspondence_word_run(string $text,array $fmt=[]):string {
+    if($text==='')return '';
+    $props='<w:rFonts w:ascii="Vazirmatn" w:hAnsi="Vazirmatn" w:cs="Vazirmatn"/><w:rtl/><w:sz w:val="24"/><w:szCs w:val="24"/>';
+    foreach(['b'=>'<w:b/><w:bCs/>','i'=>'<w:i/><w:iCs/>','u'=>'<w:u w:val="single"/>','s'=>'<w:strike/>'] as $key=>$xml)if(!empty($fmt[$key]))$props.=$xml;
+    $out='';foreach(preg_split('/\R/u',$text)?:[''] as $i=>$part){if($i)$out.='<w:br/>';$out.='<w:t xml:space="preserve">'.htmlspecialchars($part,ENT_XML1|ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</w:t>';}
+    return '<w:r><w:rPr>'.$props.'</w:rPr>'.$out.'</w:r>';
+}
+function correspondence_word_paragraph(string $runs,string $align='right',bool $heading=false):string {
+    if(!in_array($align,['right','center','left','both'],true))$align='right';
+    return '<w:p><w:pPr><w:bidi/><w:jc w:val="'.$align.'"/>'.($heading?'<w:keepNext/>':'').'</w:pPr>'.$runs.'</w:p>';
+}
+/** Convert only our already sanitized formatting subset; never emit external relationships. */
+function correspondence_word_rich(string $html):string {
+    $safe=correspondence_clean_html($html)['html'];
+    $doc=new DOMDocument('1.0','UTF-8');
+    if(!@$doc->loadHTML('<?xml encoding="UTF-8"><html><body>'.$safe.'</body></html>',LIBXML_NONET|LIBXML_NOERROR|LIBXML_NOWARNING))throw new RuntimeException('ساختار Word نامعتبر است.');
+    $align=static function(DOMElement $el):string{if(preg_match('/\bletter-align-(right|left|center|justify)\b/',$el->getAttribute('class'),$m))return $m[1]==='justify'?'both':$m[1];return 'right';};
+    $inline=function(DOMNode $node,array $fmt=[])use(&$inline):string{
+        if($node instanceof DOMText)return correspondence_word_run($node->nodeValue,$fmt);
+        if(!$node instanceof DOMElement)return '';
+        $tag=strtolower($node->tagName);
+        if($tag==='br')return '<w:r><w:br/></w:r>';
+        $k=match($tag){'b','strong','h2','h3'=>'b','i','em'=>'i','u','a'=>'u','s'=>'s',default=>null};if($k)$fmt[$k]=true;
+        $result='';foreach($node->childNodes as $child)$result.=$inline($child,$fmt);
+        return $result;
+    };
+    $block=function(DOMNode $container)use(&$block,$inline,$align):string{
+        $out='';$runs='';
+        foreach($container->childNodes as $node){
+            if(!$node instanceof DOMElement){$runs.=$inline($node);continue;}
+            $tag=strtolower($node->tagName);
+            if(in_array($tag,['p','div','h2','h3','blockquote','ul','ol','table'],true)){
+                if($runs!==''){$out.=correspondence_word_paragraph($runs);$runs='';}
+                if($tag==='ul'||$tag==='ol'){
+                    $n=0;foreach($node->childNodes as $li)if($li instanceof DOMElement&&strtolower($li->tagName)==='li'){
+                        $n++;$text=correspondence_word_run($tag==='ul'?'• ':$n.'. ');$text.=$inline($li);$out.=correspondence_word_paragraph($text,$align($li));
+                    }
+                }elseif($tag==='table'){
+                    $table='<w:tbl><w:tblPr><w:bidiVisual/><w:tblW w:w="5000" w:type="pct"/><w:tblBorders><w:top w:val="single" w:sz="4"/><w:left w:val="single" w:sz="4"/><w:bottom w:val="single" w:sz="4"/><w:right w:val="single" w:sz="4"/><w:insideH w:val="single" w:sz="4"/><w:insideV w:val="single" w:sz="4"/></w:tblBorders></w:tblPr>';
+                    $rowCount=0;
+                    foreach($node->getElementsByTagName('tr') as $row){
+                        if(++$rowCount>200)throw new RuntimeException('جدول نامه بیش از حد بزرگ است.');
+                        $cells='';foreach($row->childNodes as $cell)if($cell instanceof DOMElement&&in_array(strtolower($cell->tagName),['td','th'],true)){
+                            $content=$block($cell);if($content==='')$content=correspondence_word_paragraph('');
+                            $span=max(1,min(20,(int)$cell->getAttribute('colspan')));
+                            $cells.='<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/>'.($span>1?'<w:gridSpan w:val="'.$span.'"/>':'').'</w:tcPr>'.$content.'</w:tc>';
+                        }
+                        if($cells!=='')$table.='<w:tr>'.$cells.'</w:tr>';
+                    }
+                    if($rowCount)$out.=$table.'</w:tbl>'.correspondence_word_paragraph('');
+                }else{
+                    $nested=false;foreach($node->childNodes as $child)if($child instanceof DOMElement&&in_array(strtolower($child->tagName),['div','p','ul','ol','table'],true)){$nested=true;break;}
+                    $out.=$nested?$block($node):correspondence_word_paragraph($inline($node),$align($node),in_array($tag,['h2','h3'],true));
+                }
+            }else $runs.=$inline($node);
+        }
+        if($runs!=='')$out.=correspondence_word_paragraph($runs);
+        return $out;
+    };
+    $body=$doc->getElementsByTagName('body')->item(0);return $body?$block($body):'';
+}
+
+function correspondence_docx_bytes(array $lines,?string $rich=null,?string $plain=null):string {
     $path=tempnam(sys_get_temp_dir(),'sy-docx-');if($path===false)throw new RuntimeException('فضای موقت در دسترس نیست.');
     try{
         $zip=new ZipArchive();if($zip->open($path,ZipArchive::OVERWRITE)!==true)throw new RuntimeException('ایجاد Word ناموفق است.');
         try{
             $xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>';
-            foreach($lines as $line)foreach(preg_split('/\R/u',(string)$line)?:[''] as $p){
-                $safe=htmlspecialchars($p,ENT_XML1|ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
-                $xml.='<w:p><w:pPr><w:bidi/><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Vazirmatn" w:hAnsi="Vazirmatn" w:cs="Vazirmatn"/><w:rtl/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr><w:t xml:space="preserve">'.$safe.'</w:t></w:r></w:p>';
+            $used=false;foreach($lines as $line){
+                if(!$used&&$rich!==null&&$plain!==null&&$line===$plain){$xml.=correspondence_word_rich($rich);$used=true;continue;}
+                foreach(preg_split('/\R/u',(string)$line)?:[''] as $part)$xml.=correspondence_word_paragraph(correspondence_word_run($part));
             }
             $xml.='<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/><w:bidi/></w:sectPr></w:body></w:document>';
             if(!$zip->addFromString('[Content_Types].xml','<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')||!$zip->addFromString('_rels/.rels','<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')||!$zip->addFromString('word/document.xml',$xml))throw new RuntimeException('ساخت سند Word ناموفق است.');
@@ -112,7 +175,7 @@ function correspondence_export():void {
     $d=correspondence_get($id,$scope,$uid);
     if($d['status']!=='issued')throw new RuntimeException('خروجی رسمی فقط برای نامه صادرشده مجاز است.');
     $meta=correspondence_export_metadata($d);
-    if($type==='docx'){$bytes=correspondence_docx_bytes($meta['lines']);$mime='application/vnd.openxmlformats-officedocument.wordprocessingml.document';$ext='docx';}
+    if($type==='docx'){$bytes=correspondence_docx_bytes($meta['lines'],$meta['body_html'],$meta['plain_body']);$mime='application/vnd.openxmlformats-officedocument.wordprocessingml.document';$ext='docx';}
     elseif(in_array($type,['pdf','print'],true)){$bytes=correspondence_pdf_bytes($meta);$mime='application/pdf';$ext='pdf';}
     else throw new RuntimeException('نوع خروجی نامعتبر است.');
     header('Content-Type: '.$mime);header('Content-Disposition: '.($type==='print'?'inline':'attachment').'; filename="letter-'.$id.'.'.$ext.'"');
