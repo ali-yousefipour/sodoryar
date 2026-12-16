@@ -235,3 +235,31 @@ function correspondence_post(string $action):never {
     else correspondence_transition($scope,$uid,$id,$action,$_POST);
     $_SESSION['flash']='عملیات ثبت شد.';header('Location: ?page=correspondence&id='.$id);exit;
 }
+
+function correspondence_verification(array $d):array {
+    if(!in_array($d['status'],['issued','voided'],true)||!$d['number'])throw new RuntimeException('نامه هنوز شماره رسمی ندارد.');
+    $snapshot=query('SELECT snapshot_json FROM correspondence_versions WHERE correspondence_id=? AND revision=?',[$d['id'],$d['revision']])->fetchColumn();
+    if(!is_string($snapshot)||$snapshot==='')throw new RuntimeException('نسخه ثبت‌شده نامه یافت نشد.');
+    $hash=hash('sha256',json_encode([(string)$d['sender_scope'],(string)$d['number'],(string)$d['issued_at'],(int)$d['issued_by'],$snapshot],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
+    return ['code'=>strtoupper(substr($hash,0,32)),'status'=>$d['status'],'number'=>$d['number'],'issued_at'=>$d['issued_at']];
+}
+function correspondence_verify_lookup(string $scope,int $uid,string $code):?array {
+    require_permission('automation.view');
+    $code=strtoupper(trim($code));if(!preg_match('/^[A-F0-9]{32}$/D',$code))throw new RuntimeException('شناسه اصالت باید ۳۲ نویسه هگزادسیمال باشد.');
+    // Bound lookup to the supplied official number and existing mailbox; never enumerate the database.
+    $number=registry_import_digits(trim((string)($_GET['number']??'')));
+    if($number===''||mb_strlen($number)>100)throw new RuntimeException('شماره رسمی نامه الزامی است.');
+    $rows=query("SELECT d.* FROM correspondences d JOIN correspondence_mailbox m ON m.correspondence_id=d.id WHERE ".correspondence_access_sql()." AND d.number=? AND d.status IN ('issued','voided') LIMIT 100",[$scope,$uid,can('automation.view_confidential')?1:0,$number])->fetchAll();
+    foreach($rows as $row){$v=correspondence_verification($row);if(hash_equals($v['code'],$code))return $v;}
+    return null;
+}
+function correspondence_filter_values(array $input):array {
+    $out=['q'=>mb_substr(trim((string)($input['q']??'')),0,100),'status'=>'','priority'=>'','confidentiality'=>'','direction'=>'','date_from'=>'','date_to'=>'','page_no'=>1];
+    foreach(['status'=>['draft','pending','approved','issued','voided'],'priority'=>['normal','urgent'],'confidentiality'=>['normal','confidential'],'direction'=>['internal','external']] as $key=>$allowed){
+        $v=$input[$key]??'';if(is_string($v)&&in_array($v,$allowed,true))$out[$key]=$v;
+    }
+    foreach(['date_from','date_to'] as $key){$v=$input[$key]??'';if(is_string($v)&&trim($v)!=='')$out[$key]=correspondence_date($v)??'';}
+    if($out['date_from']!==''&&$out['date_to']!==''&&$out['date_from']>$out['date_to'])throw new RuntimeException('بازه تاریخ نامعتبر است.');
+    $out['page_no']=max(1,min(10000,(int)registry_import_digits((string)($input['page_no']??1))));
+    return $out;
+}

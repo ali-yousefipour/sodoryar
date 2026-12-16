@@ -73,7 +73,7 @@ function correspondence_export_metadata(array $d):array {
         $cid=correspondence_scope_company($r['recipient_scope']);$label=$cid===null?'مدیریت کل صدوریار':(string)query('SELECT name FROM companies WHERE id=?',[$cid])->fetchColumn();
         $recipientNames[]=($r['recipient_kind']==='cc'?'رونوشت: ':'گیرنده: ').$label;
     }
-    return ['company'=>$name,'company_id'=>$company,'body_html'=>correspondence_rich_html($d),'plain_body'=>$d['body'],'lines'=>[$name,'شماره: '.fa_digits($d['number']),'تاریخ: '.jalali_datetime($d['issued_at'],true),'موضوع: '.$d['subject'],...$recipientNames,'',$d['body'],'','تأیید داخلی ثبت‌شده در سامانه — فاقد امضای دیجیتال رمزنگاری‌شده']];
+    return ['company'=>$name,'company_id'=>$company,'body_html'=>correspondence_rich_html($d),'plain_body'=>$d['body'],'lines'=>[$name,'شماره: '.fa_digits($d['number']),'تاریخ: '.jalali_datetime($d['issued_at'],true),'موضوع: '.$d['subject'],...$recipientNames,'',$d['body'],'','شناسه اصالت: '.correspondence_verification($d)['code'],'تأیید داخلی ثبت‌شده در سامانه — فاقد امضای دیجیتال رمزنگاری‌شده']];
 }
 
 function correspondence_word_run(string $text,array $fmt=[]):string {
