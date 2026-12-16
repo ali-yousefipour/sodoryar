@@ -14,6 +14,7 @@ require dirname(__DIR__).'/src/registry_queue.php';
 require dirname(__DIR__).'/src/registry_reversal.php';
 require dirname(__DIR__).'/src/sms_documents.php';
 require dirname(__DIR__).'/src/correspondence.php';
+require dirname(__DIR__).'/src/correspondence_page.php';
 require dirname(__DIR__).'/src/correspondence_rich.php';
 require dirname(__DIR__).'/src/correspondence_organization.php';
 require dirname(__DIR__).'/src/correspondence_files.php';
@@ -25,7 +26,7 @@ function smoke_login(int $company,int $actor):void{
     $_SESSION['user']=['id'=>$actor,'company_id'=>$company,'role'=>'company_admin','full_name'=>'CI'];
     $_SESSION['auth_version']=1;$_SESSION['last_activity']=time();$_SESSION['regenerated_at']=time();
 }
-foreach([38,39,40,41,42,43,44,45,46,47,48,49] as $version){
+foreach([38,39,40,41,42,43,44,45,46,47,48,49,50] as $version){
     $path=glob(dirname(__DIR__).'/database/migrations/'.sprintf('%03d',$version).'_*.sql')[0];
     $raw=preg_replace('/^\s*--[^\n]*(?:\n|$)/m','',(string)file_get_contents($path));
     for($pass=0;$pass<2;$pass++)foreach(explode(';',$raw) as $sql){$sql=trim($sql);if($sql!=='')db()->exec($sql);}
@@ -203,3 +204,18 @@ $bulkId=registry_reference_apply($bulk);
 smoke_assert((int)query('SELECT COUNT(*) FROM registry_reference_changes WHERE job_id=?',[$bulkId])->fetchColumn()===251,'Bulk import audit lost rows');
 smoke_assert((int)query("SELECT COUNT(*) FROM registry_reference_records WHERE dataset='inspection' AND national_code=?",[$code])->fetchColumn()===251,'Bulk insert lost rows');
 echo "Multi-batch reference import passed.\n";
+
+smoke_login($a,$ua);
+correspondence_archive_manage('c:'.$a,$ua,'archive_folder',['folder_name'=>'CI formal archive']);
+$folder=(int)query('SELECT id FROM correspondence_archive_folders WHERE scope_key=? AND name=?',['c:'.$a,'CI formal archive'])->fetchColumn();
+correspondence_archive_manage('c:'.$a,$ua,'archive_organization',['id'=>$letter,'folder_id'=>$folder]);
+smoke_assert((int)query('SELECT COUNT(*) FROM correspondence_archive_entries WHERE scope_key=? AND correspondence_id=?',['c:'.$a,$letter])->fetchColumn()===1,'Organization archive not saved');
+smoke_login($b,$ub);
+smoke_reject(fn()=>correspondence_archive_manage('c:'.$b,$ub,'archive_organization',['id'=>$letter,'folder_id'=>$folder]));
+smoke_login($a,$ua);
+$v=correspondence_verification(correspondence_get($letter,'c:'.$a,$ua));
+$_GET['number']=$v['number'];smoke_assert(correspondence_verify_lookup('c:'.$a,$ua,$v['code'])['status']==='issued','Authenticity lookup failed');
+correspondence_transition('c:'.$a,$ua,$letter,'void',['reason'=>'CI void']);
+smoke_assert(correspondence_verify_lookup('c:'.$a,$ua,$v['code'])['status']==='voided','Authenticity must reflect void status');
+unset($_GET['number']);
+echo "Scoped archive and authenticity with void status passed.\n";

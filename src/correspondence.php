@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 function correspondence_ready():bool {
-    foreach(['correspondence_registries','correspondence_sequences','correspondences','correspondence_recipients','correspondence_mailbox','correspondence_approvals','correspondence_events','correspondence_referrals','correspondence_versions','correspondence_attachments','correspondence_issuers','correspondence_rich_content','correspondence_notifications'] as $table){
+    foreach(['correspondence_registries','correspondence_sequences','correspondences','correspondence_recipients','correspondence_mailbox','correspondence_approvals','correspondence_events','correspondence_referrals','correspondence_versions','correspondence_attachments','correspondence_issuers','correspondence_rich_content','correspondence_notifications','correspondence_archive_folders','correspondence_archive_entries'] as $table){
         try{query('SELECT 1 FROM '.$table.' LIMIT 0');}catch(PDOException $e){if($e->getCode()==='42S02')return false;throw $e;}
     }
     return true;
@@ -230,6 +230,7 @@ function correspondence_post(string $action):never {
     if($action==='save')$id=correspondence_save($scope,$uid,$_POST);
     elseif($action==='registry'){correspondence_registry_save($scope,$uid,$_POST);redirect('correspondence','دبیرخانه ذخیره شد.');}
     elseif(in_array($action,['save_unit','save_position'],true)){correspondence_org_save($scope,$_POST,$action);header('Location: ?page=correspondence&box=organization');exit;}
+    elseif(in_array($action,['archive_folder','archive_organization','unarchive_organization'],true)){correspondence_archive_manage($scope,$uid,$action,$_POST);if($action==='archive_folder'){header('Location: ?page=correspondence&box=organization_archive');exit;}}
     elseif($action==='add_attachment')correspondence_attachment_add($scope,$uid,$id,$_FILES['attachment']??[]);
     elseif($action==='remove_attachment')correspondence_attachment_remove($scope,$uid,$id,(int)($_POST['attachment_id']??0));
     else correspondence_transition($scope,$uid,$id,$action,$_POST);

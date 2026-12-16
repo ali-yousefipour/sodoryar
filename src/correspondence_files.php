@@ -21,6 +21,38 @@ function correspondence_attachment_type(string $path,string $name):string {
     }elseif($mime!==$allowed[$ext])throw new RuntimeException('نوع واقعی فایل با پسوند مطابقت ندارد.');
     return $allowed[$ext];
 }
+function correspondence_scan_reply(string $reply):bool {
+    $reply=trim($reply,"\0\r\n ");
+    if($reply==='stream: OK')return true;
+    if(str_starts_with($reply,'stream: ')&&str_ends_with($reply,' FOUND'))return false;
+    throw new RuntimeException('پاسخ سرویس اسکن پیوست نامعتبر است.');
+}
+function correspondence_scan_attachment(string $path):void {
+    $mode=config('CORRESPONDENCE_MALWARE_SCAN','off');
+    if($mode==='off')return;
+    if($mode!=='required')throw new RuntimeException('تنظیمات اسکن پیوست نامعتبر است.');
+    $socket=config('CORRESPONDENCE_CLAMD_SOCKET','/run/clamav/clamd.ctl');
+    if(!preg_match('~^/[A-Za-z0-9_./-]+$~D',$socket)||str_contains($socket,'..'))throw new RuntimeException('مسیر سرویس اسکن نامعتبر است.');
+    $stream=@stream_socket_client('unix://'.$socket,$errno,$errstr,3,STREAM_CLIENT_CONNECT);
+    if(!$stream)throw new RuntimeException('سرویس اسکن پیوست در دسترس نیست؛ بارگذاری متوقف شد.');
+    $file=fopen($path,'rb');
+    if(!$file){fclose($stream);throw new RuntimeException('خواندن پیوست ناموفق است.');}
+    stream_set_timeout($stream,5);
+    $deadline=microtime(true)+15;
+    $write=static function(string $bytes)use($stream,$deadline):void{
+        $offset=0;while($offset<strlen($bytes)){
+            if(microtime(true)>$deadline)throw new RuntimeException('مهلت اسکن پیوست پایان یافت.');
+            $n=@fwrite($stream,substr($bytes,$offset));if(!$n)throw new RuntimeException('ارسال داده به سرویس اسکن ناموفق است.');$offset+=$n;
+        }
+    };
+    try{
+        $write("zINSTREAM\0");
+        while(!feof($file)){$chunk=fread($file,65536);if($chunk===false)throw new RuntimeException('خواندن پیوست ناموفق است.');if($chunk!=='')$write(pack('N',strlen($chunk)).$chunk);}
+        $write(pack('N',0));$reply='';
+        while(!feof($stream)&&strlen($reply)<4096&&microtime(true)<$deadline){$chunk=fread($stream,1024);if($chunk===false||$chunk==='')break;$reply.=$chunk;if(str_contains($reply,"\0")||str_contains($reply,"\n"))break;}
+        if(!correspondence_scan_reply($reply))throw new RuntimeException('پیوست توسط سرویس امنیتی رد شد.');
+    }finally{fclose($file);fclose($stream);}
+}
 function correspondence_attachment_add(string $scope,int $uid,int $id,array $upload):void {
     require_permission('automation.create');
     if(($upload['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK||!is_uploaded_file((string)($upload['tmp_name']??'')))throw new RuntimeException('بارگذاری ناموفق است.');
@@ -28,7 +60,7 @@ function correspondence_attachment_add(string $scope,int $uid,int $id,array $upl
     if(!$size||$size>CORRESPONDENCE_ATTACHMENT_MAX)throw new RuntimeException('حداکثر حجم هر پیوست ۵ مگابایت است.');
     $name=correspondence_text(basename(str_replace('\\','/',(string)$upload['name'])),255);
     if(preg_match('/[\r\n]/',$name))throw new RuntimeException('نام فایل نامعتبر است.');
-    $mime=correspondence_attachment_type($path,$name);$bytes=file_get_contents($path);
+    $mime=correspondence_attachment_type($path,$name);correspondence_scan_attachment($path);$bytes=file_get_contents($path);
     if($bytes===false||strlen($bytes)!==$size)throw new RuntimeException('خواندن فایل ناموفق است.');
     $pdo=db();$pdo->beginTransaction();
     try{

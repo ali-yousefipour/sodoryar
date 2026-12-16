@@ -21,7 +21,8 @@ function render_correspondence():void {
     if(can('automation.create'))echo ' | <a href="?page=correspondence&box=new">نامه جدید</a>';
     if(can('automation.manage_registry'))echo ' | <a href="?page=correspondence&box=registry">تنظیمات دبیرخانه</a>';
     if(can('automation.manage_organization'))echo ' | <a href="?page=correspondence&box=organization">ساختار سازمانی</a>';
-    echo ' | <a href="?page=correspondence&box=dashboard">داشبورد</a> | <a href="?page=correspondence&box=drafts">پیش‌نویس‌ها</a> | <a href="?page=correspondence&box=actions">در انتظار اقدام</a> | <a href="?page=correspondence&box=overdue">معوق</a> | <a href="?page=correspondence&box=urgent">فوری</a> | <a href="?page=correspondence&box=notifications">اعلان‌ها</a> | <a href="?page=correspondence&box=verify">استعلام اصالت</a></nav>';
+    echo ' | <a href="?page=correspondence&box=dashboard">داشبورد</a> | <a href="?page=correspondence&box=drafts">پیش‌نویس‌ها</a> | <a href="?page=correspondence&box=actions">در انتظار اقدام</a> | <a href="?page=correspondence&box=overdue">معوق</a> | <a href="?page=correspondence&box=urgent">فوری</a> | <a href="?page=correspondence&box=notifications">اعلان‌ها</a> | <a href="?page=correspondence&box=verify">استعلام اصالت</a> | <a href="?page=correspondence&box=organization_archive">بایگانی سازمانی</a></nav>';
+    if($view==='organization_archive'){correspondence_archive_render($scope,$uid);return;}
     if($view==='verify'){
         echo '<section class="card"><h2>استعلام اصالت و وضعیت نامه</h2><p>شناسه صرفاً کنترل ثبت سند در سامانه است و امضای دیجیتال قانونی محسوب نمی‌شود. تنها نامه‌های قابل دسترسی در کارتابل شما بررسی می‌شوند.</p><form method="get" class="form-grid"><input type="hidden" name="page" value="correspondence"><input type="hidden" name="box" value="verify"><label>شماره رسمی<input name="number" maxlength="100" required value="'.e($_GET['number']??'').'"></label><label>شناسه اصالت<input name="verification_code" maxlength="32" required value="'.e($_GET['verification_code']??'').'"></label><button>بررسی</button></form>';
         if(isset($_GET['verification_code'])){
@@ -71,7 +72,7 @@ function render_correspondence():void {
         if($d['related_id'])echo '<a href="?page=correspondence&id='.(int)$d['related_id'].'">نامه مرتبط</a>';
         if($d['status']==='issued')echo '<p><a href="?page=correspondence&id='.$id.'&export=pdf">PDF</a> | <a href="?page=correspondence&id='.$id.'&export=docx">Word</a> | <a href="?page=correspondence&id='.$id.'&export=print" target="_blank" rel="noopener">چاپ</a></p>';
         if(in_array($d['status'],['issued','voided'],true)){$v=correspondence_verification($d);echo '<p>شناسه اصالت: <code dir="ltr">'.e($v['code']).'</code> — <a href="?'.e(http_build_query(['page'=>'correspondence','box'=>'verify','number'=>$v['number'],'verification_code'=>$v['code']])).'">استعلام</a></p>';}
-        echo '</article>';correspondence_read_receipts($d,$scope,$uid);correspondence_attachment_panel($d,$scope,$uid);echo '<section class="card">';
+        echo '</article>';correspondence_read_receipts($d,$scope,$uid);correspondence_archive_panel($d,$scope,$uid);correspondence_attachment_panel($d,$scope,$uid);echo '<section class="card">';
         if(in_array($d['status'],['pending','approved'],true)&&$d['sender_scope']===$scope&&(int)$d['created_by']===$uid&&can('automation.create'))correspondence_button($id,'withdraw','بازگشت به پیش‌نویس');
         if($d['status']==='issued'&&$d['sender_scope']===$scope&&can('automation.manage_registry'))echo '<form method="post">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'"><label>علت ابطال<input name="reason" required maxlength="1000"></label><button name="action" value="void">ابطال رسمی</button></form>';
         if($d['status']==='pending'&&can('automation.approve')){
@@ -89,7 +90,7 @@ function render_correspondence():void {
         }
         echo '<h3>یادداشت</h3><form method="post">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'"><textarea name="note" required maxlength="2000"></textarea><label><input type="checkbox" name="personal" value="1"> فقط برای من</label><button name="action" value="note">ثبت یادداشت</button></form></section><section class="card"><h2>گردش نامه</h2>';
         $events=query("SELECT event_type,detail,created_at FROM correspondence_events WHERE correspondence_id=? AND (visibility='shared' OR (scope_key=? AND (visibility='internal' OR (visibility='personal' AND actor_id=?)))) ORDER BY id DESC LIMIT 200",[$id,$scope,$uid])->fetchAll();
-        $types=['saved'=>'ذخیره','submitted'=>'ارسال برای تأیید','approve'=>'تأیید','reject'=>'بازگشت','issued'=>'صدور','referred'=>'ارجاع','completed'=>'اتمام اقدام','note'=>'یادداشت','archive'=>'بایگانی','trash'=>'حذف شخصی','restore'=>'بازیابی','star'=>'ستاره','withdrawn'=>'بازگشت به پیش‌نویس','voided'=>'ابطال رسمی','void_reason'=>'علت ابطال'];
+        $types=['saved'=>'ذخیره','submitted'=>'ارسال برای تأیید','approve'=>'تأیید','reject'=>'بازگشت','issued'=>'صدور','referred'=>'ارجاع','completed'=>'اتمام اقدام','note'=>'یادداشت','archive'=>'بایگانی','trash'=>'حذف شخصی','restore'=>'بازیابی','star'=>'ستاره','withdrawn'=>'بازگشت به پیش‌نویس','voided'=>'ابطال رسمی','void_reason'=>'علت ابطال','archive_organization'=>'بایگانی سازمانی','unarchive_organization'=>'خروج از بایگانی سازمانی'];
         foreach($events as $event)echo '<p>'.e(jalali_datetime($event['created_at'])).' — '.e($types[$event['event_type']]??$event['event_type']).' '.e($event['detail']??'').'</p>';
         echo '</section>';return;
     }
@@ -117,4 +118,58 @@ function render_correspondence():void {
     echo '</tbody></table></div><div class="correspondence-nav"><span>تعداد: '.e(fa_digits($total)).' | صفحه '.e(fa_digits($page)).' از '.e(fa_digits($pages)).'</span>';
     foreach([$page-1=>'قبلی',$page+1=>'بعدی'] as $n=>$label)if($n>=1&&$n<=$pages)echo '<a href="?'.e(http_build_query(array_merge($filters,['page'=>'correspondence','box'=>$view,'page_no'=>$n]))).'">'.e($label).'</a>';
     echo '</div></section>';
+}
+
+
+function correspondence_archive_manage(string $scope,int $uid,string $action,array $input):void {
+    require_permission('automation.manage_archive');$pdo=db();$pdo->beginTransaction();
+    try{
+        if($action==='archive_folder'){
+            $name=correspondence_text($input['folder_name']??null,150);
+            query('INSERT INTO correspondence_archive_folders(scope_key,name,created_by) VALUES(?,?,?)',[$scope,$name,$uid]);
+            audit('correspondence.archive.folder','Folder created',correspondence_scope_company($scope));
+        }else{
+            $id=(int)($input['id']??0);$d=correspondence_get($id,$scope,$uid,true);
+            if(!in_array($d['status'],['issued','voided'],true))throw new RuntimeException('فقط نامه رسمی قابل بایگانی سازمانی است.');
+            if($action==='archive_organization'){
+                $folder=(int)($input['folder_id']??0);
+                if(!query('SELECT 1 FROM correspondence_archive_folders WHERE id=? AND scope_key=?',[$folder,$scope])->fetchColumn())throw new RuntimeException('پوشه متعلق به سازمان شما نیست.');
+                query('INSERT INTO correspondence_archive_entries(scope_key,correspondence_id,folder_id,archived_by) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE folder_id=VALUES(folder_id),archived_by=VALUES(archived_by),archived_at=NOW()',[$scope,$id,$folder,$uid]);
+            }elseif($action==='unarchive_organization'){
+                if(!query('DELETE FROM correspondence_archive_entries WHERE scope_key=? AND correspondence_id=?',[$scope,$id])->rowCount())throw new RuntimeException('نامه در بایگانی سازمان نیست.');
+            }else throw new RuntimeException('عملیات بایگانی نامعتبر است.');
+            correspondence_event($id,$scope,$uid,$action,'internal');
+        }
+        $pdo->commit();
+    }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
+}
+function correspondence_archive_panel(array $d,string $scope,int $uid):void {
+    if(!in_array($d['status'],['issued','voided'],true)||!can('automation.manage_archive'))return;
+    $folders=query('SELECT id,name FROM correspondence_archive_folders WHERE scope_key=? ORDER BY name LIMIT 500',[$scope])->fetchAll();
+    $current=(int)query('SELECT folder_id FROM correspondence_archive_entries WHERE scope_key=? AND correspondence_id=?',[$scope,$d['id']])->fetchColumn();
+    echo '<section class="card"><h2>بایگانی سازمانی</h2><p>طبقه‌بندی مشترک سازمان؛ مجوز مشاهده نامه تغییری نمی‌کند.</p>';
+    if(!$folders)echo '<p><a href="?page=correspondence&box=organization_archive">تعریف پوشه بایگانی</a></p>';
+    else{
+        echo '<form method="post" class="form-grid">'.csrf_field().'<input type="hidden" name="id" value="'.(int)$d['id'].'"><label>پوشه<select name="folder_id" required><option value="">انتخاب کنید</option>';
+        foreach($folders as $folder)echo '<option value="'.(int)$folder['id'].'" '.((int)$folder['id']===$current?'selected':'').'>'.e($folder['name']).'</option>';
+        echo '</select></label><button name="action" value="archive_organization">ثبت طبقه‌بندی</button></form>';
+        if($current)correspondence_button((int)$d['id'],'unarchive_organization','خروج از بایگانی سازمانی');
+    }
+    echo '</section>';
+}
+function correspondence_archive_render(string $scope,int $uid):void {
+    require_permission('automation.view');
+    $folders=query('SELECT id,name FROM correspondence_archive_folders WHERE scope_key=? ORDER BY name LIMIT 500',[$scope])->fetchAll();
+    echo '<section class="card"><h2>بایگانی سازمانی</h2><p>فقط نامه‌هایی نمایش داده می‌شوند که به کارتابل شما دسترسی داده شده است.</p>';
+    if(can('automation.manage_archive'))echo '<form method="post" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="archive_folder"><label>نام پوشه جدید<input name="folder_name" required maxlength="150"></label><button>افزودن پوشه</button></form>';
+    echo '<form method="get" class="form-grid"><input type="hidden" name="page" value="correspondence"><input type="hidden" name="box" value="organization_archive"><label>پوشه<select name="folder_id"><option value="">همه پوشه‌ها</option>';
+    $folderId=(int)($_GET['folder_id']??0);
+    foreach($folders as $folder)echo '<option value="'.(int)$folder['id'].'" '.((int)$folder['id']===$folderId?'selected':'').'>'.e($folder['name']).'</option>';
+    echo '</select></label><button>نمایش</button></form><div class="table-wrap"><table><thead><tr><th>پوشه</th><th>شماره</th><th>موضوع</th><th>تاریخ بایگانی</th></tr></thead><tbody>';
+    $args=[$scope,$uid,can('automation.view_confidential')?1:0];$filter='';
+    if($folderId){$filter=' AND a.folder_id=?';$args[]=$folderId;}
+    $rows=query('SELECT d.id,d.number,d.subject,a.archived_at,f.name FROM correspondence_archive_entries a JOIN correspondence_archive_folders f ON f.id=a.folder_id AND f.scope_key=a.scope_key JOIN correspondences d ON d.id=a.correspondence_id JOIN correspondence_mailbox m ON m.correspondence_id=d.id AND m.scope_key=a.scope_key WHERE '.correspondence_access_sql().$filter.' ORDER BY a.archived_at DESC,d.id DESC LIMIT 200',$args)->fetchAll();
+    foreach($rows as $r)echo '<tr><td>'.e($r['name']).'</td><td>'.e(fa_digits($r['number'])).'</td><td><a href="?page=correspondence&id='.(int)$r['id'].'">'.e($r['subject']).'</a></td><td>'.e(jalali_datetime($r['archived_at'])).'</td></tr>';
+    if(!$rows)echo '<tr><td colspan="4">نامه‌ای یافت نشد.</td></tr>';
+    echo '</tbody></table></div></section>';
 }
