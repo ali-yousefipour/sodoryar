@@ -36,7 +36,7 @@ def main():
         cb,b=financial.log_in(browser,"ci_manager_b")
         a.set_viewport_size({"width":1440,"height":900})
         b.set_viewport_size({"width":390,"height":844})
-        responsive_routes=[("page=registry_import","ورود و به‌روزرسانی اطلاعات","registry-import"),("page=registry_reference&kind=insurance","بیمه","registry-insurance"),("page=sms_settings","تنظیمات وب‌سرویس پیامک","sms-settings"),("page=sms_center","مرکز ارسال پیامک","sms-center"),("page=correspondence","اتوماسیون اداری","correspondence")]
+        responsive_routes=[("page=registry_import","ورود و به‌روزرسانی اطلاعات","registry-import"),("page=registry_reference&kind=insurance","بیمه","registry-insurance"),("page=sms_settings","تنظیمات وب‌سرویس پیامک","sms-settings"),("page=sms_center","مرکز ارسال پیامک","sms-center"),("page=correspondence","اتوماسیون اداری","correspondence"),("page=sms_reports","گزارش پیامک‌های ارسالی","sms-reports")]
         for route,title,artifact in responsive_routes:
             open_page(a,route)
             expect(a.get_by_role("heading",name=title,exact=True).first).to_be_visible()
@@ -53,6 +53,13 @@ def main():
             assert selector.locator(f'optgroup[label="بانک مرکزی رانندگان"] option[value="{central_key}"]').count()==1, f"Missing central line in {tab}"
             assert selector.select_option(value=central_key)==[central_key], f"Central line not selectable in {tab}"
             assert b.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"),f"Line selection overflow in {tab}"
+        open_page(a,"page=sms_center&tab=normal")
+        assert a.locator(f'select[name="lines[]"] option[value="{central_key}"]').count()==0, "Restricted company can see unlinked central lines"
+        open_page(b,"page=sms_reports")
+        expect(b.get_by_role("heading",name="گزارش پیامک‌های ارسالی",exact=True)).to_be_visible()
+        assert b.locator('select[name="company_id"]').count()==0, "Tenant report exposed company selector"
+        export=b.request.get(f"{ORIGIN}/?page=sms_reports&export=xlsx")
+        assert export.ok and export.body().startswith(b"PK"), "SMS report XLSX export failed"
         # No account or worker is configured for the disposable financial fixture.
         open_page(a,"page=registry_reference&kind=insurance")
         form=a.locator("form").filter(has=a.locator('input[name="action"][value="preview"]'))

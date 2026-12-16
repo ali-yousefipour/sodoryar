@@ -91,8 +91,9 @@ function render_sms_center(int $company):void {
     sms_center_allowed();$actor=(int)user()['id'];
     echo '<section class="card"><h1>مرکز ارسال پیامک</h1><p class="muted">پیش‌نمایش و تأیید مستقل، ارسال با حساب همین شرکت و پیگیری صف.</p></section>';
     if(!sms_queue_ready()){echo '<div class="alert error">مهاجرت ۰۴۰ هنوز اجرا نشده است.</div>';return;}
-    $s=sms_settings_public($company);
-    echo '<section class="card"><p>حساب شرکت: '.e($s&&(int)$s['enabled']===1&&$s['connection_status']==='verified'?'فعال و تأییدشده':'آماده نیست').'</p><p class="muted">ارسال پس از تأیید در صف ثبت می‌شود. اجرای صف نیازمند فعال بودن Worker سرور است.</p>';
+    $s=sms_settings_public($company);$registryGlobal=sms_registry_global(sms_registry_policy($company));
+    $scopeLabel=$registryGlobal?'کل بانک مرکزی رانندگان و مشتریان شرکت':'فقط مشتریان ثبت‌شده شرکت';
+    echo '<section class="card"><p>محدوده مخاطبان بانک رانندگان: '.e($scopeLabel).((can('sms.reports.view')||can('sms.send'))?' <a href="?page=sms_reports">گزارش پیامک‌ها</a>':'').'</p><p>حساب شرکت: '.e($s&&(int)$s['enabled']===1&&$s['connection_status']==='verified'?'فعال و تأییدشده':'آماده نیست').'</p><p class="muted">ارسال پس از تأیید در صف ثبت می‌شود. اجرای صف نیازمند فعال بودن Worker سرور است.</p>';
     if(can('sms.settings.view'))echo '<a href="?page=sms_settings">تنظیمات حساب</a>';
     echo '</section>';
     $p=$_SESSION['sms_preview']??null;
@@ -140,15 +141,15 @@ function render_sms_center(int $company):void {
                 foreach(['expired'=>'منقضی','today'=>'امروز','next7'=>'تا ۷ روز','next15'=>'تا ۱۵ روز','next30'=>'تا ۳۰ روز','next60'=>'تا ۶۰ روز','next90'=>'تا ۹۰ روز','valid'=>'معتبر','missing'=>'فاقد تاریخ','invalid'=>'تاریخ نامعتبر','range'=>'بازه دلخواه','expired_range'=>'منقضی در بازه'] as $key=>$label)echo '<option value="'.e($key).'">'.e($label).'</option>';
                 echo '</select></label><label>از تاریخ<input name="date_from" placeholder="۱۴۰۵/۰۹/۰۱"></label><label>تا تاریخ<input name="date_to" placeholder="۱۴۰۵/۰۹/۳۰"></label><label>خطوط (اختیاری)<select name="lines[]" multiple size="5">';
                 sms_render_line_options(sms_line_catalog($company));
-                echo '</select><small>خطوط بانک مرکزی و خطوط اختصاصی؛ گیرندگان فقط از پرونده‌های مجاز همین شرکت.</small></label><label>جستجوی مخاطب<input name="search" placeholder="نام، کد ملی، موبایل یا پلاک"></label><label>سابقه پیامک مرتبط<select name="sms_history"><option value="all">همه</option><option value="sent">پذیرفته‌شده توسط ارائه‌دهنده</option><option value="delivered">تحویل‌شده</option><option value="not_sent">فاقد سابقه ارسال تأییدشده</option></select></label><p class="wide muted">متغیرهای مدرک: {{document_type}}، {{document_number}}، {{expiry_date}}، {{remaining_days}}، {{expired_days}}.</p>';
+                echo '</select><small>خطوط قابل انتخاب بر اساس محدوده مجاز بانک رانندگان.</small></label><label>جستجوی مخاطب<input name="search" placeholder="نام، کد ملی، موبایل یا پلاک"></label><label>سابقه پیامک مرتبط<select name="sms_history"><option value="all">همه</option><option value="sent">پذیرفته‌شده توسط ارائه‌دهنده</option><option value="delivered">تحویل‌شده</option><option value="not_sent">فاقد سابقه ارسال تأییدشده</option></select></label><p class="wide muted">متغیرهای مدرک: {{document_type}}، {{document_number}}، {{expiry_date}}، {{remaining_days}}، {{expired_days}}.</p>';
             }else{
                 echo '<label>نوع مخاطبان<select name="audience_mode"><option value="manual">شماره‌های دستی</option>';
-                if(can('customers.view'))echo '<option value="lines">خطوط تاکسیرانی</option><option value="search">نتایج جستجو</option><option value="all">همه تاکسیرانان ثبت‌شده شرکت</option>';
+                if(can('customers.view'))echo '<option value="lines">خطوط تاکسیرانی</option><option value="search">نتایج جستجو</option><option value="all">'.($registryGlobal?'تمام رانندگان بانک مرکزی و مشتریان شرکت':'همه تاکسیرانان ثبت‌شده شرکت').'</option>';
                 echo '</select></label><label class="wide">شماره همراه دستی (هر شماره یک خط)<textarea name="numbers" rows="4"></textarea></label>';
                 if(can('customers.view')){
                     echo '<label>خطوط تاکسیرانی<select name="lines[]" multiple size="5">';
                     sms_render_line_options(sms_line_catalog($company));
-                    echo '</select><small>خطوط بانک مرکزی و خطوط اختصاصی؛ گیرندگان فقط از پرونده‌های مجاز همین شرکت.</small></label><label>جستجوی مخاطبان<input name="search" placeholder="نام، کد ملی، همراه یا پلاک"></label>';
+                    echo '</select><small>خطوط قابل انتخاب بر اساس محدوده مجاز بانک رانندگان.</small></label><label>جستجوی مخاطبان<input name="search" placeholder="نام، کد ملی، همراه یا پلاک"></label>';
                 }
             }
             echo '<label class="wide">شماره‌های مستثنا (اختیاری)<textarea name="excluded" rows="2"></textarea></label><label>قالب ذخیره‌شده<select name="template_id"><option value="">بدون قالب</option>';
@@ -180,4 +181,104 @@ function render_sms_center(int $company):void {
     }
     if(!$campaigns)echo '<tr><td colspan="6">هنوز ارسالی ثبت نشده است.</td></tr>';
     echo '</tbody></table></div></section>';
+}
+
+
+/** Company reports stay tenant-scoped; the management-wide route exists only outside an impersonated company. */
+function sms_reports_allowed():void {
+    if(!can('sms.reports.view')&&!can('sms.send')){http_response_code(403);exit('دسترسی مجاز نیست');}
+}
+function sms_report_kinds():array{return ['normal'=>'عادی','excel'=>'اکسل','test'=>'آزمایشی','taxi_license'=>'پروانه تاکسیرانی','operation_license'=>'پروانه بهره‌برداری','insurance'=>'بیمه','inspection'=>'معاینه فنی'];}
+function sms_report_filters(array $input):array {
+    sms_reports_allowed();
+    $global=is_super()&&!isset($_SESSION['selected_company']);
+    $company=$global?0:tenant_id();$where=[];$args=[];
+    $requested=$input['company_id']??'';
+    if($requested!==''){
+        $id=filter_var($requested,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+        if(!$id||(!$global&&$id!==$company))throw new RuntimeException('شرکت خارج از محدوده گزارش است.');
+        $company=$id;
+    }
+    if($company){$where[]='q.company_id=?';$args[]=$company;}
+    if(!$global&&!can('sms.reports.view')){$where[]='c.actor_id=?';$args[]=(int)user()['id'];}
+    $today=(new DateTimeImmutable('today',new DateTimeZone('Asia/Tehran')))->format('Y-m-d');
+    $start=registry_reference_date($input['date_from']??(new DateTimeImmutable($today))->modify('-29 days')->format('Y-m-d'));
+    $end=registry_reference_date($input['date_to']??$today);
+    if(!$start||!$end||$start>$end||(new DateTimeImmutable($start))->diff(new DateTimeImmutable($end))->days>366)throw new RuntimeException('بازه گزارش باید معتبر و حداکثر یک سال باشد.');
+    $where[]='q.scheduled_at>=? AND q.scheduled_at<?';array_push($args,$start,(new DateTimeImmutable($end))->modify('+1 day')->format('Y-m-d'));
+    $status=(string)($input['status']??'all');$kind=(string)($input['kind']??'all');
+    if($status==='sent')$where[]="q.status IN ('accepted','delivered','delivery_failed')";
+    elseif($status!=='all'){if(!isset(sms_status_labels()[$status]))throw new RuntimeException('وضعیت پیامک نامعتبر است.');$where[]='q.status=?';$args[]=$status;}
+    if($kind!=='all'){if(!isset(sms_report_kinds()[$kind]))throw new RuntimeException('نوع پیامک نامعتبر است.');$where[]='c.kind=?';$args[]=$kind;}
+    $phone=ascii_digits(trim((string)($input['mobile']??'')));
+    if($phone!==''){if(!preg_match('/^[0-9]{3,11}$/D',$phone))throw new RuntimeException('شماره همراه یا پیش‌شماره باید ۳ تا ۱۱ رقم باشد.');$where[]='q.mobile LIKE ?';$args[]=$phone.'%';}
+    $campaign=$input['campaign_id']??'';
+    if($campaign!==''){$campaign=filter_var(ascii_digits((string)$campaign),FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);if(!$campaign)throw new RuntimeException('شناسه عملیات نامعتبر است.');$where[]='c.id=?';$args[]=$campaign;}
+    $page=filter_var($input['p']??1,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>100000]])?:1;
+    return ['global'=>$global,'company'=>$company,'date_from'=>$start,'date_to'=>$end,'status'=>$status,'kind'=>$kind,'mobile'=>$phone,'campaign_id'=>$campaign,'page'=>$page,'where'=>implode(' AND ',$where),'args'=>$args];
+}
+function sms_report_from():string{return ' FROM sms_queue q JOIN sms_campaigns c ON c.id=q.campaign_id AND c.company_id=q.company_id JOIN companies co ON co.id=q.company_id JOIN users u ON u.id=c.actor_id ';}
+function sms_report_totals(array $f):array {
+    $out=['total'=>0,'segments'=>0,'sent'=>0,'delivered'=>0,'failed'=>0];
+    foreach(query('SELECT q.status,COUNT(*) n,COALESCE(SUM(q.segments),0) segments'.sms_report_from().'WHERE '.$f['where'].' GROUP BY q.status',$f['args'])->fetchAll() as $row){
+        $n=(int)$row['n'];$out['total']+=$n;$out['segments']+=(int)$row['segments'];
+        if(in_array($row['status'],['accepted','delivered','delivery_failed'],true))$out['sent']+=$n;
+        if($row['status']==='delivered')$out['delivered']+=$n;
+        if(in_array($row['status'],['failed','delivery_failed'],true))$out['failed']+=$n;
+    }
+    return $out;
+}
+function sms_report_rows(array $f,int $limit=50,int $offset=0,?int $beforeId=null):array {
+    $limit=max(1,min(500,$limit));$offset=max(0,$offset);
+    $select='SELECT q.id,q.mobile,q.message,q.status,q.segments,q.scheduled_at,q.send_attempted_at,q.finished_at,q.provider_id,q.failure_stage,c.id campaign_id,c.title,c.kind,co.name company_name,u.full_name actor_name';
+    $where=$f['where'];$args=$f['args'];if($beforeId!==null){$where.=' AND q.id<?';$args[]=$beforeId;}
+    return query($select.sms_report_from().'WHERE '.$where.' ORDER BY q.id DESC LIMIT '.$limit.' OFFSET '.$offset,$args)->fetchAll();
+}
+function sms_report_url(array $f,array $extra=[]):string {
+    $q=['page'=>'sms_reports','date_from'=>$f['date_from'],'date_to'=>$f['date_to'],'status'=>$f['status'],'kind'=>$f['kind'],'mobile'=>$f['mobile'],'campaign_id'=>$f['campaign_id']];
+    if($f['global']&&$f['company'])$q['company_id']=$f['company'];
+    return '?'.http_build_query(array_merge($q,$extra));
+}
+function sms_report_export():never {
+    if(!sms_queue_ready()||!sms_recovery_ready())throw new RuntimeException('ساختار گزارش پیامک آماده نیست.');
+    $f=sms_report_filters($_GET);$total=sms_report_totals($f)['total'];
+    if($total>50000)throw new RuntimeException('برای دریافت اکسل، بازه یا فیلترها را محدود کنید (حداکثر ۵۰ هزار پیامک).');
+    $rows=static function()use($f):Generator{
+        $before=null;$labels=sms_status_labels();$kinds=sms_report_kinds();$count=0;
+        while($batch=sms_report_rows($f,500,0,$before)){
+            foreach($batch as $r){
+                if(++$count>50000)throw new RuntimeException('تعداد پیامک‌ها بیش از سقف خروجی است.');
+                yield [$r['company_name'],$r['actor_name'],$r['campaign_id'],$r['title'],$kinds[$r['kind']]??$r['kind'],$r['mobile'],$r['message'],$labels[$r['status']]??$r['status'],$r['segments'],jalali_datetime($r['scheduled_at']),jalali_datetime($r['send_attempted_at']),jalali_datetime($r['finished_at']),$r['provider_id']??''];
+                $before=(int)$r['id'];
+            }
+        }
+    };
+    export_excel_xlsx('sms-report',['شرکت','کاربر ارسال‌کننده','عملیات','عنوان','نوع','شماره همراه','متن پیامک','وضعیت','بخش','زمان برنامه‌ریزی','زمان تلاش ارسال','زمان نتیجه','شناسه ارائه‌دهنده'],$rows,[8]);
+}
+function render_sms_reports():void {
+    sms_reports_allowed();echo '<section class="card"><h1>گزارش پیامک‌های ارسالی</h1></section>';
+    if(!sms_queue_ready()||!sms_recovery_ready()){echo '<p class="notice">ساختار گزارش پیامک آماده نیست.</p>';return;}
+    try{$f=sms_report_filters($_GET);}catch(Throwable $ex){echo '<p class="alert error">'.e(public_operation_error($ex)).'</p><a href="?page=sms_reports">بازنشانی فیلترها</a>';return;}
+    $labels=sms_status_labels();$kinds=sms_report_kinds();$t=sms_report_totals($f);$pages=max(1,(int)ceil($t['total']/50));$current=min($pages,$f['page']);
+    echo '<section class="card"><p class="muted">'.($f['global']?'گزارش مدیریت کل: پیامک‌های همه شرکت‌ها یا شرکت انتخابی':'گزارش پیامک‌های مجاز شرکت جاری').'</p><form method="get" class="form-grid"><input type="hidden" name="page" value="sms_reports">';
+    if($f['global']){
+        echo '<label>شرکت<select name="company_id"><option value="">همه شرکت‌ها</option>';
+        foreach(query('SELECT id,name FROM companies ORDER BY name,id')->fetchAll() as $co)echo '<option value="'.e($co['id']).'"'.((int)$co['id']===$f['company']?' selected':'').'>'.e($co['name']).'</option>';
+        echo '</select></label>';
+    }
+    echo '<label>از تاریخ برنامه‌ریزی<input name="date_from" required value="'.e(jalali_datetime($f['date_from'],true)).'"></label><label>تا تاریخ برنامه‌ریزی<input name="date_to" required value="'.e(jalali_datetime($f['date_to'],true)).'"></label><label>وضعیت<select name="status">';
+    foreach(['all'=>'همه وضعیت‌ها','sent'=>'ارسال پذیرفته‌شده']+$labels as $key=>$label)echo '<option value="'.e($key).'"'.($f['status']===$key?' selected':'').'>'.e($label).'</option>';
+    echo '</select></label><label>نوع پیامک<select name="kind">';
+    foreach(['all'=>'همه انواع']+$kinds as $key=>$label)echo '<option value="'.e($key).'"'.($f['kind']===$key?' selected':'').'>'.e($label).'</option>';
+    echo '</select></label><label>شماره همراه یا پیش‌شماره<input name="mobile" inputmode="numeric" maxlength="11" value="'.e(fa_digits($f['mobile'])).'"></label><label>شماره عملیات<input name="campaign_id" inputmode="numeric" value="'.e($f['campaign_id']).'"></label><div class="wide dialog-actions"><button>نمایش گزارش</button><a class="button-link secondary" href="?page=sms_reports">پاک کردن فیلترها</a><a class="button-link secondary" href="'.e(sms_report_url($f,['export'=>'xlsx'])).'">خروجی اکسل</a></div></form></section>';
+    echo '<div class="stats">';
+    foreach(['total'=>'کل پیامک‌ها','sent'=>'پذیرفته‌شده','delivered'=>'تحویل‌شده','failed'=>'ناموفق','segments'=>'کل بخش‌ها'] as $key=>$label)echo '<article class="stat"><span>'.e($label).'</span><b>'.e(fa_digits(number_format($t[$key]))).'</b></article>';
+    echo '</div><section class="card"><div class="table-wrap" tabindex="0" role="region" aria-label="جدول گزارش پیامک"><table><thead><tr><th>شرکت / کاربر</th><th>عملیات</th><th>شماره همراه</th><th>متن</th><th>وضعیت</th><th>بخش</th><th>زمان برنامه‌ریزی</th><th>تلاش ارسال</th><th>زمان نتیجه</th><th>شناسه ارائه‌دهنده</th></tr></thead><tbody>';
+    $rows=sms_report_rows($f,50,($current-1)*50);
+    foreach($rows as $r)echo '<tr><td>'.e($r['company_name']).' / '.e($r['actor_name']).'</td><td>'.e(fa_digits($r['campaign_id'])).' — '.e($r['title']).' / '.e($kinds[$r['kind']]??$r['kind']).'</td><td dir="ltr">'.e(fa_digits($r['mobile'])).'</td><td>'.e($r['message']).'</td><td>'.e($labels[$r['status']]??$r['status']).'</td><td>'.e(fa_digits($r['segments'])).'</td><td>'.e(jalali_datetime($r['scheduled_at'])).'</td><td>'.e(jalali_datetime($r['send_attempted_at'])).'</td><td>'.e(jalali_datetime($r['finished_at'])).'</td><td>'.e($r['provider_id']??'—').'</td></tr>';
+    if(!$rows)echo '<tr><td colspan="10">پیامکی با این فیلترها یافت نشد.</td></tr>';
+    echo '</tbody></table></div><div class="dialog-actions"><span>صفحه '.e(fa_digits($current)).' از '.e(fa_digits($pages)).'</span>';
+    if($current>1)echo '<a class="button-link secondary" href="'.e(sms_report_url($f,['p'=>$current-1])).'">صفحه قبل</a>';
+    if($current<$pages)echo '<a class="button-link secondary" href="'.e(sms_report_url($f,['p'=>$current+1])).'">صفحه بعد</a>';
+    echo '</div></section>';
 }

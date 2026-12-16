@@ -107,11 +107,50 @@ function sms_audience_sheet(iterable $input):array {
     }
     return ['audience'=>$audience,'errors'=>$errors];
 }
-/** Shared line catalog + company-specific assignments. Shared line keys never grant recipient membership. */
+/** Only management at the global level may grant shared-registry SMS access. The token invalidates old previews and queued global sends when the policy changes. */
+function sms_registry_policy(int $company):string {
+    $value=(string)query("SELECT setting_value FROM app_settings WHERE company_id=? AND setting_key='sms_registry_scope'",[$company])->fetchColumn();
+    return preg_match('/^(company|global):[a-f0-9]{32}$/D',$value)?$value:'company:default';
+}
+function sms_registry_global(string $policy):bool{return str_starts_with($policy,'global:');}
+function sms_registry_policy_save(int $company,string $scope):void {
+    if(!is_super()||isset($_SESSION['selected_company']))throw new RuntimeException('فقط مدیر کل در مدیریت کل مجاز به تغییر دسترسی بانک رانندگان است.');
+    if($company<1||!in_array($scope,['company','global'],true)||!sms_queue_ready()||!sms_recovery_ready()||!sms_reminders_ready())throw new RuntimeException('شرکت، محدوده یا ساختار پیامک معتبر نیست.');
+    $db=db();$db->beginTransaction();
+    try{
+        if(!query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$company])->fetchColumn())throw new RuntimeException('شرکت یافت نشد.');
+        query('SELECT company_id FROM company_sms_settings WHERE company_id=? FOR UPDATE',[$company])->fetch();
+        $old=sms_registry_policy($company);
+        if(sms_registry_global($old)===($scope==='global')){$db->commit();return;}
+        $token=$scope.':'.bin2hex(random_bytes(16));
+        query("INSERT INTO app_settings(company_id,setting_key,setting_value) VALUES(?,'sms_registry_scope',?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)",[$company,$token]);
+        // Existing automatic rules must be explicitly reviewed and enabled again; old global recipients must not be sent.
+        query('UPDATE sms_reminder_rules SET enabled=0,revision=revision+1 WHERE company_id=? AND enabled=1',[$company]);
+        query("UPDATE sms_reminder_occurrences o JOIN sms_campaigns c ON c.id=o.campaign_id JOIN sms_queue q ON q.campaign_id=c.id AND q.company_id=c.company_id SET o.send_state='cancelled' WHERE c.company_id=? AND o.send_state='queued' AND q.status='queued' AND JSON_UNQUOTE(JSON_EXTRACT(q.document_guard,'$.identity_key'))=o.identity_key AND JSON_UNQUOTE(JSON_EXTRACT(q.document_guard,'$.expiry_date'))=CAST(o.expiry_date AS CHAR) AND JSON_EXTRACT(q.document_guard,'$.registry_policy') IS NOT NULL",[$company]);
+        $cancelled=query("UPDATE sms_queue SET status='cancelled',finished_at=NOW() WHERE company_id=? AND status='queued' AND JSON_EXTRACT(document_guard,'$.registry_policy') IS NOT NULL",[$company])->rowCount();
+        audit('sms.registry_scope.change',json_encode(['scope'=>$scope,'cancelled'=>$cancelled],JSON_THROW_ON_ERROR),$company);
+        $db->commit();
+    }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+/** Shared data may extend the audience only under an explicit company grant; never join another company's customer rows. */
+function sms_registry_audience_from(int $company,string $policy):array {
+    if(!sms_registry_global($policy))return ['customers c LEFT JOIN global_drivers g ON g.national_code=c.national_code',[]];
+    return ["(SELECT id,company_id,national_code,first_name,last_name,mobile,line_area,line_code FROM customers WHERE company_id=? UNION ALL SELECT g0.id,?,g0.national_code,g0.first_name,g0.last_name,g0.mobile,NULL,NULL FROM global_drivers g0 WHERE NOT EXISTS (SELECT 1 FROM customers tc WHERE tc.company_id=? AND tc.national_code=g0.national_code)) c LEFT JOIN global_drivers g ON g.national_code=c.national_code",[$company,$company,$company]];
+}
+function sms_worker_registry_scope_current(array $queue):bool {
+    if(empty($queue['document_guard']))return true;
+    try{$guard=json_decode((string)$queue['document_guard'],true,16,JSON_THROW_ON_ERROR);}catch(Throwable){return false;}
+    if(!is_array($guard))return false;
+    if(!isset($guard['registry_policy']))return true;
+    $policy=sms_registry_policy((int)$queue['company_id']);
+    return sms_registry_global($policy)&&is_string($guard['registry_policy'])&&hash_equals($policy,$guard['registry_policy']);
+}
+/** Current shared line catalog and company-specific assignments. */
 function sms_line_catalog(int $company):array {
     require_permission('customers.view');
-    $shared=[];
-    foreach(query("SELECT DISTINCT TRIM(line_area) line_name,SHA2(TRIM(line_area),256) line_key FROM global_drivers WHERE line_area IS NOT NULL AND TRIM(line_area)<>'' ORDER BY line_name,line_key")->fetchAll() as $row){
+    $shared=[];$global=sms_registry_global(sms_registry_policy($company));
+    $scope=$global?'':' AND EXISTS (SELECT 1 FROM customers c WHERE c.company_id=? AND c.national_code=global_drivers.national_code)';
+    foreach(query("SELECT DISTINCT TRIM(line_area) line_name,SHA2(TRIM(line_area),256) line_key FROM global_drivers WHERE line_area IS NOT NULL AND TRIM(line_area)<>''".$scope." ORDER BY line_name,line_key",$global?[]:[$company])->fetchAll() as $row){
         $shared['registry-line:'.$row['line_key']]=$row['line_name'];
     }
     $local=query("SELECT DISTINCT line_area FROM customers WHERE company_id=? AND line_area IS NOT NULL AND TRIM(line_area)<>'' ORDER BY line_area",[$company])->fetchAll(PDO::FETCH_COLUMN);
@@ -134,15 +173,16 @@ function sms_line_filters(array $lines):array {
 }
 function sms_line_display(array $row,array $shared):array {
     $reference=(string)($row['registry_line_name']??'');
-    if($reference!==''&&in_array(hash('sha256',$reference),$shared,true)){
+    if($reference!==''&&(trim((string)($row['line_name']??''))===''||in_array(hash('sha256',$reference),$shared,true))){
         $row['line_name']=$reference;$row['driver_code']=$row['registry_line_code'];
     }
     unset($row['registry_line_name'],$row['registry_line_code']);
     return $row;
 }
-/** Only company-owned customer links; shared registry is a read-through reference, not membership. */
+/** Resolve company-owned or expressly granted shared registry recipients. */
 function sms_audience_customers(int $company,string $mode,array $lines=[],string $search=''):array {
     require_permission('customers.view');
+    $policy=sms_registry_policy($company);[$from,$fromParams]=sms_registry_audience_from($company,$policy);
     $where=['c.company_id=?'];$params=[$company];$shared=[];
     if($mode==='lines'){
         [$filter,$lineParams,$shared]=sms_line_filters($lines);
@@ -151,11 +191,11 @@ function sms_audience_customers(int $company,string $mode,array $lines=[],string
     }elseif($mode==='search'){
         $search=trim($search);if(strlen($search)<3||strlen($search)>160)throw new RuntimeException('عبارت جستجو معتبر نیست.');
         $s='%'.str_replace(['!','%','_'],['!!','!%','!_'],registry_import_digits($search)).'%';
-        $where[]="(CONCAT(c.first_name,' ',c.last_name) LIKE ? ESCAPE '!' OR c.national_code LIKE ? ESCAPE '!' OR COALESCE(g.mobile,c.mobile) LIKE ? ESCAPE '!' OR g.vehicle_plate LIKE ? ESCAPE '!')";
+        $where[]="(CONCAT(COALESCE(NULLIF(g.first_name,''),c.first_name),' ',COALESCE(NULLIF(g.last_name,''),c.last_name)) LIKE ? ESCAPE '!' OR c.national_code LIKE ? ESCAPE '!' OR COALESCE(NULLIF(g.mobile,''),c.mobile) LIKE ? ESCAPE '!' OR g.vehicle_plate LIKE ? ESCAPE '!')";
         array_push($params,$s,$s,$s,$s);
     }elseif($mode!=='all')throw new RuntimeException('گروه مخاطبان معتبر نیست.');
-    $sql="SELECT c.national_code,COALESCE(NULLIF(g.first_name,''),c.first_name) first_name,COALESCE(NULLIF(g.last_name,''),c.last_name) last_name,COALESCE(NULLIF(g.mobile,''),c.mobile) mobile,c.line_area line_name,c.line_code driver_code,TRIM(g.line_area) registry_line_name,g.line_code registry_line_code,g.vehicle_plate FROM customers c LEFT JOIN global_drivers g ON g.national_code=c.national_code WHERE ".implode(' AND ',$where).' ORDER BY c.id LIMIT '.(SMS_MAX_RECIPIENTS+1);
-    $rows=query($sql,$params)->fetchAll();
+    $sql="SELECT c.national_code,COALESCE(NULLIF(g.first_name,''),c.first_name) first_name,COALESCE(NULLIF(g.last_name,''),c.last_name) last_name,COALESCE(NULLIF(g.mobile,''),c.mobile) mobile,c.line_area line_name,c.line_code driver_code,TRIM(g.line_area) registry_line_name,g.line_code registry_line_code,g.vehicle_plate FROM ".$from." WHERE ".implode(' AND ',$where).' ORDER BY c.national_code LIMIT '.(SMS_MAX_RECIPIENTS+1);
+    $rows=query($sql,[...$fromParams,...$params])->fetchAll();
     if(count($rows)>SMS_MAX_RECIPIENTS)throw new RuntimeException('تعداد نتایج بیش از ۱۰۰۰ است؛ گروه مخاطبان را محدود کنید.');
     $audience=[];$errors=[];
     foreach($rows as $i=>$r){
@@ -163,6 +203,7 @@ function sms_audience_customers(int $company,string $mode,array $lines=[],string
         try{$r['mobile']=sms_normalize_phone((string)$r['mobile']);}
         catch(InvalidArgumentException $e){$errors[]=['row'=>$i+1,'reason'=>'مخاطب فاقد شماره همراه معتبر'];continue;}
         $r['driver_name']=trim($r['first_name'].' '.$r['last_name']);$phone=$r['mobile'];
+        if(sms_registry_global($policy))$r['document_guard']=['registry_policy'=>$policy,'national_code'=>$r['national_code']];
         if(isset($audience[$phone])&&$audience[$phone]!==$r)throw new RuntimeException('چند راننده شماره مشترک دارند؛ گروه را محدود کنید تا اطلاعات شخصی اشتباه ارسال نشود.');
         $audience[$phone]=$r;
     }
@@ -182,6 +223,7 @@ function sms_build_preview(int $company,int $actor,array $input,array $upload=[]
     $s=sms_settings_public($company);
     if(!$s||(int)$s['enabled']!==1||$s['connection_status']!=='verified')throw new RuntimeException('ابتدا حساب مستقل و اتصال پیامک شرکت را فعال و تأیید کنید.');
     $kind=(string)($input['kind']??'normal');$mode=(string)($input['audience_mode']??'manual');
+    $registryPolicy=sms_registry_policy($company);
     if($kind==='test'){
         require_permission('sms.settings.manage');
         $phone=sms_normalize_phone((string)($input['numbers']??''));
@@ -219,7 +261,8 @@ function sms_build_preview(int $company,int $actor,array $input,array $upload=[]
         $recipients[]=['mobile'=>$phone,'message'=>$text,'segments'=>$info['segments'],'encoding'=>$info['encoding'],'document_guard'=>$values['document_guard']??null,'display'=>array_intersect_key($values,array_flip(['driver_name','national_code','vehicle_plate','line_name','document_type','document_number','expiry_date','remaining_days','expired_days','expiry_quality','last_sms']))];
     }
     if($segments>SMS_DAILY_SEGMENTS)throw new RuntimeException('تعداد بخش‌ها بیش از سقف ارسال شرکت است.');
-    return ['company'=>$company,'actor'=>$actor,'revision'=>(int)$s['revision'],'kind'=>$kind,'audience_mode'=>$kind==='excel'?'excel':$mode,'requires_schedule'=>$schedule>date('Y-m-d H:i:s'),'title'=>$title,'body'=>$body,'scheduled_at'=>$schedule,'recipients'=>$recipients,'segments'=>$segments,'errors'=>$source['errors'],'request_key'=>bin2hex(random_bytes(32)),'expires'=>time()+900];
+    if(in_array($mode,['lines','search','all','documents'],true)&&!hash_equals($registryPolicy,sms_registry_policy($company)))throw new RuntimeException('محدوده دسترسی بانک رانندگان تغییر کرد؛ پیش‌نمایش را دوباره بسازید.');
+    return ['company'=>$company,'actor'=>$actor,'revision'=>(int)$s['revision'],'registry_policy'=>$registryPolicy,'kind'=>$kind,'audience_mode'=>$kind==='excel'?'excel':$mode,'requires_schedule'=>$schedule>date('Y-m-d H:i:s'),'title'=>$title,'body'=>$body,'scheduled_at'=>$schedule,'recipients'=>$recipients,'segments'=>$segments,'errors'=>$source['errors'],'request_key'=>bin2hex(random_bytes(32)),'expires'=>time()+900];
 }
 /** The preview is immutable and bound to the active company and actor. */
 function sms_enqueue_preview(array $p,int $company,int $actor):int {
@@ -232,6 +275,7 @@ function sms_enqueue_preview(array $p,int $company,int $actor):int {
     try{
         $settings=query('SELECT enabled,revision,connection_status,credit_rial,last_check_at FROM company_sms_settings WHERE company_id=? FOR UPDATE',[$company])->fetch();
         if(!$settings||(int)$settings['enabled']!==1||(int)$settings['revision']!==$p['revision']||$settings['connection_status']!=='verified')throw new RuntimeException('تنظیمات حساب پیامک پس از پیش‌نمایش تغییر کرده است.');
+        if(in_array($p['audience_mode'],['lines','search','all','documents'],true)&&!hash_equals(sms_registry_policy($company),(string)($p['registry_policy']??'company:default')))throw new RuntimeException('محدوده دسترسی بانک رانندگان تغییر کرده است؛ پیش‌نمایش تازه لازم است.');
         $existing=query('SELECT id FROM sms_campaigns WHERE company_id=? AND request_key=?',[$company,$p['request_key']])->fetchColumn();
         if($existing){$db->commit();return (int)$existing;}
         sms_budget_check($company,$p['segments'],$p['scheduled_at'],$settings);
@@ -268,7 +312,8 @@ function sms_retry_preflight_campaign(int $company,int $actor,int $id):int {
         $campaign=query('SELECT * FROM sms_campaigns WHERE id=? AND company_id=? FOR UPDATE',[$id,$company])->fetch();
         if(!$settings||!$campaign||(!can('sms.reports.view')&&(int)$campaign['actor_id']!==$actor))throw new RuntimeException('عملیات ارسال در محدوده دسترسی شما نیست.');
         if(!(int)$settings['enabled']||$settings['connection_status']!=='verified'||(int)$settings['revision']!==(int)$campaign['settings_revision']||!sms_worker_authorized($campaign))throw new RuntimeException('تنظیمات یا مجوز ارسال تغییر کرده است؛ ابتدا حساب را تأیید و پیش‌نمایش تازه بسازید.');
-        $ids=query("SELECT id FROM sms_queue WHERE company_id=? AND campaign_id=? AND status='failed' AND failure_stage='preflight' AND send_attempted_at IS NULL ORDER BY id FOR UPDATE",[$company,$id])->fetchAll(PDO::FETCH_COLUMN);
+        $failedRows=query("SELECT id,company_id,document_guard FROM sms_queue WHERE company_id=? AND campaign_id=? AND status='failed' AND failure_stage='preflight' AND send_attempted_at IS NULL ORDER BY id FOR UPDATE",[$company,$id])->fetchAll();
+        $ids=array_column(array_filter($failedRows,'sms_worker_registry_scope_current'),'id');
         if(!$ids){$db->commit();return 0;}
         $marks=implode(',',array_fill(0,count($ids),'?'));
         $n=query("UPDATE sms_queue SET status='queued',scheduled_at=NOW(),started_at=NULL,finished_at=NULL,provider_id=NULL,provider_code=NULL,last_delivery_check=NULL,failure_stage=NULL WHERE company_id=? AND campaign_id=? AND status='failed' AND failure_stage='preflight' AND send_attempted_at IS NULL AND id IN ($marks)",[$company,$id,...$ids])->rowCount();
@@ -324,7 +369,7 @@ function sms_worker_claim():?array {
         if(!$s||($s['last_attempt_at']!==null&&strtotime($s['last_attempt_at'])>time()-5)||query("SELECT id FROM sms_queue WHERE company_id=? AND status='processing' LIMIT 1 FOR UPDATE",[$company])->fetchColumn()){$db->commit();return null;}
         $q=query("SELECT q.*,c.actor_id,c.kind,c.audience_mode,c.requires_schedule,c.settings_revision,c.recipient_count FROM sms_queue q JOIN sms_campaigns c ON c.id=q.campaign_id AND c.company_id=q.company_id WHERE q.company_id=? AND q.status='queued' AND q.scheduled_at<=NOW() ORDER BY q.scheduled_at,q.id LIMIT 1 FOR UPDATE",[$company])->fetch();
         if(!$q){$db->commit();return null;}
-        if(!(int)$s['enabled']||$s['connection_status']!=='verified'||(int)$s['revision']!==(int)$q['settings_revision']||!sms_worker_authorized($q)){
+        if(!(int)$s['enabled']||$s['connection_status']!=='verified'||(int)$s['revision']!==(int)$q['settings_revision']||!sms_worker_authorized($q)||!sms_worker_registry_scope_current($q)){
             query("UPDATE sms_queue SET status='failed',failure_stage='preflight',send_attempted_at=NULL,finished_at=NOW() WHERE id=? AND company_id=? AND status='queued'",[$q['id'],$company]);
             if(function_exists('sms_reminder_occurrence_state'))sms_reminder_occurrence_state($q,'retryable');
             sms_worker_log((int)$q['id'],'failed',null);$db->commit();return ['skipped'=>true];
@@ -360,7 +405,13 @@ function sms_worker_finish(array $q,array $result):void {
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
 function sms_worker_mark_send_attempt(array $q):bool {
-    return query("UPDATE sms_queue SET send_attempted_at=NOW() WHERE id=? AND company_id=? AND status='processing' AND send_attempted_at IS NULL",[$q['id'],$q['company_id']])->rowCount()===1;
+    $db=db();$db->beginTransaction();
+    try{
+        $s=query('SELECT revision,enabled,connection_status FROM company_sms_settings WHERE company_id=? FOR UPDATE',[$q['company_id']])->fetch();
+        if(!$s||!(int)$s['enabled']||$s['connection_status']!=='verified'||(int)$s['revision']!==(int)($q['settings_revision']??0)||!sms_worker_registry_scope_current($q)||!sms_worker_authorized($q)){$db->commit();return false;}
+        $ok=query("UPDATE sms_queue SET send_attempted_at=NOW() WHERE id=? AND company_id=? AND status='processing' AND send_attempted_at IS NULL",[$q['id'],$q['company_id']])->rowCount()===1;
+        $db->commit();return $ok;
+    }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
 function sms_worker_recover():void {
     // A dead worker could have sent successfully. Mark unknown, never requeue automatically.

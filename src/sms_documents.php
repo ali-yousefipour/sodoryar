@@ -34,7 +34,8 @@ function sms_document_candidates(int $company,string $kind,array $input,string $
     if(!registry_reference_ready()||$kind==='vehicles')throw new RuntimeException('بانک مدارک آماده نیست.');
     registry_reference_kind($kind);
     [$filter,$args]=sms_document_filter((string)($input['document_status']??'expired'),$today,(string)($input['date_from']??''),(string)($input['date_to']??''));
-    $where=['c.company_id=?','('.$filter.')'];$params=[$kind,$company,...$args];
+    $policy=sms_registry_policy($company);[$from,$fromParams]=sms_registry_audience_from($company,$policy);
+    $where=['c.company_id=?','('.$filter.')'];$params=[...$fromParams,$kind,$company,...$args];
     $search=trim((string)($input['search']??''));if($search!==''){
         if(mb_strlen($search)>100)throw new RuntimeException('جستجو طولانی است.');
         $s='%'.str_replace(['!','%','_'],['!!','!%','!_'],registry_import_digits($search)).'%';
@@ -44,7 +45,7 @@ function sms_document_candidates(int $company,string $kind,array $input,string $
     if(!is_array($lines))throw new RuntimeException('خطوط نامعتبرند.');
     [$lineFilter,$lineParams,$shared]=sms_line_filters($lines);
     if($lineFilter!==''){$where[]=$lineFilter;array_push($params,...$lineParams);}
-    $rows=query("SELECT c.national_code,COALESCE(NULLIF(g.first_name,''),c.first_name) first_name,COALESCE(NULLIF(g.last_name,''),c.last_name) last_name,COALESCE(NULLIF(g.mobile,''),c.mobile) mobile,c.line_area line_name,c.line_code driver_code,TRIM(g.line_area) registry_line_name,g.line_code registry_line_code,COALESCE(r.plate,g.vehicle_plate) vehicle_plate,r.vehicle_model,r.document_number,r.issue_date,r.expiry_date,r.identity_key,r.expiry_quality FROM customers c LEFT JOIN global_drivers g ON g.national_code=c.national_code LEFT JOIN registry_reference_records r ON r.dataset=? AND r.national_code=c.national_code WHERE ".implode(' AND ',$where).' ORDER BY c.id,r.identity_key LIMIT '.(SMS_MAX_RECIPIENTS*10+1),$params)->fetchAll();
+    $rows=query("SELECT c.national_code,COALESCE(NULLIF(g.first_name,''),c.first_name) first_name,COALESCE(NULLIF(g.last_name,''),c.last_name) last_name,COALESCE(NULLIF(g.mobile,''),c.mobile) mobile,c.line_area line_name,c.line_code driver_code,TRIM(g.line_area) registry_line_name,g.line_code registry_line_code,COALESCE(r.plate,g.vehicle_plate) vehicle_plate,r.vehicle_model,r.document_number,r.issue_date,r.expiry_date,r.identity_key,r.expiry_quality FROM ".$from." LEFT JOIN registry_reference_records r ON r.dataset=? AND r.national_code=c.national_code WHERE ".implode(' AND ',$where).' ORDER BY c.national_code,r.identity_key LIMIT '.(SMS_MAX_RECIPIENTS*10+1),$params)->fetchAll();
     if(count($rows)>SMS_MAX_RECIPIENTS*10)throw new RuntimeException('نتایج بیش از محدودهٔ انتخاب است؛ فیلتر را محدود کنید.');
     $groups=[];$errors=[];
     foreach($rows as $i=>$r){
@@ -52,6 +53,7 @@ function sms_document_candidates(int $company,string $kind,array $input,string $
         try{$phone=sms_normalize_phone((string)$r['mobile']);}catch(InvalidArgumentException $e){$errors[]=['row'=>$i+1,'reason'=>'شماره همراه نامعتبر'];continue;}
         $r['mobile']=$phone;$r['driver_name']=trim($r['first_name'].' '.$r['last_name']);$r['document_type']=REGISTRY_REFERENCE_LABELS[$kind];
         $r['document_guard']=['kind'=>$kind,'national_code'=>$r['national_code'],'identity_key'=>$r['identity_key'],'expiry_date'=>$r['expiry_date'],'expiry_quality'=>$r['expiry_quality'],'document_number'=>$r['document_number']];
+        if(sms_registry_global($policy))$r['document_guard']['registry_policy']=$policy;
         $r['selection_key']=hash('sha256',json_encode([$phone,$r['national_code'],$r['identity_key'],$r['document_number'],$r['vehicle_plate'],$r['line_name']],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
         $expiry=$r['expiry_date'];$r['issue_date']=$r['issue_date']?jalali_datetime($r['issue_date'],true):'';
         $r['expiry_date']=$expiry?jalali_datetime($expiry,true):'';
@@ -88,7 +90,10 @@ function sms_document_guard_current(array $q):bool {
         if(!registry_reference_ready()||empty($q['document_guard']))return false;
         $g=json_decode($q['document_guard'],true,16,JSON_THROW_ON_ERROR);
         if(!is_array($g)||!in_array($g['kind']??'',['taxi_license','operation_license','insurance','inspection'],true))return false;
-        $customer=query("SELECT COALESCE(NULLIF(g.mobile,''),c.mobile) mobile FROM customers c LEFT JOIN global_drivers g ON g.national_code=c.national_code WHERE c.company_id=? AND c.national_code=?",[$q['company_id'],$g['national_code']])->fetch();
+        if(!sms_worker_registry_scope_current($q))return false;
+        $policy=isset($g['registry_policy'])?(string)$g['registry_policy']:'company:default';
+        [$from,$fromParams]=sms_registry_audience_from((int)$q['company_id'],$policy);
+        $customer=query("SELECT COALESCE(NULLIF(g.mobile,''),c.mobile) mobile FROM ".$from." WHERE c.company_id=? AND c.national_code=?",[...$fromParams,$q['company_id'],$g['national_code']])->fetch();
         if(!$customer||sms_normalize_phone((string)$customer['mobile'])!==$q['mobile'])return false;
         if($g['identity_key']===null)return !query('SELECT 1 FROM registry_reference_records WHERE dataset=? AND national_code=? LIMIT 1',[$g['kind'],$g['national_code']])->fetchColumn();
         $r=query('SELECT national_code,expiry_date,expiry_quality,document_number FROM registry_reference_records WHERE dataset=? AND identity_key=?',[$g['kind'],$g['identity_key']])->fetch();
