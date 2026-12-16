@@ -577,3 +577,26 @@ CREATE TABLE IF NOT EXISTS correspondence_issuers (
  FOREIGN KEY(correspondence_id) REFERENCES correspondences(id),
  FOREIGN KEY(user_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS registry_import_queue (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ dataset VARCHAR(32) NOT NULL,
+ company_id BIGINT UNSIGNED NULL,
+ actor_id BIGINT UNSIGNED NOT NULL,
+ actor_auth_version BIGINT UNSIGNED NOT NULL,
+ request_key CHAR(48) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+ payload MEDIUMTEXT NULL,
+ status ENUM('queued','processing','completed','failed','cancelled') NOT NULL DEFAULT 'queued',
+ processed_count INT UNSIGNED NOT NULL DEFAULT 0,
+ job_id BIGINT UNSIGNED NULL,
+ error_message VARCHAR(500) NULL,
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ started_at DATETIME NULL,
+ finished_at DATETIME NULL,
+ KEY idx_registry_queue_due(status,id),
+ KEY idx_registry_queue_dataset(dataset,status),
+ KEY idx_registry_queue_actor(company_id,actor_id,id),
+ FOREIGN KEY(company_id) REFERENCES companies(id),
+ FOREIGN KEY(actor_id) REFERENCES users(id),
+ FOREIGN KEY(job_id) REFERENCES registry_import_jobs(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

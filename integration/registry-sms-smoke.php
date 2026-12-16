@@ -10,6 +10,7 @@ require dirname(__DIR__).'/src/sms_settings.php';
 require dirname(__DIR__).'/src/sms_center.php';
 require dirname(__DIR__).'/src/sms_reminders.php';
 require dirname(__DIR__).'/src/registry_reference.php';
+require dirname(__DIR__).'/src/registry_queue.php';
 require dirname(__DIR__).'/src/registry_reversal.php';
 require dirname(__DIR__).'/src/sms_documents.php';
 require dirname(__DIR__).'/src/correspondence.php';
@@ -23,7 +24,7 @@ function smoke_login(int $company,int $actor):void{
     $_SESSION['user']=['id'=>$actor,'company_id'=>$company,'role'=>'company_admin','full_name'=>'CI'];
     $_SESSION['auth_version']=1;$_SESSION['last_activity']=time();$_SESSION['regenerated_at']=time();
 }
-foreach([38,39,40,41,42,43,44,45,46] as $version){
+foreach([38,39,40,41,42,43,44,45,46,47] as $version){
     $path=glob(dirname(__DIR__).'/database/migrations/'.sprintf('%03d',$version).'_*.sql')[0];
     $raw=preg_replace('/^\s*--[^\n]*(?:\n|$)/m','',(string)file_get_contents($path));
     for($pass=0;$pass<2;$pass++)foreach(explode(';',$raw) as $sql){$sql=trim($sql);if($sql!=='')db()->exec($sql);}
@@ -157,3 +158,17 @@ correspondence_org_save('c:'.$a,['user_id'=>$ua,'unit_id'=>$unit,'title'=>'Manag
 smoke_assert((int)query('SELECT COUNT(*) FROM organization_positions WHERE scope_key=?',['c:'.$a])->fetchColumn()===1,'Position not recorded');
 smoke_assert((int)correspondence_summary('c:'.$a,$ua)['sent']>=1,'Mailbox summary inaccurate');
 echo "Organization hierarchy, cross-tenant position rejection and mailbox summary passed.\n";
+
+smoke_login($a,$ua);
+$vin='1HGCM82633A004352';
+$p=registry_reference_parse('vehicles',[['کد ملی','VIN','پلاک خودرو'],[$code,$vin,'12ب345-67']]);
+$state=query("SELECT reference_date,last_job_id FROM registry_import_state WHERE dataset='vehicles'")->fetch();
+$p+=['kind'=>'vehicles','context'=>registry_import_context(),'reference'=>date('Y-m-d'),'file_hash'=>hash('sha256',$tag.'queue'),'state'=>$state,'snapshot'=>hash('sha256',json_encode([],JSON_THROW_ON_ERROR)),'expires'=>time()+60,'token'=>bin2hex(random_bytes(24))];
+$qid=registry_queue_submit('vehicles',$p);
+smoke_assert(registry_queue_submit('vehicles',$p)===$qid,'Queue submission not idempotent');
+smoke_assert(!query("SELECT 1 FROM registry_reference_records WHERE dataset='vehicles' AND identity_key=?",[$vin])->fetchColumn(),'Queue submission wrote reference early');
+smoke_assert(registry_queue_process_one(),'Queue did not process');
+smoke_assert(query('SELECT status FROM registry_import_queue WHERE id=?',[$qid])->fetchColumn()==='completed','Queue completion not recorded');
+smoke_assert((bool)query("SELECT 1 FROM registry_reference_records WHERE dataset='vehicles' AND identity_key=?",[$vin])->fetchColumn(),'Queued reference missing');
+smoke_assert(query('SELECT payload FROM registry_import_queue WHERE id=?',[$qid])->fetchColumn()===null,'Queue retained sensitive payload');
+echo "Persistent import queue and atomic completion passed.\n";

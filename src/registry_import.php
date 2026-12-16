@@ -213,7 +213,9 @@ function registry_import_preview(array $upload,string $reference): array {
     return $p+['context'=>$ctx,'file_hash'=>$file,'reference'=>$reference,'state'=>$state,'snapshot'=>hash('sha256',json_encode($existing,JSON_THROW_ON_ERROR)),'counts'=>array_intersect_key($plan,array_flip(['new','updated','unchanged'])),'token'=>bin2hex(random_bytes(24)),'expires'=>time()+900];
 }
 function registry_import_apply(array $p): int {
-    $ctx=registry_import_context();
+    require_permission('imports.execute');return registry_import_apply_context($p,registry_import_context());
+}
+function registry_import_apply_context(array $p,array $ctx,?callable $finish=null): int {
     if($p['context']!==$ctx||$p['expires']<time())throw new RuntimeException('پیش‌نمایش منقضی شده یا متعلق به نشست دیگری است.');
     $db=db();$db->beginTransaction();
     try{
@@ -235,7 +237,8 @@ function registry_import_apply(array $p): int {
             query('INSERT INTO registry_import_changes(job_id,national_code,before_data,after_data) VALUES(?,?,?,?)',[$job,$id,$change['before']===null?null:json_encode($change['before'],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),json_encode($a,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
         }
         query('UPDATE registry_import_state SET reference_date=?,last_job_id=? WHERE dataset=?',[$p['reference'],$job,'drivers']);
-        audit('registry.import','job_id='.$job,$ctx['company']);
+        query('INSERT INTO activity_logs(company_id,user_id,action,details) VALUES(?,?,?,?)',[$ctx['company'],$ctx['actor'],'registry.import','job_id='.$job]);
+        if($finish)$finish($job);
         $db->commit();return $job;
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }

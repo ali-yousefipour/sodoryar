@@ -124,7 +124,10 @@ function registry_reference_preview(string $kind,array $upload,string $date):arr
     return $p+['kind'=>$kind,'context'=>$ctx,'file_hash'=>$file,'reference'=>$date,'state'=>$state,'snapshot'=>hash('sha256',json_encode($old,JSON_THROW_ON_ERROR)),'counts'=>array_intersect_key($plan,array_flip(['new','updated','unchanged'])),'token'=>bin2hex(random_bytes(24)),'expires'=>time()+900];
 }
 function registry_reference_apply(array $p):int {
-    require_permission('imports.execute');$kind=registry_reference_kind($p['kind']);$ctx=registry_import_context();
+    require_permission('imports.execute');return registry_reference_apply_context($p,registry_import_context());
+}
+function registry_reference_apply_context(array $p,array $ctx,?callable $finish=null):int {
+    $kind=registry_reference_kind($p['kind']);
     if($p['context']!==$ctx||$p['expires']<time())throw new RuntimeException('پیش‌نمایش منقضی یا نامعتبر است.');
     $db=db();$db->beginTransaction();
     try{
@@ -145,14 +148,16 @@ function registry_reference_apply(array $p):int {
             query('INSERT INTO registry_reference_changes(job_id,identity_key,before_data,after_data) VALUES(?,?,?,?)',[$id,$key,$change['before']===null?null:json_encode($change['before'],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),json_encode($a,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
         }
         query('UPDATE registry_import_state SET reference_date=?,last_job_id=? WHERE dataset=?',[$p['reference'],$id,$kind]);
-        audit('registry.reference.import','job_id='.$id,$ctx['company']);
+        query('INSERT INTO activity_logs(company_id,user_id,action,details) VALUES(?,?,?,?)',[$ctx['company'],$ctx['actor'],'registry.reference.import','job_id='.$id]);
+        if($finish)$finish($id);
         $db->commit();return $id;
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
 function registry_reference_post(string $action):never {
     require_permission('imports.execute');if(!registry_reference_ready())throw new RuntimeException('مهاجرت ۰۴۲ لازم است.');
     $kind=registry_reference_kind((string)($_POST['kind']??''));
-    if($action==='reverse_import'){
+    if($action==='cancel_queue'){registry_queue_cancel((int)($_POST['queue_id']??0));}
+    elseif($action==='reverse_import'){
         if(($_POST['confirm_reversal']??'')!=='1')throw new RuntimeException('تأیید بازیابی الزامی است.');
         registry_reverse_latest($kind,(int)($_POST['job_id']??0),(string)($_POST['reason']??''));$_SESSION['flash']='بازیابی ثبت شد.';
     }elseif($action==='preview')$_SESSION['registry_reference_preview']=registry_reference_preview($kind,$_FILES['registry_file']??[],(string)($_POST['reference_date']??''));
@@ -161,7 +166,9 @@ function registry_reference_post(string $action):never {
         $p=$_SESSION['registry_reference_preview']??null;
         if(!$p||$p['kind']!==$kind||!hash_equals($p['token'],(string)($_POST['preview_token']??'')))throw new RuntimeException('پیش‌نمایش نامعتبر است.');
         if($p['errors']&&($_POST['accept_invalid']??'')!=='1')throw new RuntimeException('رد شدن ردیف‌های نامعتبر باید تأیید شود.');
-        $id=registry_reference_apply($p);unset($_SESSION['registry_reference_preview']);$_SESSION['flash']='عملیات '.fa_digits($id).' ثبت شد.';
+        if(config('REGISTRY_IMPORT_WORKER_ENABLED','0')==='1'){$id=registry_queue_submit($kind,$p);$_SESSION['flash']='در صف پردازش ثبت شد: '.fa_digits($id);}
+        else{$id=registry_reference_apply($p);$_SESSION['flash']='عملیات '.fa_digits($id).' ثبت شد.';}
+        unset($_SESSION['registry_reference_preview']);
     }else throw new RuntimeException('عملیات نامعتبر است.');
     header('Location: ?page=registry_reference&kind='.rawurlencode($kind));exit;
 }
@@ -186,6 +193,7 @@ function render_registry_reference():void {
     if($last)foreach(['processed'=>'پردازش','inserted_count'=>'جدید','updated_count'=>'تغییر','unchanged_count'=>'بدون تغییر','invalid_count'=>'ردشده'] as $f=>$label)echo '<p>'.e($label).' : '.e(fa_digits($last[$f])).'</p>';
     echo '</section>';
     registry_reversal_panel($kind,$last?:null);
+    registry_queue_panel($kind);
     if(can('imports.execute')){
         $p=$_SESSION['registry_reference_preview']??null;
         if(!$p||$p['kind']!==$kind||$p['context']!==registry_import_context()||$p['expires']<time()){

@@ -4,6 +4,7 @@ declare(strict_types=1);
 function registry_import_post(string $action): never {
     require_permission('imports.execute');
     if(!registry_import_ready())throw new RuntimeException('ابتدا مهاجرت ۰۳۸ را اجرا کنید.');
+    if($action==='cancel_queue'){registry_queue_cancel((int)($_POST['queue_id']??0));redirect('registry_import','عملیات لغو شد.');}
     if($action==='reverse_import'){
         if(($_POST['confirm_reversal']??'')!=='1')throw new RuntimeException('تأیید بازیابی الزامی است.');
         registry_reverse_latest('drivers',(int)($_POST['job_id']??0),(string)($_POST['reason']??''));redirect('registry_import','بازیابی ثبت شد.');
@@ -18,6 +19,7 @@ function registry_import_post(string $action): never {
         $p=$_SESSION['registry_import_preview']??null;
         if(!is_array($p)||!hash_equals($p['token'],(string)($_POST['preview_token']??'')))throw new RuntimeException('پیش‌نمایش معتبر نیست.');
         if(($p['errors']??[])&&($_POST['accept_invalid']??'')!=='1')throw new RuntimeException('رد شدن ردیف‌های نامعتبر باید تأیید شود.');
+        if(config('REGISTRY_IMPORT_WORKER_ENABLED','0')==='1'){$id=registry_queue_submit('drivers',$p);unset($_SESSION['registry_import_preview']);redirect('registry_import','در صف پردازش ثبت شد: '.fa_digits($id));}
         $job=registry_import_apply($p);unset($_SESSION['registry_import_preview']);
         redirect('registry_import','ایمپورت با موفقیت ثبت شد. شماره عملیات: '.fa_digits((string)$job));
     }
@@ -51,6 +53,7 @@ function render_registry_import(): void {
     }
     echo '</section>';
     registry_reversal_panel('drivers',$last?:null);
+    registry_queue_panel('drivers');
     if(can('imports.execute')){
         $p=$_SESSION['registry_import_preview']??null;
         if($p&&($p['context']!==registry_import_context()||$p['expires']<time())){unset($_SESSION['registry_import_preview']);$p=null;}
