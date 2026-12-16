@@ -4,6 +4,10 @@ declare(strict_types=1);
 function registry_import_post(string $action): never {
     require_permission('imports.execute');
     if(!registry_import_ready())throw new RuntimeException('ابتدا مهاجرت ۰۳۸ را اجرا کنید.');
+    if($action==='reverse_import'){
+        if(($_POST['confirm_reversal']??'')!=='1')throw new RuntimeException('تأیید بازیابی الزامی است.');
+        registry_reverse_latest('drivers',(int)($_POST['job_id']??0),(string)($_POST['reason']??''));redirect('registry_import','بازیابی ثبت شد.');
+    }
     if($action==='preview'){
         unset($_SESSION['registry_import_preview']);
         $_SESSION['registry_import_preview']=registry_import_preview($_FILES['registry_file']??[],(string)($_POST['reference_date']??''));
@@ -46,6 +50,7 @@ function render_registry_import(): void {
         echo '</div>';
     }
     echo '</section>';
+    registry_reversal_panel('drivers',$last?:null);
     if(can('imports.execute')){
         $p=$_SESSION['registry_import_preview']??null;
         if($p&&($p['context']!==registry_import_context()||$p['expires']<time())){unset($_SESSION['registry_import_preview']);$p=null;}

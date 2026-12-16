@@ -147,7 +147,7 @@ function registry_import_parse(iterable $input): array {
 function registry_import_existing(array $rows,bool $lock=false): array {
     $found=[];
     foreach(array_chunk(array_keys($rows),250) as $ids){
-        $q='SELECT national_code,first_name,last_name,mobile,line_area,line_code,vehicle_plate,imported_at FROM global_drivers WHERE national_code IN ('.implode(',',array_fill(0,count($ids),'?')).') ORDER BY national_code'.($lock?' FOR UPDATE':'');
+        $q='SELECT national_code,first_name,last_name,mobile,line_area,line_code,vehicle_plate,imported_at,national_code_valid,source_name FROM global_drivers WHERE national_code IN ('.implode(',',array_fill(0,count($ids),'?')).') ORDER BY national_code'.($lock?' FOR UPDATE':'');
         foreach(query($q,$ids)->fetchAll() as $row)$found[$row['national_code']]=$row;
     }
     ksort($found,SORT_STRING);return $found;

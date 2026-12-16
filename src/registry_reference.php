@@ -85,7 +85,7 @@ function registry_reference_parse(string $kind,iterable $input):array {
 }
 function registry_reference_existing(string $kind,array $rows,bool $lock=false):array {
     $out=[];
-    foreach(array_chunk(array_keys($rows),250) as $keys)foreach(query('SELECT identity_key,'.implode(',',REGISTRY_REFERENCE_FIELDS).' FROM registry_reference_records WHERE dataset=? AND identity_key IN ('.implode(',',array_fill(0,count($keys),'?')).') ORDER BY identity_key'.($lock?' FOR UPDATE':''),[$kind,...$keys])->fetchAll() as $r){$key=$r['identity_key'];unset($r['identity_key']);$out[$key]=$r;}
+    foreach(array_chunk(array_keys($rows),250) as $keys)foreach(query('SELECT identity_key,'.implode(',',REGISTRY_REFERENCE_FIELDS).',reference_date FROM registry_reference_records WHERE dataset=? AND identity_key IN ('.implode(',',array_fill(0,count($keys),'?')).') ORDER BY identity_key'.($lock?' FOR UPDATE':''),[$kind,...$keys])->fetchAll() as $r){$key=$r['identity_key'];unset($r['identity_key']);$out[$key]=$r;}
     ksort($out,SORT_STRING);return $out;
 }
 function registry_reference_plan(array $rows,array $old):array {
@@ -96,7 +96,7 @@ function registry_reference_plan(array $rows,array $old):array {
             foreach(['chassis','plate','vehicle_model','document_number','issue_date'] as $f)if($r[$f]===null)$r[$f]=$before[$f];
             // Missing or malformed dates cannot overwrite a previously verified expiration.
             if($before['expiry_quality']==='valid'&&$r['expiry_quality']!=='valid')foreach(['expiry_date','expiry_quality','expiry_raw'] as $f)$r[$f]=$before[$f];
-            if($r===$before){$out['unchanged']++;continue;}
+            if($r===array_intersect_key($before,array_flip(REGISTRY_REFERENCE_FIELDS))){$out['unchanged']++;continue;}
             $out['updated']++;
         }else $out['new']++;
         $out['changes'][$key]=['before'=>$before,'after'=>$r];
@@ -152,7 +152,10 @@ function registry_reference_apply(array $p):int {
 function registry_reference_post(string $action):never {
     require_permission('imports.execute');if(!registry_reference_ready())throw new RuntimeException('مهاجرت ۰۴۲ لازم است.');
     $kind=registry_reference_kind((string)($_POST['kind']??''));
-    if($action==='preview')$_SESSION['registry_reference_preview']=registry_reference_preview($kind,$_FILES['registry_file']??[],(string)($_POST['reference_date']??''));
+    if($action==='reverse_import'){
+        if(($_POST['confirm_reversal']??'')!=='1')throw new RuntimeException('تأیید بازیابی الزامی است.');
+        registry_reverse_latest($kind,(int)($_POST['job_id']??0),(string)($_POST['reason']??''));$_SESSION['flash']='بازیابی ثبت شد.';
+    }elseif($action==='preview')$_SESSION['registry_reference_preview']=registry_reference_preview($kind,$_FILES['registry_file']??[],(string)($_POST['reference_date']??''));
     elseif($action==='cancel')unset($_SESSION['registry_reference_preview']);
     elseif($action==='apply'){
         $p=$_SESSION['registry_reference_preview']??null;
@@ -182,6 +185,7 @@ function render_registry_reference():void {
     echo '<section class="card"><h2>'.e(REGISTRY_REFERENCE_LABELS[$kind]).'</h2><p>آخرین ایمپورت موفق: '.($last?e(jalali_datetime($last['created_at']).' — '.($last['company_name']??'مدیریت کل')):'ثبت نشده').'</p>';
     if($last)foreach(['processed'=>'پردازش','inserted_count'=>'جدید','updated_count'=>'تغییر','unchanged_count'=>'بدون تغییر','invalid_count'=>'ردشده'] as $f=>$label)echo '<p>'.e($label).' : '.e(fa_digits($last[$f])).'</p>';
     echo '</section>';
+    registry_reversal_panel($kind,$last?:null);
     if(can('imports.execute')){
         $p=$_SESSION['registry_reference_preview']??null;
         if(!$p||$p['kind']!==$kind||$p['context']!==registry_import_context()||$p['expires']<time()){

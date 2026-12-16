@@ -9,6 +9,7 @@ require dirname(__DIR__).'/src/registry_import.php';
 require dirname(__DIR__).'/src/sms_settings.php';
 require dirname(__DIR__).'/src/sms_center.php';
 require dirname(__DIR__).'/src/registry_reference.php';
+require dirname(__DIR__).'/src/registry_reversal.php';
 require dirname(__DIR__).'/src/sms_documents.php';
 require dirname(__DIR__).'/src/correspondence.php';
 require dirname(__DIR__).'/src/correspondence_files.php';
@@ -20,7 +21,7 @@ function smoke_login(int $company,int $actor):void{
     $_SESSION['user']=['id'=>$actor,'company_id'=>$company,'role'=>'company_admin','full_name'=>'CI'];
     $_SESSION['auth_version']=1;$_SESSION['last_activity']=time();$_SESSION['regenerated_at']=time();
 }
-foreach([38,39,40,41,42,43] as $version){
+foreach([38,39,40,41,42,43,44] as $version){
     $path=glob(dirname(__DIR__).'/database/migrations/'.sprintf('%03d',$version).'_*.sql')[0];
     $raw=preg_replace('/^\s*--[^\n]*(?:\n|$)/m','',(string)file_get_contents($path));
     for($pass=0;$pass<2;$pass++)foreach(explode(';',$raw) as $sql){$sql=trim($sql);if($sql!=='')db()->exec($sql);}
@@ -114,3 +115,12 @@ correspondence_transition('c:'.$b,$ub,$letter,'trash',[]);
 smoke_assert(correspondence_get($letter,'c:'.$a,$ua)['deleted_at']===null,'Recipient trash removed sender copy');
 smoke_assert(str_starts_with(correspondence_docx_bytes(['سلام','<test>']),'PK'),'DOCX export failed');
 echo "Document renewal guard and two-tenant correspondence workflow passed.\n";
+
+$super=smoke_insert('INSERT INTO users(company_id,username,password_hash,full_name,role) VALUES(?,?,?,?,?)',[null,'registry-super-'.$tag,$pass,'CI Super','superadmin']);
+$_SESSION['user']=['id'=>$super,'company_id'=>null,'role'=>'superadmin','full_name'=>'CI Super'];unset($_SESSION['selected_company']);
+smoke_reject(fn()=>registry_reverse_latest('taxi_license',(int)query("SELECT last_job_id FROM registry_import_state WHERE dataset='taxi_license'")->fetchColumn(),'Document changed after import'));
+smoke_assert(registry_reverse_latest('drivers',$id,'CI reversal')===1,'Driver rollback failed');
+smoke_assert(query('SELECT first_name FROM global_drivers WHERE national_code=?',[$code])->fetchColumn()==='قدیم','Previous driver data not restored');
+smoke_assert(query('SELECT first_name FROM customers WHERE id=? AND company_id=?',[$customer,$b])->fetchColumn()==='محلی','Rollback altered tenant data');
+smoke_reject(fn()=>registry_reverse_latest('drivers',$id,'Second rollback'));
+echo "Audited import reversal passed.\n";
