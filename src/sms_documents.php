@@ -17,13 +17,29 @@ function sms_document_filter(string $status,string $today,?string $from=null,?st
 }
 function sms_audience_documents(int $company,string $kind,array $input):array {
     require_permission('customers.view');
-    return sms_document_candidates($company,$kind,$input,(new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran')))->format('Y-m-d'));
+    $r=sms_document_candidates($company,$kind,$input,(new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran')))->format('Y-m-d'));
+    $history=(string)($input['sms_history']??'all');
+    if(!in_array($history,['all','sent','not_sent','delivered'],true))throw new RuntimeException('فیلتر سابقه ارسال نامعتبر است.');
+    $recent=sms_document_recent_phones($company,$kind,array_keys($r['audience']));
+    foreach($r['audience'] as $phone=>&$v){$v['last_sms']=$recent[$phone]??null;}
+    unset($v);
+    if($history==='sent'||$history==='not_sent')$r['audience']=array_filter($r['audience'],fn($v)=>$history==='sent'?$v['last_sms']!==null:$v['last_sms']===null);
+    if($history==='delivered'){
+        $delivered=[];foreach(array_chunk(array_keys($r['audience']),200) as $phones){if(!$phones)continue;foreach(query("SELECT DISTINCT q.mobile FROM sms_queue q JOIN sms_campaigns c ON c.id=q.campaign_id AND c.company_id=q.company_id WHERE q.company_id=? AND c.kind=? AND q.status='delivered' AND q.mobile IN (".implode(',',array_fill(0,count($phones),'?')).')',[$company,$kind,...$phones])->fetchAll(PDO::FETCH_COLUMN) as $phone)$delivered[$phone]=true;}
+        $r['audience']=array_intersect_key($r['audience'],$delivered);
+    }
+    return $r;
 }
 function sms_document_candidates(int $company,string $kind,array $input,string $today):array {
     if(!registry_reference_ready()||$kind==='vehicles')throw new RuntimeException('بانک مدارک آماده نیست.');
     registry_reference_kind($kind);
     [$filter,$args]=sms_document_filter((string)($input['document_status']??'expired'),$today,(string)($input['date_from']??''),(string)($input['date_to']??''));
     $where=['c.company_id=?','('.$filter.')'];$params=[$kind,$company,...$args];
+    $search=trim((string)($input['search']??''));if($search!==''){
+        if(mb_strlen($search)>100)throw new RuntimeException('جستجو طولانی است.');
+        $s='%'.str_replace(['!','%','_'],['!!','!%','!_'],registry_import_digits($search)).'%';
+        $where[]="(CONCAT(COALESCE(g.first_name,c.first_name),' ',COALESCE(g.last_name,c.last_name)) LIKE ? ESCAPE '!' OR c.national_code LIKE ? ESCAPE '!' OR COALESCE(g.mobile,c.mobile) LIKE ? ESCAPE '!' OR r.plate LIKE ? ESCAPE '!')";array_push($params,$s,$s,$s,$s);
+    }
     $lines=(array)($input['lines']??[]);
     if($lines){
         $lines=array_values(array_unique(array_filter($lines,fn($v)=>is_string($v)&&trim($v)!==''&&strlen($v)<=720)));
@@ -63,4 +79,18 @@ function sms_document_guard_current(array $q):bool {
         $r=query('SELECT national_code,expiry_date,expiry_quality,document_number FROM registry_reference_records WHERE dataset=? AND identity_key=?',[$g['kind'],$g['identity_key']])->fetch();
         return $r&&$r['national_code']===$g['national_code']&&$r['expiry_date']===$g['expiry_date']&&$r['expiry_quality']===$g['expiry_quality']&&$r['document_number']===$g['document_number'];
     }catch(Throwable $e){return false;}
+}
+
+/** Tenant-scoped batch lookup; a provider-accepted send is distinct from delivery success. */
+function sms_document_recent_phones(int $company,string $kind,array $phones,?string $since=null,bool $includePending=false):array{
+    $out=[];$states=$includePending?"('queued','processing','accepted','delivered','unknown','delivery_failed')":"('accepted','delivered','delivery_failed')";
+    foreach(array_chunk(array_values(array_unique($phones)),200) as $chunk){
+        if(!$chunk)continue;
+        $args=[$company,$kind,...$chunk];
+        $sql="SELECT q.mobile,MAX(COALESCE(q.finished_at,q.started_at,q.scheduled_at)) last_sms FROM sms_queue q JOIN sms_campaigns c ON c.id=q.campaign_id AND c.company_id=q.company_id WHERE q.company_id=? AND c.kind=? AND q.mobile IN (".implode(',',array_fill(0,count($chunk),'?')).") AND q.status IN ".$states;
+        if($since!==null){$sql.=' AND COALESCE(q.finished_at,q.started_at,q.scheduled_at)>=?';$args[]=$since;}
+        $sql.=' GROUP BY q.mobile';
+        foreach(query($sql,$args)->fetchAll() as $row)$out[$row['mobile']]=$row['last_sms'];
+    }
+    return $out;
 }

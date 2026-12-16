@@ -178,7 +178,7 @@ function sms_build_preview(int $company,int $actor,array $input,array $upload=[]
         $text=sms_render_template($body,$values+$context);$info=sms_segment_info($text);
         if($info['segments']>SMS_MAX_SEGMENTS)throw new RuntimeException('متن نهایی حداقل یک گیرنده بیش از ۶ بخش است.');
         $segments+=$info['segments'];
-        $recipients[]=['mobile'=>$phone,'message'=>$text,'segments'=>$info['segments'],'encoding'=>$info['encoding'],'document_guard'=>$values['document_guard']??null];
+        $recipients[]=['mobile'=>$phone,'message'=>$text,'segments'=>$info['segments'],'encoding'=>$info['encoding'],'document_guard'=>$values['document_guard']??null,'display'=>array_intersect_key($values,array_flip(['driver_name','national_code','vehicle_plate','line_name','document_type','document_number','expiry_date','remaining_days','expired_days','expiry_quality','last_sms']))];
     }
     if($segments>SMS_DAILY_SEGMENTS)throw new RuntimeException('تعداد بخش‌ها بیش از سقف ارسال شرکت است.');
     return ['company'=>$company,'actor'=>$actor,'revision'=>(int)$s['revision'],'kind'=>$kind,'audience_mode'=>$kind==='excel'?'excel':$mode,'requires_schedule'=>$schedule>date('Y-m-d H:i:s'),'title'=>$title,'body'=>$body,'scheduled_at'=>$schedule,'recipients'=>$recipients,'segments'=>$segments,'errors'=>$source['errors'],'request_key'=>bin2hex(random_bytes(32)),'expires'=>time()+900];

@@ -25,7 +25,7 @@ function smoke_login(int $company,int $actor):void{
     $_SESSION['user']=['id'=>$actor,'company_id'=>$company,'role'=>'company_admin','full_name'=>'CI'];
     $_SESSION['auth_version']=1;$_SESSION['last_activity']=time();$_SESSION['regenerated_at']=time();
 }
-foreach([38,39,40,41,42,43,44,45,46,47,48] as $version){
+foreach([38,39,40,41,42,43,44,45,46,47,48,49] as $version){
     $path=glob(dirname(__DIR__).'/database/migrations/'.sprintf('%03d',$version).'_*.sql')[0];
     $raw=preg_replace('/^\s*--[^\n]*(?:\n|$)/m','',(string)file_get_contents($path));
     for($pass=0;$pass<2;$pass++)foreach(explode(';',$raw) as $sql){$sql=trim($sql);if($sql!=='')db()->exec($sql);}
@@ -185,3 +185,9 @@ correspondence_transition('c:'.$a,$ua,$richLetter,'submit',[]);
 correspondence_transition('c:'.$a,$ua,$richLetter,'withdraw',[]);
 smoke_assert(correspondence_get($richLetter,'c:'.$a,$ua)['status']==='draft','Withdraw did not return draft');
 echo "Rich content, notification scope and withdrawal passed.\n";
+
+smoke_login($b,$ub);
+$recent=sms_document_recent_phones($b,'taxi_license',['09333333333'],date('Y-m-d H:i:s',time()-86400),true);
+smoke_assert(isset($recent['09333333333']),'Pending reminder excluded from interval guard');
+smoke_assert(!sms_document_recent_phones($a,'taxi_license',['09333333333'],null,true),'Reminder history leaked across tenant');
+echo "Reminder interval and tenant-scoped history passed.\n";

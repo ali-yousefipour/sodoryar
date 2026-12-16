@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 function sms_reminders_ready():bool {
-    try{query('SELECT 1 FROM sms_reminder_rules LIMIT 0');query('SELECT 1 FROM sms_reminder_occurrences LIMIT 0');return true;}
+    try{query('SELECT 1 FROM sms_reminder_rules LIMIT 0');query('SELECT 1 FROM sms_reminder_occurrences LIMIT 0');query('SELECT 1 FROM sms_reminder_policy LIMIT 0');return true;}
     catch(PDOException $e){if($e->getCode()==='42S02')return false;throw $e;}
 }
 function sms_reminder_save(int $company,int $actor,array $input):void {
@@ -11,6 +11,8 @@ function sms_reminder_save(int $company,int $actor,array $input):void {
     if(!in_array($kind,['taxi_license','operation_license','insurance','inspection'],true))throw new RuntimeException('نوع مدرک نامعتبر است.');
     $offset=filter_var(ascii_digits((string)($input['days_before']??'')),FILTER_VALIDATE_INT);
     $limit=filter_var(ascii_digits((string)($input['daily_limit']??'')),FILTER_VALIDATE_INT);
+    $gap=filter_var(ascii_digits((string)($input['minimum_gap_days']??'1')),FILTER_VALIDATE_INT);
+    if($gap===false||$gap<1||$gap>90)throw new RuntimeException('فاصله مجاز میان پیامک‌ها باید ۱ تا ۹۰ روز باشد.');
     $time=ascii_digits((string)($input['send_time']??''));
     if($offset===false||$offset< -90||$offset>90||$limit===false||$limit<1||$limit>500||!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D',$time))throw new RuntimeException('فاصله روز، ساعت یا سقف ارسال نامعتبر است.');
     $template=(int)($input['template_id']??0);
@@ -31,6 +33,7 @@ function sms_reminder_save(int $company,int $actor,array $input):void {
             query('INSERT INTO sms_reminder_rules(actor_id,template_id,kind,days_before,send_time,line_filter,daily_limit,enabled,company_id) VALUES(?,?,?,?,?,?,?,?,?)',[...$params,$company]);
             $id=(int)$pdo->lastInsertId();
         }
+        query('INSERT INTO sms_reminder_policy(rule_id,minimum_gap_days) VALUES(?,?) ON DUPLICATE KEY UPDATE minimum_gap_days=VALUES(minimum_gap_days)',[$id,$gap]);
         audit('sms.reminder.save','rule_id='.$id.' enabled='.$enabled,$company);$pdo->commit();
     }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
 }
@@ -67,7 +70,10 @@ function sms_reminder_enqueue_rule(int $id,DateTimeImmutable $now):int {
         $daily=(int)query('SELECT COUNT(*) FROM sms_reminder_occurrences WHERE rule_id=? AND created_at>=? AND created_at<?',[$id,$today,(new DateTimeImmutable($today))->modify('+1 day')->format('Y-m-d')])->fetchColumn();
         $cap=max(0,(int)$rule['daily_limit']-$daily);if($cap===0){$pdo->commit();return 0;}
         $reserved=(int)query("SELECT COALESCE(SUM(segments),0) FROM sms_queue WHERE company_id=? AND scheduled_at>=? AND scheduled_at<? AND status<>'cancelled'",[$company,$today,(new DateTimeImmutable($today))->modify('+1 day')->format('Y-m-d')])->fetchColumn();
+        $gap=(int)(query('SELECT minimum_gap_days FROM sms_reminder_policy WHERE rule_id=?',[$id])->fetchColumn()?:1);
+        $recent=sms_document_recent_phones($company,$rule['kind'],array_keys($aud['audience']),$now->modify('-'.$gap.' days')->format('Y-m-d H:i:s'),true);
         foreach($aud['audience'] as $phone=>$values){
+            if(isset($recent[$phone]))continue;
             $g=$values['document_guard'];if(!$g['identity_key']||$g['expiry_date']!==$target)continue;
             if(query('SELECT 1 FROM sms_reminder_occurrences WHERE rule_id=? AND identity_key=? AND expiry_date=?',[$id,$g['identity_key'],$target])->fetchColumn())continue;
             try{$text=sms_render_template($template['body'],$values+$context);$info=sms_segment_info($text);}catch(RuntimeException $e){continue;}
@@ -104,12 +110,12 @@ function render_sms_reminders(int $company):void {
     $templates=query('SELECT id,title FROM sms_templates WHERE company_id=? AND archived_at IS NULL ORDER BY title LIMIT 100',[$company])->fetchAll();
     $lines=query("SELECT DISTINCT line_area FROM customers WHERE company_id=? AND line_area IS NOT NULL AND line_area<>'' ORDER BY line_area LIMIT 500",[$company])->fetchAll(PDO::FETCH_COLUMN);
     echo '<section class="card"><h2>قوانین یادآوری خودکار مدارک</h2><p>پیش‌فرض غیرفعال است. برای هر فاصله زمانی قانون مستقل تعریف کنید؛ عدد مثبت قبل از انقضا، صفر روز انقضا و عدد منفی پس از انقضا. ارسال فقط پس از فعال‌سازی صریح و اجرای Worker مجاز خواهد بود.</p>';
-    $rules=query('SELECT * FROM sms_reminder_rules WHERE company_id=? ORDER BY id DESC LIMIT 100',[$company])->fetchAll();
-    array_unshift($rules,['id'=>0,'kind'=>'taxi_license','days_before'=>7,'send_time'=>'09:00:00','template_id'=>0,'line_filter'=>'[]','daily_limit'=>100,'enabled'=>0]);
+    $rules=query('SELECT r.*,COALESCE(p.minimum_gap_days,1) minimum_gap_days FROM sms_reminder_rules r LEFT JOIN sms_reminder_policy p ON p.rule_id=r.id WHERE r.company_id=? ORDER BY r.id DESC LIMIT 100',[$company])->fetchAll();
+    array_unshift($rules,['id'=>0,'kind'=>'taxi_license','days_before'=>7,'send_time'=>'09:00:00','template_id'=>0,'line_filter'=>'[]','daily_limit'=>100,'minimum_gap_days'=>1,'enabled'=>0]);
     foreach($rules as $rule){
         echo '<form method="post" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="save_reminder"><input type="hidden" name="rule_id" value="'.(int)$rule['id'].'"><h3 class="wide">'.($rule['id']?'قانون '.e(fa_digits($rule['id'])):'قانون جدید').'</h3><label>نوع مدرک<select name="kind">';
         foreach(REGISTRY_REFERENCE_LABELS as $key=>$label)if($key!=='vehicles')echo '<option value="'.e($key).'" '.($key===$rule['kind']?'selected':'').'>'.e($label).'</option>';
-        echo '</select></label><label>روز نسبت به انقضا<input name="days_before" inputmode="numeric" required value="'.e(fa_digits($rule['days_before'])).'"></label><label>ساعت تهران<input name="send_time" required value="'.e(substr($rule['send_time'],0,5)).'"></label><label>سقف روزانه (۱ تا ۵۰۰)<input name="daily_limit" inputmode="numeric" required value="'.e(fa_digits($rule['daily_limit'])).'"></label><label>قالب<select name="template_id" required><option value="">انتخاب کنید</option>';
+        echo '</select></label><label>روز نسبت به انقضا<input name="days_before" inputmode="numeric" required value="'.e(fa_digits($rule['days_before'])).'"></label><label>ساعت تهران<input name="send_time" required value="'.e(substr($rule['send_time'],0,5)).'"></label><label>سقف روزانه (۱ تا ۵۰۰)<input name="daily_limit" inputmode="numeric" required value="'.e(fa_digits($rule['daily_limit'])).'"></label><label>فاصله بین پیامک‌های همین نوع مدرک (روز)<input name="minimum_gap_days" inputmode="numeric" required value="'.e(fa_digits($rule['minimum_gap_days'])).'"></label><label>قالب<select name="template_id" required><option value="">انتخاب کنید</option>';
         foreach($templates as $t)echo '<option value="'.(int)$t['id'].'" '.((int)$t['id']===(int)$rule['template_id']?'selected':'').'>'.e($t['title']).'</option>';
         echo '</select></label><label>خطوط (خالی: همه خطوط مجاز)<select multiple size="5" name="lines[]">';
         $chosen=json_decode($rule['line_filter'],true)?:[];

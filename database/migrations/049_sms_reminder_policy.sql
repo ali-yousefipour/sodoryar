@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS sms_reminder_policy (
+ rule_id BIGINT UNSIGNED PRIMARY KEY,
+ minimum_gap_days SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+ FOREIGN KEY(rule_id) REFERENCES sms_reminder_rules(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

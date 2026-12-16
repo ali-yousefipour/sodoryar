@@ -251,6 +251,7 @@ CREATE TABLE IF NOT EXISTS sms_queue (
  KEY idx_sms_queue_due(status,scheduled_at,company_id),
  KEY idx_sms_company_status(company_id,status,scheduled_at),
  KEY idx_sms_company_started(company_id,started_at),
+ KEY idx_sms_company_mobile(company_id,mobile,status,campaign_id),
  KEY idx_sms_delivery(status,last_delivery_check),
  CONSTRAINT fk_sms_queue_campaign FOREIGN KEY(campaign_id,company_id) REFERENCES sms_campaigns(id,company_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -538,4 +539,10 @@ CREATE TABLE IF NOT EXISTS correspondence_notifications (
  KEY idx_correspondence_notice_user(scope_key,user_id,read_at,id),
  FOREIGN KEY(correspondence_id) REFERENCES correspondences(id),
  FOREIGN KEY(user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS sms_reminder_policy (
+ rule_id BIGINT UNSIGNED PRIMARY KEY,
+ minimum_gap_days SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+ FOREIGN KEY(rule_id) REFERENCES sms_reminder_rules(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
