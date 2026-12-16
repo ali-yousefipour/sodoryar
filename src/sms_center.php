@@ -154,9 +154,11 @@ function sms_build_preview(int $company,int $actor,array $input,array $upload=[]
         require_permission('sms.send');
         $source=match($kind){
             'excel'=>sms_audience_excel($upload),
+            'taxi_license','operation_license','insurance','inspection'=>sms_audience_documents($company,$kind,$input),
             'normal'=>$mode==='manual'?sms_audience_manual((string)($input['numbers']??'')):sms_audience_customers($company,$mode,(array)($input['lines']??[]),(string)($input['search']??'')),
             default=>throw new RuntimeException('نوع پیامک در این نسخه پشتیبانی نمی‌شود.')
         };
+        if(in_array($kind,['taxi_license','operation_license','insurance','inspection'],true))$mode='documents';
         $body=trim((string)($input['body']??''));$title=trim((string)($input['title']??''));$schedule=sms_schedule_date((string)($input['schedule_date']??''),(string)($input['schedule_time']??''));
         $template=filter_var($input['template_id']??null,FILTER_VALIDATE_INT);
         if($template&&$body===''){
@@ -187,7 +189,7 @@ function sms_enqueue_preview(array $p,int $company,int $actor):int {
     if($p['kind']==='test')require_permission('sms.settings.manage');else require_permission('sms.send');
     if(count($p['recipients'])>1)require_permission('sms.send_bulk');
     if($p['requires_schedule'])require_permission('sms.schedules.manage');
-    if(in_array($p['audience_mode'],['lines','search','all'],true))require_permission('customers.view');
+    if(in_array($p['audience_mode'],['lines','search','all','documents'],true))require_permission('customers.view');
     $db=db();$db->beginTransaction();
     try{
         $settings=query('SELECT enabled,revision,connection_status FROM company_sms_settings WHERE company_id=? FOR UPDATE',[$company])->fetch();
@@ -247,7 +249,7 @@ function sms_worker_authorized(array $campaign):bool {
     $permissions=effective_operator_permissions($actor,$company);
     return in_array('sms.send',$permissions,true)&&((int)$campaign['recipient_count']===1||in_array('sms.send_bulk',$permissions,true))
         &&(!(int)$campaign['requires_schedule']||in_array('sms.schedules.manage',$permissions,true))
-        &&(!in_array($campaign['audience_mode'],['lines','search','all'],true)||in_array('customers.view',$permissions,true));
+        &&(!in_array($campaign['audience_mode'],['lines','search','all','documents'],true)||in_array('customers.view',$permissions,true));
 }
 function sms_worker_log(int $id,string $status,?int $code):void {
     query('INSERT INTO sms_delivery_logs(queue_id,status,provider_code) VALUES(?,?,?)',[$id,$status,$code]);

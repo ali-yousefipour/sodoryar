@@ -35,6 +35,7 @@ function registry_import_export(): void {
 function render_registry_import(): void {
     require_permission('imports.view');
     echo '<section class="card"><div class="heading"><div><h1>ورود و به‌روزرسانی اطلاعات</h1><p class="muted">بانک مشترک تاکسیرانان؛ پرونده‌ها، وابستگی و حساب‌های شرکت‌ها تغییر نمی‌کنند.</p></div></div></section>';
+    echo '<section class="card"><nav>';foreach(REGISTRY_REFERENCE_LABELS as $key=>$label)echo '<a class="button-link secondary" href="?page=registry_reference&kind='.e($key).'">'.e($label).'</a> ';echo '</nav></section>';
     if(!registry_import_ready()){echo '<div class="alert error">زیرساخت پایگاه داده آماده نیست؛ مهاجرت ۰۳۸ لازم است.</div>';return;}
     $last=query('SELECT j.*,c.name company_name FROM registry_import_state s JOIN registry_import_jobs j ON j.id=s.last_job_id LEFT JOIN companies c ON c.id=j.company_id WHERE s.dataset=?',['drivers'])->fetch();
     echo '<section class="card"><h2>آخرین به‌روزرسانی موفق بانک تاکسیرانان</h2>';

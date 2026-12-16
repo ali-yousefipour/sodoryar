@@ -36,6 +36,8 @@ jobs:
         run: node --check public/assets/app.js && node --check public/assets/table-experience.js && node --check public/assets/report-progress.js
       - name: Verify Persian number, money and Jalali date formatting
         run: php tests/locale-formatting.php
+      - name: Verify registry reference and document expiry filters
+        run: php tests/registry_reference.php
       - name: Verify correspondence validation
         run: php tests/correspondence.php
       - name: Verify SMS audience, templates and segmentation (offline)

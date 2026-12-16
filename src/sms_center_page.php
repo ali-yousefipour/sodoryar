@@ -63,13 +63,20 @@ function render_sms_center(int $company):void {
     }else{
         $tab=(string)($_GET['tab']??'normal');
         echo '<nav class="card sy-tabs" aria-label="مرکز پیامک"><a class="button-link secondary" href="?page=sms_center&amp;tab=normal">ارسال عادی</a><a class="button-link secondary" href="?page=sms_center&amp;tab=excel">لیست اکسل</a><a class="button-link secondary" href="?page=sms_center&amp;tab=templates">قالب‌ها</a><a class="button-link secondary" href="?page=sms_center&amp;tab=history">سوابق</a></nav>';
+        if(can('sms.send')&&can('customers.view')){echo '<nav class="card sy-tabs">';foreach(REGISTRY_REFERENCE_LABELS as $key=>$label)if($key!=='vehicles')echo '<a class="button-link secondary" href="?page=sms_center&tab='.e($key).'">'.e($label).'</a> ';echo '</nav>';}
         if(can('sms.settings.manage')&&$tab==='test'){
             echo '<section class="card"><h2>ارسال پیامک آزمایشی</h2><form method="post" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="preview"><input type="hidden" name="kind" value="test"><label>شماره همراه آزمایشی<input name="numbers" required inputmode="tel" dir="ltr"></label><div class="wide"><button>پیش‌نمایش پیامک آزمایشی</button></div></form></section>';
-        }elseif(can('sms.send')&&in_array($tab,['normal','excel'],true)){
+        }elseif(can('sms.send')&&in_array($tab,['normal','excel','taxi_license','operation_license','insurance','inspection'],true)){
             $templates=query('SELECT id,title FROM sms_templates WHERE company_id=? AND archived_at IS NULL ORDER BY title LIMIT 100',[$company])->fetchAll();
-            echo '<section class="card"><h2>'.($tab==='normal'?'ارسال پیامک عادی':'ارسال به فهرست Excel / CSV').'</h2><form method="post" enctype="multipart/form-data" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="preview"><input type="hidden" name="kind" value="'.e($tab).'"><label class="wide">عنوان عملیات<input name="title" maxlength="160" required></label>';
+            echo '<section class="card"><h2>'.($tab==='normal'?'ارسال پیامک عادی':($tab==='excel'?'ارسال به فهرست Excel / CSV':e(REGISTRY_REFERENCE_LABELS[$tab]))).'</h2><form method="post" enctype="multipart/form-data" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="preview"><input type="hidden" name="kind" value="'.e($tab).'"><label class="wide">عنوان عملیات<input name="title" maxlength="160" required></label>';
             if($tab==='excel')echo '<label class="wide">فایل گیرندگان<input type="file" name="sms_file" accept=".xlsx,.csv" required><a href="?page=sms_center&amp;export=template">قالب نمونه</a></label>';
-            else{
+            elseif(isset(REGISTRY_REFERENCE_LABELS[$tab])){
+                echo '<label>وضعیت مدرک<select name="document_status">';
+                foreach(['expired'=>'منقضی','today'=>'امروز','next7'=>'تا ۷ روز','next15'=>'تا ۱۵ روز','next30'=>'تا ۳۰ روز','next60'=>'تا ۶۰ روز','next90'=>'تا ۹۰ روز','valid'=>'معتبر','missing'=>'فاقد تاریخ','invalid'=>'تاریخ نامعتبر','range'=>'بازه دلخواه','expired_range'=>'منقضی در بازه'] as $key=>$label)echo '<option value="'.e($key).'">'.e($label).'</option>';
+                echo '</select></label><label>از تاریخ<input name="date_from" placeholder="۱۴۰۵/۰۹/۰۱"></label><label>تا تاریخ<input name="date_to" placeholder="۱۴۰۵/۰۹/۳۰"></label><label>خطوط (اختیاری)<select name="lines[]" multiple size="5">';
+                foreach(query("SELECT DISTINCT line_area FROM customers WHERE company_id=? AND line_area IS NOT NULL AND line_area<>'' ORDER BY line_area LIMIT 500",[$company])->fetchAll(PDO::FETCH_COLUMN) as $line)echo '<option value="'.e($line).'">'.e($line).'</option>';
+                echo '</select></label><p class="wide muted">متغیرهای مدرک: {{document_type}}، {{document_number}}، {{expiry_date}}، {{remaining_days}}، {{expired_days}}.</p>';
+            }else{
                 echo '<label>نوع مخاطبان<select name="audience_mode"><option value="manual">شماره‌های دستی</option>';
                 if(can('customers.view'))echo '<option value="lines">خطوط شرکت</option><option value="search">نتایج جستجو</option><option value="all">همه تاکسیرانان ثبت‌شده شرکت</option>';
                 echo '</select></label><label class="wide">شماره همراه دستی (هر شماره یک خط)<textarea name="numbers" rows="4"></textarea></label>';
