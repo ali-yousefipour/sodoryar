@@ -28,7 +28,7 @@ function registry_mapping_stage(string $kind,array $upload,string $reference):vo
     $date=registry_import_reference($reference);
     $rows=[];$header=null;$bytes=0;$line=0;
     foreach($ext==='csv'?registry_import_csv($path):registry_import_xlsx($path) as $row){
-        if(++$line>REGISTRY_IMPORT_MAX_ROWS+1||count($row)>100)throw new RuntimeException('تعداد ردیف یا ستون بیش از حد مجاز است.');
+        if(++$line>registry_import_row_limit()+1||count($row)>100)throw new RuntimeException('تعداد ردیف یا ستون بیش از حد مجاز است.');
         if(!array_filter($row,fn($v)=>trim((string)$v)!==''))continue;
         foreach($row as $v){if(!preg_match('//u',(string)$v)||strlen((string)$v)>10000)throw new RuntimeException('محتوای سلول نامعتبر یا طولانی است.');$bytes+=strlen((string)$v)+16;}
         if($bytes>8388608)throw new RuntimeException('حجم داده بازشده بیش از ظرفیت پیش‌نمایش است.');

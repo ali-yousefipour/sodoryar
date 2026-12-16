@@ -36,7 +36,7 @@ function registry_reference_parse(string $kind,iterable $input):array {
     ];
     $rows=[];$errors=[];$map=null;$line=0;$processed=0;
     foreach($input as $raw){
-        if(++$line>REGISTRY_IMPORT_MAX_ROWS+1||count($raw)>100)throw new RuntimeException('تعداد ردیف یا ستون بیش از حد مجاز است.');
+        if(++$line>registry_import_row_limit()+1||count($raw)>100)throw new RuntimeException('تعداد ردیف یا ستون بیش از حد مجاز است.');
         if(!array_filter($raw,fn($v)=>trim((string)$v)!==''))continue;
         if($map===null){
             $map=[];

@@ -4,6 +4,11 @@ declare(strict_types=1);
 /** Bounded reference-only import; no tenant customer or financial table writes. */
 const REGISTRY_IMPORT_MAX_ROWS = 5000;
 const REGISTRY_IMPORT_MAX_BYTES = 5242880;
+// Higher limits are explicitly opt-in and remain capped; no unbounded input.
+function registry_import_row_limit():int {
+    $configured=function_exists('config')?config('REGISTRY_IMPORT_MAX_ROWS','5000'):(getenv('REGISTRY_IMPORT_MAX_ROWS')?:'5000');
+    return max(5000,min(20000,(int)$configured));
+}
 const REGISTRY_IMPORT_FIELDS = ['national_code','first_name','last_name','mobile','line_area','line_code','vehicle_plate'];
 
 function registry_import_digits(string $s): string {
@@ -71,41 +76,69 @@ function registry_import_xml(string $xml): DOMXPath {
     if(!@$doc->loadXML($xml,LIBXML_NONET|LIBXML_COMPACT)) throw new RuntimeException('ساختار فایل اکسل معتبر نیست.');
     return new DOMXPath($doc);
 }
-/** Read only bounded OOXML; never evaluate formulas or resolve external relationships. */
+/** Extract one bounded ZIP member to a private temporary file and stream its XML elements. */
+function registry_import_xml_elements(ZipArchive $zip,string $entry,string $element,int $limit):Generator {
+    $stat=$zip->statName($entry);
+    if(!$stat||$stat['size']>$limit)throw new RuntimeException('حجم جزء اکسل بیش از حد مجاز است.');
+    $path=tempnam(sys_get_temp_dir(),'sy-xlsx-');if($path===false)throw new RuntimeException('فضای موقت اکسل در دسترس نیست.');
+    $reader=null;$in=null;$out=null;
+    try{
+        @chmod($path,0600);
+        $in=$zip->getStream($entry);$out=fopen($path,'wb');
+        if(!$in||!$out||stream_copy_to_stream($in,$out,$limit+1)!==(int)$stat['size'])throw new RuntimeException('خواندن جزء اکسل ناموفق است.');
+        fclose($in);$in=null;fclose($out);$out=null;
+        $reader=new XMLReader();
+        if(!@$reader->open($path,null,LIBXML_NONET|LIBXML_COMPACT|LIBXML_NOERROR|LIBXML_NOWARNING))throw new RuntimeException('ساختار XML اکسل معتبر نیست.');
+        $reader->setParserProperty(XMLReader::LOADDTD,false);
+        $reader->setParserProperty(XMLReader::SUBST_ENTITIES,false);
+        $old=libxml_use_internal_errors(true);libxml_clear_errors();
+        try{
+            while($reader->read()){
+                if(in_array($reader->nodeType,[XMLReader::DOC_TYPE,XMLReader::ENTITY,XMLReader::ENTITY_REF],true))throw new RuntimeException('ساختار XML غیرمجاز است.');
+                if($reader->nodeType===XMLReader::ELEMENT&&$reader->localName===$element){
+                    $raw=$reader->readOuterXml();
+                    if(strlen($raw)>2097152)throw new RuntimeException('حجم ردیف یا رشته اکسل بیش از حد مجاز است.');
+                    yield registry_import_xml($raw);
+                }
+            }
+            foreach(libxml_get_errors() as $error)if($error->level>=LIBXML_ERR_ERROR)throw new RuntimeException('ساختار XML اکسل ناقص یا نامعتبر است.');
+        }finally{libxml_clear_errors();libxml_use_internal_errors($old);}
+    }finally{
+        if($reader)$reader->close();
+        if(is_resource($in))fclose($in);if(is_resource($out))fclose($out);@unlink($path);
+    }
+}
+/** Stream sheet and shared strings rather than loading the complete sheet DOM. */
 function registry_import_xlsx(string $path): Generator {
-    if(!class_exists('ZipArchive') || !class_exists('DOMDocument')) throw new RuntimeException('افزونه خواندن اکسل در سرور فعال نیست.');
-    $zip=new ZipArchive();
-    if($zip->open($path)!==true) throw new RuntimeException('فایل اکسل معتبر نیست.');
-    try {
-        $size=0;
-        if($zip->numFiles>300) throw new RuntimeException('ساختار فایل اکسل بیش از حد بزرگ است.');
+    if(!class_exists('ZipArchive')||!class_exists('DOMDocument')||!class_exists('XMLReader'))throw new RuntimeException('افزونه خواندن اکسل در سرور فعال نیست.');
+    $zip=new ZipArchive();if($zip->open($path)!==true)throw new RuntimeException('فایل اکسل معتبر نیست.');
+    try{
+        $size=0;$partLimit=registry_import_row_limit()>5000?25165824:8388608;$totalLimit=$partLimit*3;
+        if($zip->numFiles>300)throw new RuntimeException('ساختار فایل اکسل بیش از حد بزرگ است.');
         for($i=0;$i<$zip->numFiles;$i++){
             $stat=$zip->statIndex($i);
-            if(!$stat || $stat['size']>8388608 || ($size+=$stat['size'])>25165824) throw new RuntimeException('حجم بازشده فایل اکسل بیش از حد مجاز است.');
-            if(str_contains(strtolower($stat['name']),'vbaproject')) throw new RuntimeException('فایل دارای ماکرو مجاز نیست.');
+            if(!$stat||$stat['size']>$partLimit||($size+=$stat['size'])>$totalLimit)throw new RuntimeException('حجم بازشده فایل اکسل بیش از حد مجاز است.');
+            if(str_contains(strtolower($stat['name']),'vbaproject'))throw new RuntimeException('فایل دارای ماکرو مجاز نیست.');
         }
-        $shared=[];
-        $raw=$zip->getFromName('xl/sharedStrings.xml');
-        if($raw!==false){
-            $xp=registry_import_xml($raw);
-            foreach($xp->query('//*[local-name()="si"]') as $si){
-                $s='';foreach($xp->query('.//*[local-name()="t"]',$si) as $t)$s.=$t->textContent;
-                $shared[]=$s;
-                if(count($shared)>100000)throw new RuntimeException('تعداد رشته‌های اکسل بیش از حد مجاز است.');
+        $shared=[];$sharedBytes=0;
+        if($zip->locateName('xl/sharedStrings.xml')!==false){
+            foreach(registry_import_xml_elements($zip,'xl/sharedStrings.xml','si',$partLimit) as $xp){
+                $s='';foreach($xp->query('//*[local-name()="t"]') as $t)$s.=$t->textContent;
+                $sharedBytes+=strlen($s)+32;$shared[]=$s;
+                if(count($shared)>200000||$sharedBytes>16777216)throw new RuntimeException('حجم رشته‌های اکسل بیش از حد مجاز است.');
             }
         }
-        $raw=$zip->getFromName('xl/worksheets/sheet1.xml');
-        if($raw===false)throw new RuntimeException('برگه اول اکسل در قالب پشتیبانی‌شده موجود نیست.');
-        $xp=registry_import_xml($raw);
-        foreach($xp->query('//*[local-name()="sheetData"]/*[local-name()="row"]') as $r) {
+        if($zip->locateName('xl/worksheets/sheet1.xml')===false)throw new RuntimeException('برگه اول اکسل موجود نیست.');
+        $line=0;
+        foreach(registry_import_xml_elements($zip,'xl/worksheets/sheet1.xml','row',$partLimit) as $xp){
+            if(++$line>registry_import_row_limit()+1)throw new RuntimeException('تعداد ردیف‌های اکسل بیش از حد مجاز است.');
             $row=[];
-            foreach($xp->query('./*[local-name()="c"]',$r) as $c){
+            foreach($xp->query('/*[local-name()="row"]/*[local-name()="c"]') as $c){
                 if($xp->query('./*[local-name()="f"]',$c)->length)throw new RuntimeException('فرمول در فایل ورودی مجاز نیست؛ ابتدا مقادیر ثابت را ذخیره کنید.');
                 if(!preg_match('/^([A-Z]{1,3})[0-9]+$/D',$c->getAttribute('r'),$m))throw new RuntimeException('آدرس سلول اکسل نامعتبر است.');
                 $col=0;foreach(str_split($m[1]) as $ch)$col=$col*26+ord($ch)-64;
-                if($col>100)throw new RuntimeException('تعداد ستون‌های اکسل بیش از حد مجاز است.');
-                $v=$xp->evaluate('string(./*[local-name()="v"])',$c);
-                $type=$c->getAttribute('t');
+                if($col>100||isset($row[$col-1]))throw new RuntimeException('ستون تکراری یا بیش از حد مجاز.');
+                $v=$xp->evaluate('string(./*[local-name()="v"])',$c);$type=$c->getAttribute('t');
                 if($type==='s'){
                     if(!preg_match('/^[0-9]+$/D',$v)||!array_key_exists((int)$v,$shared))throw new RuntimeException('ارجاع رشته اکسل نامعتبر است.');
                     $v=$shared[(int)$v];
@@ -113,6 +146,7 @@ function registry_import_xlsx(string $path): Generator {
                     $v='';foreach($xp->query('.//*[local-name()="t"]',$c) as $t)$v.=$t->textContent;
                 }elseif(($type===''||$type==='n')&&preg_match('/^[0-9]{1,10}$/D',$v))$v=(int)$v;
                 elseif($type==='e')throw new RuntimeException('سلول دارای خطای اکسل است.');
+                if(strlen((string)$v)>10000)throw new RuntimeException('محتوای سلول بیش از حد مجاز است.');
                 $row[$col-1]=$v;
             }
             if($row){$values=array_fill(0,max(array_keys($row))+1,'');foreach($row as $i=>$v)$values[$i]=$v;yield $values;}
@@ -127,7 +161,7 @@ function registry_import_parse(iterable $input): array {
     $map=null;$rows=[];$errors=[];$processed=0;$line=0;
     foreach($input as $raw) {
         $line++;
-        if($line>REGISTRY_IMPORT_MAX_ROWS+1)throw new RuntimeException('حداکثر ۵۰۰۰ ردیف در این نسخه پشتیبانی می‌شود.');
+        if($line>registry_import_row_limit()+1)throw new RuntimeException('تعداد ردیف بیش از سقف تنظیم‌شده است.');
         if(count($raw)>100)throw new RuntimeException('تعداد ستون‌ها بیش از حد مجاز است.');
         if(!array_filter($raw,static fn($v)=>trim((string)$v)!==''))continue;
         if($map===null){$map=registry_import_map($raw);continue;}

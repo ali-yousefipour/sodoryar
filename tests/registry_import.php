@@ -19,3 +19,16 @@ try{registry_import_parse([$h,$r1,$bad]);throw new LogicException('Conflict acce
 check(!registry_import_valid_code('1111111111'),'Repeated national ID digits');
 check(registry_import_mobile('+989123456789')==='09123456789','International mobile normalization');
 echo "Registry import normalization, deterministic fingerprint and merge contracts passed.\n";
+
+check(registry_import_digits('٠١٢٣٤٥٦٧٨٩')==='0123456789','Arabic digit normalization');
+putenv('REGISTRY_IMPORT_MAX_ROWS=12000');
+$xlsx=tempnam(sys_get_temp_dir(),'registry-ci-');
+try{
+    $z=new ZipArchive();check($z->open($xlsx,ZipArchive::OVERWRITE)===true,'XLSX fixture');
+    $xml='<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>';
+    for($i=1;$i<=10001;$i++)$xml.='<row r="'.$i.'"><c r="A'.$i.'" t="inlineStr"><is><t>ردیف</t></is></c><c r="B'.$i.'"><v>'.$i.'</v></c></row>';
+    $z->addFromString('xl/worksheets/sheet1.xml',$xml.'</sheetData></worksheet>');$z->close();unset($xml);
+    $count=0;foreach(registry_import_xlsx($xlsx) as $row){$count++;check($row[0]==='ردیف'&&$row[1]===$count,'Streaming row integrity');}
+    check($count===10001,'Streaming 10001 rows');
+    echo "Streaming OOXML 10001-row fixture passed.\n";
+}finally{@unlink($xlsx);putenv('REGISTRY_IMPORT_MAX_ROWS');}
