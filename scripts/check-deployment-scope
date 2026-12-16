@@ -1,0 +1,8 @@
+#!/usr/bin/env php
+<?php
+
+$python = getenv('PYTHON') ?: 'python';
+$script = __DIR__.'/deployment-scope.py';
+$command = escapeshellarg($python).' '.escapeshellarg($script).' --check';
+passthru($command, $status);
+exit($status);

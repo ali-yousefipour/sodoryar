@@ -13,15 +13,22 @@ function correspondence_button(int $id,string $action,string $label):void {
     echo '<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'"><button name="action" value="'.e($action).'">'.e($label).'</button></form>';
 }
 function render_correspondence():void {
-    require_permission('automation.view');echo '<h1>اتوماسیون اداری</h1>';
-    if(!correspondence_ready()){echo '<p class="notice">برای فعال شدن اتوماسیون، مهاجرت ۰۴۱ باید اجرا شود.</p>';return;}
+    require_permission('automation.view');
+    if(!correspondence_ready()){echo '<section class="card sy-module-heading"><div><h1>اتوماسیون اداری</h1><p class="muted">مدیریت نامه‌ها و گردش مکاتبات</p></div></section><p class="notice" role="alert">برای فعال شدن اتوماسیون، مهاجرت ۰۴۱ باید اجرا شود.</p>';return;}
     [$scope,$uid]=correspondence_context();$id=(int)($_GET['id']??0);$view=(string)($_GET['box']??'inbox');
     $labels=['draft'=>'پیش‌نویس','pending'=>'در انتظار تأیید','approved'=>'آماده صدور','issued'=>'صادرشده','voided'=>'باطل'];
-    echo '<nav class="card correspondence-nav"><a href="?page=correspondence">کارتابل</a> | <a href="?page=correspondence&box=sent">صادره</a> | <a href="?page=correspondence&box=unread">خوانده‌نشده</a> | <a href="?page=correspondence&box=pending">در انتظار تأیید</a> | <a href="?page=correspondence&box=starred">ستاره‌دار</a> | <a href="?page=correspondence&box=archive">بایگانی</a> | <a href="?page=correspondence&box=trash">سطل زباله</a>';
-    if(can('automation.create'))echo ' | <a href="?page=correspondence&box=new">نامه جدید</a>';
-    if(can('automation.manage_registry'))echo ' | <a href="?page=correspondence&box=registry">تنظیمات دبیرخانه</a>';
-    if(can('automation.manage_organization'))echo ' | <a href="?page=correspondence&box=organization">ساختار سازمانی</a>';
-    echo ' | <a href="?page=correspondence&box=dashboard">داشبورد</a> | <a href="?page=correspondence&box=drafts">پیش‌نویس‌ها</a> | <a href="?page=correspondence&box=actions">در انتظار اقدام</a> | <a href="?page=correspondence&box=overdue">معوق</a> | <a href="?page=correspondence&box=urgent">فوری</a> | <a href="?page=correspondence&box=notifications">اعلان‌ها</a> | <a href="?page=correspondence&box=verify">استعلام اصالت</a> | <a href="?page=correspondence&box=organization_archive">بایگانی سازمانی</a></nav>';
+    echo '<section class="card sy-module-heading"><div><h1>اتوماسیون اداری</h1><p class="muted">نامه‌ها، ارجاع‌ها و پیگیری اقدامات در کارتابل سازمانی</p></div>';
+    if(can('automation.create'))echo '<a class="button-link" href="?page=correspondence&amp;box=new">نامه جدید</a>';
+    echo '</section>';
+    $navGroups=['کارتابل'=>[
+        'inbox'=>['کارتابل','?page=correspondence'],'sent'=>['صادره','?page=correspondence&amp;box=sent'],'unread'=>['خوانده‌نشده','?page=correspondence&amp;box=unread'],'pending'=>['در انتظار تأیید','?page=correspondence&amp;box=pending'],'drafts'=>['پیش‌نویس‌ها','?page=correspondence&amp;box=drafts'],'actions'=>['در انتظار اقدام','?page=correspondence&amp;box=actions'],'overdue'=>['معوق','?page=correspondence&amp;box=overdue'],'urgent'=>['فوری','?page=correspondence&amp;box=urgent'],'starred'=>['ستاره‌دار','?page=correspondence&amp;box=starred']],
+        'بایگانی و پیگیری'=>['archive'=>['بایگانی','?page=correspondence&amp;box=archive'],'organization_archive'=>['بایگانی سازمانی','?page=correspondence&amp;box=organization_archive'],'trash'=>['سطل زباله','?page=correspondence&amp;box=trash'],'notifications'=>['اعلان‌ها','?page=correspondence&amp;box=notifications']],
+        'گزارش و تنظیمات'=>['dashboard'=>['داشبورد','?page=correspondence&amp;box=dashboard'],'verify'=>['استعلام اصالت','?page=correspondence&amp;box=verify']]];
+    if(can('automation.manage_registry'))$navGroups['گزارش و تنظیمات']['registry']=['تنظیمات دبیرخانه','?page=correspondence&amp;box=registry'];
+    if(can('automation.manage_organization'))$navGroups['گزارش و تنظیمات']['organization']=['ساختار سازمانی','?page=correspondence&amp;box=organization'];
+    echo '<nav class="card correspondence-nav" aria-label="بخش‌های اتوماسیون">';
+    foreach($navGroups as $group=>$links){echo '<div class="correspondence-nav__group"><span class="correspondence-nav__label">'.e($group).'</span><div class="correspondence-nav__links">';foreach($links as $key=>[$label,$href])echo '<a class="correspondence-nav__link" href="'.$href.'"'.($view===$key?' aria-current="page"':'').'>'.e($label).'</a>';echo '</div></div>';}
+    echo '</nav>';
     if($view==='organization_archive'){correspondence_archive_render($scope,$uid);return;}
     if($view==='verify'){
         echo '<section class="card"><h2>استعلام اصالت و وضعیت نامه</h2><p>شناسه صرفاً کنترل ثبت سند در سامانه است و امضای دیجیتال قانونی محسوب نمی‌شود. تنها نامه‌های قابل دسترسی در کارتابل شما بررسی می‌شوند.</p><form method="get" class="form-grid"><input type="hidden" name="page" value="correspondence"><input type="hidden" name="box" value="verify"><label>شماره رسمی<input name="number" maxlength="100" required value="'.e($_GET['number']??'').'"></label><label>شناسه اصالت<input name="verification_code" maxlength="32" required value="'.e($_GET['verification_code']??'').'"></label><button>بررسی</button></form>';
