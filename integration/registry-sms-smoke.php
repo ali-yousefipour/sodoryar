@@ -1,0 +1,81 @@
+<?php
+declare(strict_types=1);
+if(getenv('SODORYAR_INTEGRATION')!=='1'||getenv('DB_NAME')!=='sodoryar_integration_test'||!in_array(getenv('DB_HOST'),['127.0.0.1','localhost'],true)){fwrite(STDERR,"Disposable database required.\n");exit(2);}
+putenv('SMS_WORKER_ENABLED=0');
+putenv('SMS_ENCRYPTION_KEY='.base64_encode(str_repeat('T',32)));
+require dirname(__DIR__).'/src/bootstrap.php';
+require dirname(__DIR__).'/src/localization.php';
+require dirname(__DIR__).'/src/registry_import.php';
+require dirname(__DIR__).'/src/sms_settings.php';
+require dirname(__DIR__).'/src/sms_center.php';
+function smoke_assert(bool $v,string $msg):void{if(!$v)throw new RuntimeException($msg);}
+function smoke_reject(callable $fn):void{try{$fn();}catch(RuntimeException $e){return;}throw new LogicException('Expected rejection');}
+function smoke_insert(string $sql,array $params):int{query($sql,$params);return (int)db()->lastInsertId();}
+function smoke_code(string $prefix):string{$sum=0;for($i=0;$i<9;$i++)$sum+=(int)$prefix[$i]*(10-$i);$r=$sum%11;return $prefix.($r<2?$r:11-$r);}
+function smoke_login(int $company,int $actor):void{
+    $_SESSION['user']=['id'=>$actor,'company_id'=>$company,'role'=>'company_admin','full_name'=>'CI'];
+    $_SESSION['auth_version']=1;$_SESSION['last_activity']=time();$_SESSION['regenerated_at']=time();
+}
+foreach([38,39,40] as $version){
+    $path=glob(dirname(__DIR__).'/database/migrations/'.sprintf('%03d',$version).'_*.sql')[0];
+    $raw=preg_replace('/^\s*--[^\n]*(?:\n|$)/m','',(string)file_get_contents($path));
+    for($pass=0;$pass<2;$pass++)foreach(explode(';',$raw) as $sql){$sql=trim($sql);if($sql!=='')db()->exec($sql);}
+}
+smoke_assert(registry_import_ready()&&sms_queue_ready(),'New migrations are not ready');
+$tag=bin2hex(random_bytes(5));
+$a=smoke_insert('INSERT INTO companies(name,slug) VALUES(?,?)',['Registry CI A','registry-a-'.$tag]);
+$b=smoke_insert('INSERT INTO companies(name,slug) VALUES(?,?)',['Registry CI B','registry-b-'.$tag]);
+$pass=password_hash('CI-only-Long-Password!',PASSWORD_DEFAULT);
+$ua=smoke_insert('INSERT INTO users(company_id,username,password_hash,full_name,role) VALUES(?,?,?,?,?)',[$a,'registry-a-'.$tag,$pass,'CI A','company_admin']);
+$ub=smoke_insert('INSERT INTO users(company_id,username,password_hash,full_name,role) VALUES(?,?,?,?,?)',[$b,'registry-b-'.$tag,$pass,'CI B','company_admin']);
+$code=smoke_code('009876543');
+smoke_assert(!query('SELECT id FROM global_drivers WHERE national_code=?',[$code])->fetchColumn(),'Fixture ID unexpectedly exists');
+smoke_insert('INSERT INTO global_drivers(national_code,first_name,last_name,mobile,line_area) VALUES(?,?,?,?,?)',[$code,'قدیم','آزمایشی','09111111111','خط قدیم']);
+$customer=smoke_insert('INSERT INTO customers(company_id,national_code,first_name,last_name,mobile,line_area) VALUES(?,?,?,?,?,?)',[$b,$code,'محلی','آزمایشی','09222222222','خط اختصاصی']);
+smoke_login($a,$ua);
+$input=[['کد ملی','نام','نام خانوادگی','شماره همراه','خط'],[$code,'جدید','آزمایشی','09333333333','خط مرجع']];
+$p=registry_import_parse($input);
+$state=query('SELECT reference_date,last_job_id FROM registry_import_state WHERE dataset=?',['drivers'])->fetch();
+$existing=registry_import_existing($p['rows']);
+$p+=['context'=>registry_import_context(),'reference'=>date('Y-m-d'),'file_hash'=>hash('sha256',$tag),'state'=>$state,'snapshot'=>hash('sha256',json_encode($existing,JSON_THROW_ON_ERROR)),'expires'=>time()+60];
+$id=registry_import_apply($p);
+smoke_assert($id>0,'Import job missing');
+smoke_assert(query('SELECT first_name FROM global_drivers WHERE national_code=?',[$code])->fetchColumn()==='جدید','Shared record not updated');
+smoke_assert(query('SELECT first_name FROM customers WHERE id=? AND company_id=?',[$customer,$b])->fetchColumn()==='محلی','Company-owned customer overwritten');
+smoke_assert((int)query('SELECT COUNT(*) FROM registry_import_changes WHERE job_id=?',[$id])->fetchColumn()===1,'Change audit missing');
+smoke_reject(fn()=>registry_import_apply($p));
+smoke_reject(fn()=>registry_import_check_version(query('SELECT reference_date,last_job_id FROM registry_import_state WHERE dataset=?',['drivers'])->fetch(),date('Y-m-d'),$p['file_hash'],$p['content_hash']));
+smoke_login($b,$ub);
+$r=sms_audience_customers($b,'lines',['خط اختصاصی']);
+smoke_assert(isset($r['audience']['09333333333']),'Second company cannot read updated shared reference');
+smoke_assert($r['audience']['09333333333']['line_name']==='خط اختصاصی','Reference import changed tenant line assignment');
+
+final class SmokeMockProvider implements SodoryarSmsProvider {
+    public function info(array $credentials):array{return ['ok'=>true,'line'=>'10001','credit_rial'=>'100000'];}
+    public function send(array $credentials,string $mobile,string $message):array{return ['status'=>'unknown'];}
+    public function status(array $credentials,string $providerId):array{return ['status'=>'unknown'];}
+}
+$mock=new SmokeMockProvider();
+sms_settings_save($b,$ub,['username'=>'ci-b','password'=>'secret-b','enabled'=>'1','expected_line'=>'10001']);
+smoke_assert(sms_settings_check($b,$mock),'Mock provider connection not recorded');
+smoke_login($a,$ua);
+sms_settings_save($a,$ua,['username'=>'ci-a','password'=>'secret-a','enabled'=>'1','expected_line'=>'10001']);
+smoke_assert(sms_settings_check($a,$mock),'Mock provider connection not recorded for company A');
+smoke_assert(sms_settings_secret($a)['credentials']['username']==='ci-a'&&sms_settings_secret($b)['credentials']['username']==='ci-b','Credential isolation failed');
+$encrypted=query('SELECT secret_envelope FROM company_sms_settings WHERE company_id=?',[$a])->fetchColumn();
+smoke_assert(!str_contains($encrypted,'secret-a'),'Plaintext stored');
+smoke_reject(fn()=>sms_credentials_decrypt($b,$encrypted,sms_key_decode(config('SMS_ENCRYPTION_KEY'))));
+$preview=sms_build_preview($a,$ua,['kind'=>'normal','audience_mode'=>'manual','numbers'=>"09123456789\n09123456789",'title'=>'CI mock campaign','body'=>'سلام {{company_name}}']);
+$cid=sms_enqueue_preview($preview,$a,$ua);
+smoke_assert(sms_enqueue_preview($preview,$a,$ua)===$cid,'Duplicate confirmation not idempotent');
+smoke_assert((int)query('SELECT COUNT(*) FROM sms_queue WHERE campaign_id=? AND company_id=?',[$cid,$a])->fetchColumn()===1,'Duplicate queued recipient');
+smoke_reject(fn()=>sms_enqueue_preview($preview,$b,$ub));
+smoke_assert(sms_provider_lock_acquire(),'Could not acquire queue worker lock');
+try{
+    $claim=sms_worker_claim();
+    smoke_assert(isset($claim['queue'])&&(int)$claim['queue']['campaign_id']===$cid&&$claim['credentials']['username']==='ci-a','Worker claimed wrong tenant');
+    sms_worker_finish($claim['queue'],$mock->send($claim['credentials'],$claim['queue']['mobile'],$claim['queue']['message']));
+    smoke_assert(query('SELECT status FROM sms_queue WHERE campaign_id=?',[$cid])->fetchColumn()==='unknown','Ambiguous mock result did not become unknown');
+    smoke_assert(sms_worker_claim()===null,'Ambiguous send was requeued');
+}finally{sms_provider_lock_release();}
+echo "Registry two-tenant isolation, idempotency, migration re-run and mocked SMS queue integration passed.\n";

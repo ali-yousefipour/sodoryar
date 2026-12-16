@@ -149,7 +149,7 @@ function sms_build_preview(int $company,int $actor,array $input,array $upload=[]
         require_permission('sms.settings.manage');
         $phone=sms_normalize_phone((string)($input['numbers']??''));
         $source=['audience'=>[$phone=>['mobile'=>$phone]],'errors'=>[]];
-        $body='پیامک آزمایشی اتصال صدوریار';$title='آزمون پیامک';$schedule=date('Y-m-d H:i:s');
+        $body='پیامک آزمایشی اتصال صدوریار';$title='آزمون پیامک';$schedule=date('Y-m-d H:i:s');$mode='manual';
     }else{
         require_permission('sms.send');
         $source=match($kind){
@@ -179,14 +179,15 @@ function sms_build_preview(int $company,int $actor,array $input,array $upload=[]
         $recipients[]=['mobile'=>$phone,'message'=>$text,'segments'=>$info['segments'],'encoding'=>$info['encoding']];
     }
     if($segments>SMS_DAILY_SEGMENTS)throw new RuntimeException('تعداد بخش‌ها بیش از سقف ارسال شرکت است.');
-    return ['company'=>$company,'actor'=>$actor,'revision'=>(int)$s['revision'],'kind'=>$kind,'title'=>$title,'body'=>$body,'scheduled_at'=>$schedule,'recipients'=>$recipients,'segments'=>$segments,'errors'=>$source['errors'],'request_key'=>bin2hex(random_bytes(32)),'expires'=>time()+900];
+    return ['company'=>$company,'actor'=>$actor,'revision'=>(int)$s['revision'],'kind'=>$kind,'audience_mode'=>$kind==='excel'?'excel':$mode,'requires_schedule'=>$schedule>date('Y-m-d H:i:s'),'title'=>$title,'body'=>$body,'scheduled_at'=>$schedule,'recipients'=>$recipients,'segments'=>$segments,'errors'=>$source['errors'],'request_key'=>bin2hex(random_bytes(32)),'expires'=>time()+900];
 }
 /** The preview is immutable and bound to the active company and actor. */
 function sms_enqueue_preview(array $p,int $company,int $actor):int {
     if($p['company']!==$company||$p['actor']!==$actor||$p['expires']<time())throw new RuntimeException('پیش‌نمایش معتبر نیست یا منقضی شده است.');
     if($p['kind']==='test')require_permission('sms.settings.manage');else require_permission('sms.send');
     if(count($p['recipients'])>1)require_permission('sms.send_bulk');
-    if($p['scheduled_at']>date('Y-m-d H:i:s'))require_permission('sms.schedules.manage');
+    if($p['requires_schedule'])require_permission('sms.schedules.manage');
+    if(in_array($p['audience_mode'],['lines','search','all'],true))require_permission('customers.view');
     $db=db();$db->beginTransaction();
     try{
         $settings=query('SELECT enabled,revision,connection_status FROM company_sms_settings WHERE company_id=? FOR UPDATE',[$company])->fetch();
@@ -197,7 +198,7 @@ function sms_enqueue_preview(array $p,int $company,int $actor):int {
         $end=(new DateTimeImmutable($day))->modify('+1 day')->format('Y-m-d');
         $reserved=(int)query("SELECT COALESCE(SUM(q.segments),0) FROM sms_queue q WHERE q.company_id=? AND q.scheduled_at>=? AND q.scheduled_at<? AND q.status<>'cancelled'",[$company,$day,$end])->fetchColumn();
         if($reserved+$p['segments']>SMS_DAILY_SEGMENTS)throw new RuntimeException('سقف روزانه بخش‌های پیامک این شرکت تکمیل شده است.');
-        query('INSERT INTO sms_campaigns(company_id,actor_id,settings_revision,request_key,kind,title,template_body,recipient_count,segment_count,scheduled_at) VALUES(?,?,?,?,?,?,?,?,?,?)',[$company,$actor,$p['revision'],$p['request_key'],$p['kind'],$p['title'],$p['body'],count($p['recipients']),$p['segments'],$p['scheduled_at']]);
+        query('INSERT INTO sms_campaigns(company_id,actor_id,settings_revision,request_key,kind,audience_mode,requires_schedule,title,template_body,recipient_count,segment_count,scheduled_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[$company,$actor,$p['revision'],$p['request_key'],$p['kind'],$p['audience_mode'],(int)$p['requires_schedule'],$p['title'],$p['body'],count($p['recipients']),$p['segments'],$p['scheduled_at']]);
         $id=(int)$db->lastInsertId();
         foreach($p['recipients'] as $r)query('INSERT INTO sms_queue(company_id,campaign_id,mobile,message,segments,scheduled_at) VALUES(?,?,?,?,?,?)',[$company,$id,$r['mobile'],$r['message'],$r['segments'],$p['scheduled_at']]);
         audit('sms.campaign.enqueue',json_encode(['campaign_id'=>$id,'count'=>count($p['recipients']),'segments'=>$p['segments']],JSON_THROW_ON_ERROR),$company);
@@ -208,6 +209,7 @@ function sms_cancel_campaign(int $company,int $actor,int $id):void {
     require_permission('sms.send');
     $db=db();$db->beginTransaction();
     try{
+        query('SELECT company_id FROM company_sms_settings WHERE company_id=? FOR UPDATE',[$company])->fetch();
         $campaign=query('SELECT actor_id FROM sms_campaigns WHERE id=? AND company_id=? FOR UPDATE',[$id,$company])->fetch();
         if(!$campaign||(!can('sms.reports.view')&&(int)$campaign['actor_id']!==$actor))throw new RuntimeException('عملیات ارسال در محدوده دسترسی شما نیست.');
         $count=query("UPDATE sms_queue SET status='cancelled',finished_at=NOW() WHERE company_id=? AND campaign_id=? AND status='queued'",[$company,$id])->rowCount();
@@ -243,7 +245,9 @@ function sms_worker_authorized(array $campaign):bool {
     if($u['role']==='company_admin')return true;
     if($u['role']!=='operator'||$campaign['kind']==='test')return false;
     $permissions=effective_operator_permissions($actor,$company);
-    return in_array('sms.send',$permissions,true)&&((int)$campaign['recipient_count']===1||in_array('sms.send_bulk',$permissions,true));
+    return in_array('sms.send',$permissions,true)&&((int)$campaign['recipient_count']===1||in_array('sms.send_bulk',$permissions,true))
+        &&(!(int)$campaign['requires_schedule']||in_array('sms.schedules.manage',$permissions,true))
+        &&(!in_array($campaign['audience_mode'],['lines','search','all'],true)||in_array('customers.view',$permissions,true));
 }
 function sms_worker_log(int $id,string $status,?int $code):void {
     query('INSERT INTO sms_delivery_logs(queue_id,status,provider_code) VALUES(?,?,?)',[$id,$status,$code]);
@@ -256,8 +260,8 @@ function sms_worker_claim():?array {
         if(!$company){$db->commit();return null;}
         $company=(int)$company;
         $s=query('SELECT * FROM company_sms_settings WHERE company_id=? FOR UPDATE',[$company])->fetch();
-        if(!$s||($s['last_attempt_at']!==null&&strtotime($s['last_attempt_at'])>time()-5)||query("SELECT id FROM sms_queue WHERE company_id=? AND status='processing' LIMIT 1",[$company])->fetchColumn()){$db->commit();return null;}
-        $q=query("SELECT q.*,c.actor_id,c.kind,c.settings_revision,c.recipient_count FROM sms_queue q JOIN sms_campaigns c ON c.id=q.campaign_id AND c.company_id=q.company_id WHERE q.company_id=? AND q.status='queued' AND q.scheduled_at<=NOW() ORDER BY q.scheduled_at,q.id LIMIT 1 FOR UPDATE",[$company])->fetch();
+        if(!$s||($s['last_attempt_at']!==null&&strtotime($s['last_attempt_at'])>time()-5)||query("SELECT id FROM sms_queue WHERE company_id=? AND status='processing' LIMIT 1 FOR UPDATE",[$company])->fetchColumn()){$db->commit();return null;}
+        $q=query("SELECT q.*,c.actor_id,c.kind,c.audience_mode,c.requires_schedule,c.settings_revision,c.recipient_count FROM sms_queue q JOIN sms_campaigns c ON c.id=q.campaign_id AND c.company_id=q.company_id WHERE q.company_id=? AND q.status='queued' AND q.scheduled_at<=NOW() ORDER BY q.scheduled_at,q.id LIMIT 1 FOR UPDATE",[$company])->fetch();
         if(!$q){$db->commit();return null;}
         if(!(int)$s['enabled']||$s['connection_status']!=='verified'||(int)$s['revision']!==(int)$q['settings_revision']||!sms_worker_authorized($q)){
             query("UPDATE sms_queue SET status='failed',finished_at=NOW() WHERE id=? AND company_id=? AND status='queued'",[$q['id'],$company]);
@@ -300,7 +304,7 @@ function sms_worker_delivery_once():bool {
     $company=(int)$q['company_id'];$db=db();$db->beginTransaction();
     try{
         $s=query('SELECT * FROM company_sms_settings WHERE company_id=? FOR UPDATE',[$company])->fetch();
-        if(!$s||(int)$s['revision']!==(int)$q['settings_revision']||!(int)$s['enabled']||($s['last_attempt_at']&&strtotime($s['last_attempt_at'])>time()-5)||query("SELECT id FROM sms_queue WHERE company_id=? AND status='processing' LIMIT 1",[$company])->fetchColumn()){$db->commit();return false;}
+        if(!$s||(int)$s['revision']!==(int)$q['settings_revision']||!(int)$s['enabled']||($s['last_attempt_at']&&strtotime($s['last_attempt_at'])>time()-5)||query("SELECT id FROM sms_queue WHERE company_id=? AND status='processing' LIMIT 1 FOR UPDATE",[$company])->fetchColumn()){$db->commit();return false;}
         $n=query("UPDATE sms_queue SET last_delivery_check=NOW() WHERE id=? AND company_id=? AND status='accepted' AND (last_delivery_check IS NULL OR last_delivery_check<DATE_SUB(NOW(),INTERVAL 15 MINUTE))",[$q['id'],$company])->rowCount();
         if(!$n){$db->commit();return false;}
         query('UPDATE company_sms_settings SET last_attempt_at=NOW() WHERE company_id=?',[$company]);

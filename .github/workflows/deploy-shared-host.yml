@@ -83,6 +83,8 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq mariadb-client
       - name: Verify complete restore and financial checksums on disposable database
         run: bash scripts/verify-disposable-restore.sh
+      - name: Verify shared registry and SMS isolation using mock provider
+        run: php integration/registry-sms-smoke.php
       - name: Set up Python for isolated financial browser E2E
         uses: actions/setup-python@v5
         with:

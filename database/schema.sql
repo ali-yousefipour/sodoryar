@@ -218,6 +218,8 @@ CREATE TABLE IF NOT EXISTS sms_campaigns (
  settings_revision BIGINT UNSIGNED NOT NULL,
  request_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
  kind ENUM('normal','excel','test','taxi_license','operation_license','insurance','inspection') NOT NULL,
+ audience_mode VARCHAR(24) NOT NULL,
+ requires_schedule TINYINT(1) NOT NULL DEFAULT 0,
  title VARCHAR(160) NOT NULL,
  template_body TEXT NOT NULL,
  recipient_count INT UNSIGNED NOT NULL,

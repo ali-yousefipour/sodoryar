@@ -70,7 +70,7 @@ function sms_negin_message_id(mixed $value): ?string {
     return preg_match('/^-?[1-9][0-9]{0,18}$/D',$id)?$id:null;
 }
 function sms_negin_result_code(mixed $v): ?int {
-    if(is_int($v))return $v;
+    if(is_int($v))return ($v>=-2147483648&&$v<=2147483647)?$v:null;
     if(is_string($v)&&preg_match('/^-?[0-9]{1,9}$/D',$v))return (int)$v;
     return null;
 }
@@ -134,7 +134,21 @@ function sms_provider_for(string $provider): SodoryarSmsProvider {
     if($provider!=='negin')throw new RuntimeException('ارائه‌دهنده پیامک پشتیبانی نمی‌شود.');
     return new SodoryarNeginProvider();
 }
+function sms_provider_advisory_lock(): string {
+    return 'sodoryar_sms_'.substr(hash('sha256',config('DB_NAME')),0,40);
+}
+function sms_provider_lock_acquire(): bool {
+    return (int)query('SELECT GET_LOCK(?,0)',[sms_provider_advisory_lock()])->fetchColumn()===1;
+}
+function sms_provider_lock_release(): void {
+    query('SELECT RELEASE_LOCK(?)',[sms_provider_advisory_lock()])->fetchColumn();
+}
 function sms_settings_check(int $company,?SodoryarSmsProvider $provider=null): bool {
+    if(!sms_provider_lock_acquire())throw new RuntimeException('پردازش پیامک در حال اجراست؛ بعداً آزمون اتصال را انجام دهید.');
+    try{return sms_settings_check_locked($company,$provider);}
+    finally{sms_provider_lock_release();}
+}
+function sms_settings_check_locked(int $company,?SodoryarSmsProvider $provider=null): bool {
     $row=sms_settings_secret($company);
     $revision=(int)$row['revision'];
     // Reserve the attempt before network I/O; do not expose provider faults.
