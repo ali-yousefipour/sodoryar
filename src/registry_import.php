@@ -230,18 +230,51 @@ function registry_import_apply_context(array $p,array $ctx,?callable $finish=nul
         $plan=registry_import_plan($p['rows'],$existing);
         query('INSERT INTO registry_import_jobs(dataset,company_id,actor_id,reference_date,file_hash,content_hash,processed,inserted_count,updated_count,unchanged_count,invalid_count) VALUES(?,?,?,?,?,?,?,?,?,?,?)',['drivers',$ctx['company'],$ctx['actor'],$p['reference'],$p['file_hash'],$p['content_hash'],$p['processed'],$plan['new'],$plan['updated'],$plan['unchanged'],count($p['errors'])]);
         $job=(int)$db->lastInsertId();
+        $inserts=[];$updates=[];$logs=[];
         foreach($plan['changes'] as $id=>$change){
-            $a=$change['after'];
-            if($change['before']===null){
-                query('INSERT INTO global_drivers(national_code,first_name,last_name,mobile,line_area,line_code,vehicle_plate,national_code_valid,source_name) VALUES(?,?,?,?,?,?,?,1,?)',[...array_values($a),'registry_import']);
-            }else{
-                query('UPDATE global_drivers SET first_name=?,last_name=?,mobile=?,line_area=?,line_code=?,vehicle_plate=?,national_code_valid=1,source_name=? WHERE national_code=?',[$a['first_name'],$a['last_name'],$a['mobile'],$a['line_area'],$a['line_code'],$a['vehicle_plate'],'registry_import',$id]);
-            }
-            query('INSERT INTO registry_import_changes(job_id,national_code,before_data,after_data) VALUES(?,?,?,?)',[$job,$id,$change['before']===null?null:json_encode($change['before'],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),json_encode($a,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
+            $after=$change['after'];
+            $write=$after+['national_code_valid'=>1,'source_name'=>'registry_import'];
+            if($change['before']===null)$inserts[]=array_values($write);
+            else $updates[$id]=$write;
+            $logs[]=[$job,(string)$id,$change['before']===null?null:json_encode($change['before'],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),json_encode($after,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)];
         }
+        registry_batch_insert('global_drivers',[...REGISTRY_IMPORT_FIELDS,'national_code_valid','source_name'],$inserts);
+        registry_batch_update('global_drivers','national_code',[...array_slice(REGISTRY_IMPORT_FIELDS,1),'national_code_valid','source_name'],$updates);
+        registry_batch_insert('registry_import_changes',['job_id','national_code','before_data','after_data'],$logs);
+        // Completion timestamp is the watermark for conservative reversal conflict checks.
+        query('UPDATE registry_import_jobs SET created_at=NOW() WHERE id=?',[$job]);
         query('UPDATE registry_import_state SET reference_date=?,last_job_id=? WHERE dataset=?',[$p['reference'],$job,'drivers']);
         query('INSERT INTO activity_logs(company_id,user_id,action,details) VALUES(?,?,?,?)',[$ctx['company'],$ctx['actor'],'registry.import','job_id='.$job]);
         if($finish)$finish($job);
         $db->commit();return $job;
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+
+/** Fixed internal table/column names; values are always prepared parameters. */
+function registry_batch_insert(string $table,array $cols,array $rows):void {
+    if(!$rows)return;
+    if(!in_array($table,['global_drivers','registry_import_changes','registry_reference_records','registry_reference_changes'],true))throw new LogicException('Invalid batch table');
+    foreach($cols as $col)if(!preg_match('/^[a-z_]+$/D',$col))throw new LogicException('Invalid batch column');
+    $width=count($cols);$tuple='('.implode(',',array_fill(0,$width,'?')).')';
+    foreach(array_chunk($rows,100) as $chunk){
+        $params=[];
+        foreach($chunk as $row){if(count($row)!==$width)throw new LogicException('Invalid batch width');array_push($params,...array_values($row));}
+        query('INSERT INTO '.$table.'('.implode(',',$cols).') VALUES '.implode(',',array_fill(0,count($chunk),$tuple)),$params);
+    }
+}
+function registry_batch_update(string $table,string $key,array $fields,array $rows,?string $dataset=null):void {
+    if(!$rows)return;
+    if(!(($table==='global_drivers'&&$key==='national_code'&&$dataset===null)||($table==='registry_reference_records'&&$key==='identity_key'&&$dataset!==null)))throw new LogicException('Invalid batch target');
+    foreach($fields as $field)if(!preg_match('/^[a-z_]+$/D',$field))throw new LogicException('Invalid update column');
+    foreach(array_chunk($rows,100,true) as $chunk){
+        $params=[];$sets=[];
+        foreach($fields as $field){
+            $cases=[];foreach($chunk as $id=>$row){$cases[]='WHEN ? THEN ?';array_push($params,(string)$id,$row[$field]);}
+            $sets[]=$field.'=CASE '.$key.' '.implode(' ',$cases).' ELSE '.$field.' END';
+        }
+        $where=$key.' IN ('.implode(',',array_fill(0,count($chunk),'?')).')';
+        foreach(array_keys($chunk) as $id)$params[]=(string)$id;
+        if($dataset!==null){$where.=' AND dataset=?';$params[]=$dataset;}
+        query('UPDATE '.$table.' SET '.implode(',',$sets).' WHERE '.$where,$params);
+    }
 }

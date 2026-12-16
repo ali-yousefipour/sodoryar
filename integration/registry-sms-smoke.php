@@ -191,3 +191,14 @@ $recent=sms_document_recent_phones($b,'taxi_license',['09333333333'],date('Y-m-d
 smoke_assert(isset($recent['09333333333']),'Pending reminder excluded from interval guard');
 smoke_assert(!sms_document_recent_phones($a,'taxi_license',['09333333333'],null,true),'Reminder history leaked across tenant');
 echo "Reminder interval and tenant-scoped history passed.\n";
+
+smoke_login($a,$ua);
+$sheet=[['کد ملی','VIN','شماره مدرک','تاریخ انقضا']];
+for($i=0;$i<251;$i++)$sheet[]=[$code,'1HGCM82633A'.str_pad((string)(100000+$i),6,'0',STR_PAD_LEFT),'CI-'.$i,'2090-01-01'];
+$bulk=registry_reference_parse('inspection',$sheet);
+$state=query("SELECT reference_date,last_job_id FROM registry_import_state WHERE dataset='inspection'")->fetch();
+$bulk+=['kind'=>'inspection','context'=>registry_import_context(),'reference'=>date('Y-m-d'),'file_hash'=>hash('sha256',$tag.'bulk'),'state'=>$state,'snapshot'=>hash('sha256',json_encode([],JSON_THROW_ON_ERROR)),'expires'=>time()+60];
+$bulkId=registry_reference_apply($bulk);
+smoke_assert((int)query('SELECT COUNT(*) FROM registry_reference_changes WHERE job_id=?',[$bulkId])->fetchColumn()===251,'Bulk import audit lost rows');
+smoke_assert((int)query("SELECT COUNT(*) FROM registry_reference_records WHERE dataset='inspection' AND national_code=?",[$code])->fetchColumn()===251,'Bulk insert lost rows');
+echo "Multi-batch reference import passed.\n";

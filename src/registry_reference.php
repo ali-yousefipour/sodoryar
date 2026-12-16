@@ -142,14 +142,17 @@ function registry_reference_apply_context(array $p,array $ctx,?callable $finish=
         $plan=registry_reference_plan($p['rows'],$old);
         query('INSERT INTO registry_import_jobs(dataset,company_id,actor_id,reference_date,file_hash,content_hash,processed,inserted_count,updated_count,unchanged_count,invalid_count) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[$kind,$ctx['company'],$ctx['actor'],$p['reference'],$p['file_hash'],$p['content_hash'],$p['processed'],$plan['new'],$plan['updated'],$plan['unchanged'],count($p['errors'])]);
         $id=(int)$db->lastInsertId();
-        $fields=implode(',',REGISTRY_REFERENCE_FIELDS);
+        $inserts=[];$updates=[];$logs=[];
         foreach($plan['changes'] as $key=>$change){
-            $a=$change['after'];
-            // Do not use ON DUPLICATE KEY UPDATE: a conflicting chassis must roll back, not update another VIN.
-            if($change['before']===null)query('INSERT INTO registry_reference_records(dataset,identity_key,'.$fields.',reference_date) VALUES('.implode(',',array_fill(0,count(REGISTRY_REFERENCE_FIELDS)+3,'?')).')',[$kind,$key,...array_values($a),$p['reference']]);
-            else query('UPDATE registry_reference_records SET '.implode('=?,',REGISTRY_REFERENCE_FIELDS).'=?,reference_date=? WHERE dataset=? AND identity_key=?',[...array_values($a),$p['reference'],$kind,$key]);
-            query('INSERT INTO registry_reference_changes(job_id,identity_key,before_data,after_data) VALUES(?,?,?,?)',[$id,$key,$change['before']===null?null:json_encode($change['before'],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),json_encode($a,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
+            $after=$change['after'];$write=$after+['reference_date'=>$p['reference']];
+            if($change['before']===null)$inserts[]=[$kind,(string)$key,...array_values($write)];
+            else $updates[$key]=$write;
+            $logs[]=[$id,(string)$key,$change['before']===null?null:json_encode($change['before'],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),json_encode($after,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)];
         }
+        registry_batch_insert('registry_reference_records',['dataset','identity_key',...REGISTRY_REFERENCE_FIELDS,'reference_date'],$inserts);
+        registry_batch_update('registry_reference_records','identity_key',[...REGISTRY_REFERENCE_FIELDS,'reference_date'],$updates,$kind);
+        registry_batch_insert('registry_reference_changes',['job_id','identity_key','before_data','after_data'],$logs);
+        query('UPDATE registry_import_jobs SET created_at=NOW() WHERE id=?',[$id]);
         query('UPDATE registry_import_state SET reference_date=?,last_job_id=? WHERE dataset=?',[$p['reference'],$id,$kind]);
         query('INSERT INTO activity_logs(company_id,user_id,action,details) VALUES(?,?,?,?)',[$ctx['company'],$ctx['actor'],'registry.reference.import','job_id='.$id]);
         if($finish)$finish($id);
