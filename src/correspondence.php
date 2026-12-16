@@ -19,7 +19,8 @@ function correspondence_text(mixed $v,int $max,bool $required=true):string {
 }
 function correspondence_date(mixed $v):?string {
     if($v===null||$v==='')return null;
-    if(is_string($v)&&preg_match('/^1[34]\d{2}[\/-]/D',registry_import_digits($v)))$v=jalali_to_gregorian_date($v);
+    if(is_string($v))$v=registry_import_digits(trim($v));
+    if(is_string($v)&&preg_match('/^1[34]\d{2}[\/-]/D',$v))$v=jalali_to_gregorian_date($v);
     if(!is_string($v)||!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$v))throw new RuntimeException('تاریخ معتبر نیست.');
     [$y,$m,$d]=array_map('intval',explode('-',$v));
     if(!checkdate($m,$d,$y))throw new RuntimeException('تاریخ معتبر نیست.');

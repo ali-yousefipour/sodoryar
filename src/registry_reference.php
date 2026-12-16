@@ -15,7 +15,7 @@ function registry_reference_date(mixed $raw):?string {
     $v=registry_import_digits(trim((string)$raw));
     if($v==='')return null;
     if(preg_match('/^[0-9]{5}$/D',$v)&&(int)$v>=25569&&(int)$v<=73050)return (new DateTimeImmutable('1899-12-30'))->modify('+'.(int)$v.' days')->format('Y-m-d');
-    if(preg_match('/^1[34]\d{2}[\/-]/D',$v))$v=jalali_to_gregorian_date($v);
+    if(preg_match('/^1[34]\d{2}[\/-]/D',$v)){try{$v=jalali_to_gregorian_date($v);}catch(RuntimeException $e){throw new InvalidArgumentException('تاریخ شمسی نامعتبر',0,$e);}}
     $v=str_replace('/','-',$v);
     if(!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$v))throw new InvalidArgumentException('تاریخ نامعتبر');
     [$y,$m,$d]=array_map('intval',explode('-',$v));

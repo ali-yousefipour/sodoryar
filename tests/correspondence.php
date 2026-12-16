@@ -1,5 +1,7 @@
 <?php
 declare(strict_types=1);
+require __DIR__.'/../src/registry_import.php';
+require __DIR__.'/../src/localization.php';
 require __DIR__.'/../src/correspondence.php';
 function check(bool $ok,string $message):void{if(!$ok)throw new RuntimeException($message);}
 check(correspondence_scope_company('global')===null,'global scope');

@@ -48,7 +48,7 @@ function render_correspondence():void {
         }
         echo '<label>فوریت<select name="priority"><option value="normal">عادی</option><option value="urgent" '.(($d['priority']??'')==='urgent'?'selected':'').'>فوری</option></select></label><label>محرمانگی<select name="confidentiality"><option value="normal">عادی</option>';
         if(can('automation.view_confidential'))echo '<option value="confidential" '.(($d['confidentiality']??'')==='confidential'?'selected':'').'>محرمانه</option>';
-        echo '</select></label><label>مهلت پاسخ<input type="date" name="due_at" value="'.e($d['due_at']??'').'"></label><button>ذخیره پیش‌نویس</button></form></section>';
+        echo '</select></label><label>مهلت پاسخ (شمسی)<input name="due_at" placeholder="۱۴۰۵/۰۹/۳۰" value="'.e($d&&$d['due_at']?jalali_datetime($d['due_at'],true):'').'"></label><button>ذخیره پیش‌نویس</button></form></section>';
         if($d)correspondence_attachment_panel($d,$scope,$uid);
         if($d){echo '<section class="card"><h2>گردش تأیید</h2><p>تأییدکنندگان انتخابی به ترتیب فهرست اقدام می‌کنند. بدون انتخاب، نامه برای صدور آماده می‌شود.</p><form method="post">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'">';correspondence_select_users(array_filter($users,fn($u)=>(int)$u['id']!==$uid),'approvers');echo '<button name="action" value="submit">ارسال به گردش تأیید</button></form></section>';}
         return;
@@ -66,7 +66,7 @@ function render_correspondence():void {
         if($d['status']==='issued'&&can('automation.create'))echo '<a href="?page=correspondence&box=new&reply='.$id.'">پاسخ رسمی</a>';
         foreach(['archive'=>'بایگانی شخصی','trash'=>'حذف از کارتابل','restore'=>'بازیابی','star'=>'تغییر ستاره'] as $action=>$label)if(can(match($action){'archive'=>'automation.archive','trash'=>'automation.delete','restore'=>'automation.restore',default=>'automation.view'}))correspondence_button($id,$action,$label);
         if($d['status']==='issued'&&can('automation.refer')){
-            echo '<h3>ارجاع درون سازمانی</h3><form method="post">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'">';correspondence_select_users(array_filter(correspondence_user_options($scope),fn($u)=>(int)$u['id']!==$uid),'targets');echo '<label>دستور اقدام<input name="instruction" maxlength="1000" required></label><label>مهلت<input name="due_at" type="date"></label><button name="action" value="refer">ارجاع</button></form>';
+            echo '<h3>ارجاع درون سازمانی</h3><form method="post">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'">';correspondence_select_users(array_filter(correspondence_user_options($scope),fn($u)=>(int)$u['id']!==$uid),'targets');echo '<label>دستور اقدام<input name="instruction" maxlength="1000" required></label><label>مهلت (شمسی)<input name="due_at" placeholder="۱۴۰۵/۰۹/۳۰"></label><button name="action" value="refer">ارجاع</button></form>';
         }
         foreach(query('SELECT * FROM correspondence_referrals WHERE correspondence_id=? AND scope_key=? AND (from_user=? OR to_user=?) ORDER BY id DESC',[$id,$scope,$uid,$uid])->fetchAll() as $r){
             echo '<p>'.e($r['instruction']).' — '.($r['completed_at']?'انجام‌شده':'در انتظار اقدام').'</p>';
