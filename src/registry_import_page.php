@@ -20,11 +20,26 @@ function registry_import_post(string $action): never {
         $p=registry_mapping_preview_current($_SESSION['registry_import_preview']??null,'drivers');
         if(!is_array($p)||!hash_equals($p['token'],(string)($_POST['preview_token']??'')))throw new RuntimeException('پیش‌نمایش معتبر نیست.');
         if(($p['errors']??[])&&($_POST['accept_invalid']??'')!=='1')throw new RuntimeException('رد شدن ردیف‌های نامعتبر باید تأیید شود.');
-        if(config('REGISTRY_IMPORT_WORKER_ENABLED','0')==='1'){$id=registry_queue_submit('drivers',$p);registry_mapping_preview_delete($p);unset($_SESSION['registry_import_preview']);redirect('registry_import','در صف پردازش ثبت شد: '.fa_digits($id));}
+        if(config('REGISTRY_IMPORT_WORKER_ENABLED','0')==='1'){$id=registry_queue_submit('drivers',$p);registry_mapping_preview_delete($p);unset($_SESSION['registry_import_preview']);registry_import_result_redirect('drivers',$id,true);}
         $job=registry_import_apply($p);registry_mapping_preview_delete($p);unset($_SESSION['registry_import_preview']);
-        redirect('registry_import','ایمپورت با موفقیت ثبت شد. شماره عملیات: '.fa_digits((string)$job));
+        registry_import_result_redirect('drivers',$job,false);
     }
     throw new RuntimeException('عملیات ایمپورت نامعتبر است.');
+}
+function registry_import_result_redirect(string $kind,int $jobId,bool $queued):never {
+    $_SESSION['registry_import_result']=['kind'=>$kind,'job_id'=>$jobId,'queued'=>$queued,'expires'=>time()+300];
+    $target=$kind==='drivers'?'?page=registry_import':'?page=registry_reference&kind='.rawurlencode($kind);
+    header('Location: '.$target);exit;
+}
+function registry_import_take_result(string $kind):?array {
+    $result=$_SESSION['registry_import_result']??null;unset($_SESSION['registry_import_result']);
+    if(!is_array($result)||($result['kind']??null)!==$kind||(int)($result['expires']??0)<time())return null;
+    return $result;
+}
+function registry_import_completion_notice(?array $result):void {
+    if(!$result)return;
+    $title=!empty($result['queued'])?'درخواست در صف پردازش ثبت شد':'به‌روزرسانی با موفقیت ثبت شد';
+    echo '<section class="card sy-import-completion" role="status"><div><strong>'.e($title).'</strong><p>شماره عملیات: '.e(fa_digits((string)$result['job_id'])).(!empty($result['queued'])?' — وضعیت ادامه کار را در بخش صف پیگیری کنید.':' — نتیجه در سابقه بانک ثبت شد.').'</p></div></section>';
 }
 function registry_import_export(): void {
     require_permission('imports.execute');
@@ -39,17 +54,57 @@ function registry_import_export(): void {
         export_excel_xlsx('driver-import-errors',['ردیف','علت رد'],$rows);exit;
     }
 }
+function registry_import_kinds():array {
+    return ['drivers'=>'بانک اطلاعات تاکسیرانان']+REGISTRY_REFERENCE_LABELS;
+}
+function registry_import_stepper(int $current):void {
+    $steps=['انتخاب بانک و فایل','تطبیق ستون‌ها','اعتبارسنجی','پیش‌نمایش تغییرات','تأیید نهایی','نتیجه پردازش'];
+    echo '<nav class="sy-import-progress" aria-label="مراحل ورود اطلاعات"><ol>';
+    foreach($steps as $index=>$label){$number=$index+1;$state=$number===$current?'current':($number<$current?'complete':'upcoming');echo '<li class="sy-import-step is-'.e($state).'"'.($number===$current?' aria-current="step"':'').'><span class="sy-import-step__number">'.e(fa_digits((string)$number)).'</span><span class="sy-import-step__label">'.e($label).'</span></li>';}
+    echo '</ol></nav>';
+}
+function registry_import_upload_form(string $kind):void {
+    $labels=registry_import_kinds();if(!isset($labels[$kind]))throw new InvalidArgumentException('نوع اطلاعات نامعتبر است.');
+    $isDriver=$kind==='drivers';$label=$labels[$kind];$template=$isDriver?'?page=registry_import&amp;export=template':'?page=registry_reference&amp;kind='.e($kind).'&amp;export=template';
+    $target=$isDriver?'?page=registry_import':'?page=registry_reference&amp;kind='.e($kind);
+    $description=match($kind){'drivers'=>'به‌روزرسانی بانک مشترک تاکسیرانان','vehicles'=>'ثبت شناسه‌های خودرو و اطلاعات فنی','taxi_license'=>'به‌روزرسانی مشخصات پروانه تاکسیرانی','operation_license'=>'به‌روزرسانی پروانه بهره‌برداری','insurance'=>'ثبت و به‌روزرسانی اطلاعات بیمه','inspection'=>'ثبت و به‌روزرسانی معاینه فنی',default=>'بارگذاری فایل اطلاعات مرجع'};
+    static $referenceReady=null;
+    if(!$isDriver&&$referenceReady===null)$referenceReady=registry_reference_ready();
+    if(!$isDriver&&!$referenceReady){
+        echo '<div class="sy-import-row-form is-blocked"><div class="sy-import-row__dataset"><strong>'.e($label).'</strong><small>'.e($description).'</small></div><p class="sy-import-row__blocked" role="status">پس از اجرای مهاجرت ۰۴۲ فعال می‌شود.</p></div>';return;
+    }
+    if(!can('imports.execute')){
+        $href=$isDriver?'?page=registry_import#driverImportStatus':'?page=registry_reference&amp;kind='.e($kind);
+        echo '<div class="sy-import-row-form is-view-only"><div class="sy-import-row__dataset"><strong>'.e($label).'</strong><small>'.e($description).'</small></div><a class="button-link secondary" href="'.$href.'">مشاهده سابقه</a></div>';return;
+    }
+    echo '<form class="sy-import-row-form sy-import-form" method="post" action="'.$target.'" enctype="multipart/form-data">';
+    echo csrf_field().'<input type="hidden" name="action" value="preview">';if(!$isDriver)echo '<input type="hidden" name="kind" value="'.e($kind).'">';
+    echo '<div class="sy-import-row__dataset"><strong>'.e($label).'</strong><small>'.e($description).'</small><a class="sy-import-template" href="'.$template.'">دریافت قالب نمونه</a></div>';
+    echo '<label class="sy-import-reference">تاریخ مرجع<input name="reference_date" placeholder="۱۴۰۵/۰۹/۲۵" inputmode="numeric" maxlength="10" required></label>';
+    echo '<label class="sy-import-file"><span class="sy-import-file__button">انتخاب فایل</span><input class="sy-import-file__input" type="file" name="registry_file" accept=".xlsx,.csv" required><span class="sy-import-file__name" data-file-name>فایلی انتخاب نشده است</span></label>';
+    echo '<button class="sy-import-submit" type="submit">بارگذاری و ادامه</button><span class="sy-import-feedback" aria-live="polite"></span></form>';
+}
+function registry_import_upload_hub():void {
+    echo '<section class="card sy-import-hub"><div class="sy-import-hub__heading"><div><h2>انتخاب بانک و بارگذاری فایل</h2><p>برای هر بانک، فایل اکسل یا CSV و تاریخ مرجع را انتخاب کنید. پیش از ثبت نهایی، ستون‌ها و تغییرات در چند مرحله بررسی می‌شوند.</p></div><span class="sy-import-limit">حداکثر '.e(fa_digits(registry_import_row_limit())).' ردیف</span></div><div class="sy-import-list">';
+    foreach(registry_import_kinds() as $kind=>$label)registry_import_upload_form($kind);
+    echo '</div><p class="sy-import-security-note">اطلاعات فقط پس از اعتبارسنجی و تأیید شما وارد بانک مشترک می‌شود؛ حساب‌ها و گردش مالی شرکت‌ها تحت تأثیر قرار نمی‌گیرند.</p></section>';
+}
 function render_registry_import(): void {
     require_permission('imports.view');
-    echo '<section class="card"><div class="heading"><div><h1>ورود و به‌روزرسانی اطلاعات</h1><p class="muted">بانک مشترک تاکسیرانان؛ پرونده‌ها، وابستگی و حساب‌های شرکت‌ها تغییر نمی‌کنند.</p></div></div></section>';
-    echo '<section class="card"><nav>';foreach(REGISTRY_REFERENCE_LABELS as $key=>$label)echo '<a class="button-link secondary" href="?page=registry_reference&kind='.e($key).'">'.e($label).'</a> ';echo '</nav></section>';
-    if(!registry_import_ready()){echo '<div class="alert error">زیرساخت پایگاه داده آماده نیست؛ مهاجرت ۰۳۸ لازم است.</div>';return;}
+    echo '<section class="card sy-module-heading"><div><h1>ورود و به‌روزرسانی اطلاعات</h1><p class="muted">مرکز ورود اطلاعات تاکسیرانان، خودروها و مدارک مرجع</p></div></section>';
+    if(!registry_import_ready()){echo '<div class="alert error" role="alert">زیرساخت پایگاه داده آماده نیست؛ مهاجرت ۰۳۸ لازم است.</div>';return;}
     registry_mapping_cleanup_expired();
-    $last=query('SELECT j.*,c.name company_name FROM registry_import_state s JOIN registry_import_jobs j ON j.id=s.last_job_id LEFT JOIN companies c ON c.id=j.company_id WHERE s.dataset=?',['drivers'])->fetch();
-    echo '<section class="card"><h2>آخرین به‌روزرسانی موفق بانک تاکسیرانان</h2>';
+    $mapping=registry_mapping_current('drivers');
+    $p=registry_mapping_preview_current($_SESSION['registry_import_preview']??null,'drivers');
+    if(!$p)unset($_SESSION['registry_import_preview']);
+    $result=registry_import_take_result('drivers');
+    if(can('imports.execute')||$result)registry_import_stepper($result?6:($mapping?2:($p?4:1)));
+    registry_import_completion_notice($result);
+    $last=query('SELECT j.*,c.name company_name,u.full_name actor_name FROM registry_import_state s JOIN registry_import_jobs j ON j.id=s.last_job_id LEFT JOIN companies c ON c.id=j.company_id LEFT JOIN users u ON u.id=j.actor_id WHERE s.dataset=?',['drivers'])->fetch();
+    echo '<section class="card sy-import-latest" id="driverImportStatus"><h2>آخرین به‌روزرسانی بانک تاکسیرانان</h2>';
     if(!$last)echo '<p class="muted">هنوز ایمپورتی از این مرکز ثبت نشده است.</p>';
     else{
-        echo '<p>'.e(jalali_datetime($last['created_at'])).' — '.e($last['company_name']??'مدیریت کل').' | تاریخ مرجع: '.e(jalali_datetime($last['reference_date'],true)).'</p><div class="stats">';
+        echo '<p class="sy-import-latest__meta">'.e(jalali_datetime($last['created_at'])).' <span>شرکت: '.e($last['company_name']??'مدیریت کل').'</span><span>کاربر: '.e($last['actor_name']??'—').'</span><span>تاریخ مرجع: '.e(jalali_datetime($last['reference_date'],true)).'</span></p><div class="stats">';
         foreach(['processed'=>'پردازش‌شده','inserted_count'=>'جدید','updated_count'=>'به‌روزرسانی','unchanged_count'=>'بدون تغییر','invalid_count'=>'نامعتبر','duplicate_count'=>'تکراری'] as $f=>$label)echo '<article class="stat"><span>'.e($label).'</span><b>'.e(fa_digits($last[$f])).'</b></article>';
         echo '</div>';
     }
@@ -57,13 +112,10 @@ function render_registry_import(): void {
     registry_reversal_panel('drivers',$last?:null);
     registry_queue_panel('drivers');
     if(can('imports.execute')){
-        $p=registry_mapping_preview_current($_SESSION['registry_import_preview']??null,'drivers');
-        if(!$p)unset($_SESSION['registry_import_preview']);
-        if(registry_mapping_panel('drivers')){}
-        elseif(!$p){
-            echo '<section class="card"><h2>۱. بارگذاری فایل بانک تاکسیرانان</h2><p class="muted">قالب XLSX یا CSV با عنوان ستون فارسی؛ حداکثر ۵ مگابایت و '.e(fa_digits(registry_import_row_limit())).' ردیف.</p><a href="?page=registry_import&amp;export=template">دریافت قالب نمونه</a><form method="post" enctype="multipart/form-data" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="preview"><label>تاریخ مرجع اطلاعات (شمسی یا میلادی)<input name="reference_date" placeholder="۱۴۰۵/۰۹/۲۵" required maxlength="10"></label><label>فایل<input type="file" name="registry_file" accept=".xlsx,.csv" required></label><div class="wide"><button>اعتبارسنجی و پیش‌نمایش</button></div></form></section>';
-        }else{
-            echo '<section class="card"><h2>۳ و ۴. اعتبارسنجی و پیش‌نمایش تغییرات</h2><p>تاریخ مرجع: '.e(jalali_datetime($p['reference'],true)).'</p><div class="stats">';
+        if($mapping){echo '<section class="card sy-import-selected"><h2>بانک انتخاب‌شده: تاکسیرانان</h2><p>برای تغییر بانک، این مرحله را لغو کنید و از فهرست بانک‌ها انتخاب تازه‌ای انجام دهید.</p></section>';registry_mapping_panel('drivers');}
+        elseif(!$p){registry_import_upload_hub();}
+        else{
+            echo '<section class="card sy-import-preview"><h2>۴. پیش‌نمایش تغییرات بانک تاکسیرانان</h2><p>تاریخ مرجع: '.e(jalali_datetime($p['reference'],true)).'</p><div class="stats">';
             foreach(['new'=>'جدید','updated'=>'به‌روزرسانی','unchanged'=>'بدون تغییر'] as $f=>$label)echo '<article class="stat"><span>'.e($label).'</span><b>'.e(fa_digits($p['counts'][$f])).'</b></article>';
             echo '<article class="stat"><span>نامعتبر</span><b>'.e(fa_digits(count($p['errors']))).'</b></article><article class="stat"><span>تکراری</span><b>'.e(fa_digits($p['duplicate_count']??0)).'</b></article></div>';
             if($p['errors']){
@@ -75,7 +127,7 @@ function render_registry_import(): void {
             if($p['errors'])echo '<label><input type="checkbox" name="accept_invalid" value="1" required> فقط ردیف‌های معتبر ثبت شوند.</label>';
             echo '<button>۵. تأیید و ثبت بانک مشترک</button></form><form method="post">'.csrf_field().'<input type="hidden" name="action" value="cancel"><button class="secondary">انصراف</button></form></section>';
         }
-    }
+    }else{registry_import_upload_hub();}
     if(can('imports.history.view')){
         $ctx=registry_import_context();
         $where=is_super()?'':' WHERE j.company_id=?';

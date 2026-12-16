@@ -175,9 +175,10 @@ function registry_reference_post(string $action):never {
         $p=registry_mapping_preview_current($_SESSION['registry_reference_preview']??null,$kind);
         if(!$p||$p['kind']!==$kind||!hash_equals($p['token'],(string)($_POST['preview_token']??'')))throw new RuntimeException('پیش‌نمایش نامعتبر است.');
         if($p['errors']&&($_POST['accept_invalid']??'')!=='1')throw new RuntimeException('رد شدن ردیف‌های نامعتبر باید تأیید شود.');
-        if(config('REGISTRY_IMPORT_WORKER_ENABLED','0')==='1'){$id=registry_queue_submit($kind,$p);registry_mapping_preview_delete($p);$_SESSION['flash']='در صف پردازش ثبت شد: '.fa_digits($id);}
-        else{$id=registry_reference_apply($p);registry_mapping_preview_delete($p);$_SESSION['flash']='عملیات '.fa_digits($id).' ثبت شد.';}
+        if(config('REGISTRY_IMPORT_WORKER_ENABLED','0')==='1'){$id=registry_queue_submit($kind,$p);registry_mapping_preview_delete($p);$queued=true;}
+        else{$id=registry_reference_apply($p);registry_mapping_preview_delete($p);$queued=false;}
         unset($_SESSION['registry_reference_preview']);
+        registry_import_result_redirect($kind,$id,$queued);
     }else throw new RuntimeException('عملیات نامعتبر است.');
     header('Location: ?page=registry_reference&kind='.rawurlencode($kind));exit;
 }
@@ -193,25 +194,29 @@ function registry_reference_export():void {
 }
 function render_registry_reference():void {
     require_permission('imports.view');$kind=registry_reference_kind((string)($_GET['kind']??'vehicles'));
-    echo '<section class="card"><h1>ورود و به‌روزرسانی اطلاعات</h1><nav><a href="?page=registry_import">تاکسیرانان</a>';
-    foreach(REGISTRY_REFERENCE_LABELS as $key=>$label)echo ' | <a href="?page=registry_reference&kind='.e($key).'">'.e($label).'</a>';
-    echo '</nav></section>';
-    if(!registry_reference_ready()){echo '<p class="notice">مهاجرت ۰۴۲ لازم است.</p>';return;}
+    echo '<section class="card sy-module-heading"><div><h1>ورود و به‌روزرسانی اطلاعات</h1><p class="muted">'.e(REGISTRY_REFERENCE_LABELS[$kind]).' — بانک اطلاعات مرجع</p></div><a class="button-link secondary" href="?page=registry_import">انتخاب بانک دیگر</a></section>';
+    if(!registry_reference_ready()){echo '<p class="notice" role="alert">مهاجرت ۰۴۲ لازم است.</p>';return;}
     registry_mapping_cleanup_expired();
-    $last=query('SELECT j.*,c.name company_name FROM registry_import_state s JOIN registry_import_jobs j ON j.id=s.last_job_id LEFT JOIN companies c ON c.id=j.company_id WHERE s.dataset=?',[$kind])->fetch();
-    echo '<section class="card"><h2>'.e(REGISTRY_REFERENCE_LABELS[$kind]).'</h2><p>آخرین ایمپورت موفق: '.($last?e(jalali_datetime($last['created_at']).' — '.($last['company_name']??'مدیریت کل')):'ثبت نشده').'</p>';
-    if($last)foreach(['processed'=>'پردازش','inserted_count'=>'جدید','updated_count'=>'تغییر','unchanged_count'=>'بدون تغییر','invalid_count'=>'ردشده'] as $f=>$label)echo '<p>'.e($label).' : '.e(fa_digits($last[$f])).'</p>';
+    $mapping=registry_mapping_current($kind);
+    $p=registry_mapping_preview_current($_SESSION['registry_reference_preview']??null,$kind);
+    if(!$p)unset($_SESSION['registry_reference_preview']);
+    $result=registry_import_take_result($kind);
+    if(can('imports.execute')||$result)registry_import_stepper($result?6:($mapping?2:($p?4:1)));
+    registry_import_completion_notice($result);
+    $last=query('SELECT j.*,c.name company_name,u.full_name actor_name FROM registry_import_state s JOIN registry_import_jobs j ON j.id=s.last_job_id LEFT JOIN companies c ON c.id=j.company_id LEFT JOIN users u ON u.id=j.actor_id WHERE s.dataset=?',[$kind])->fetch();
+    echo '<section class="card sy-import-latest"><h2>'.e(REGISTRY_REFERENCE_LABELS[$kind]).'</h2><p class="sy-import-latest__meta"><strong>آخرین ایمپورت موفق:</strong> '.($last?e(jalali_datetime($last['created_at'])):'ثبت نشده').($last?' <span>شرکت: '.e($last['company_name']??'مدیریت کل').'</span><span>کاربر: '.e($last['actor_name']??'—').'</span><span>تاریخ مرجع: '.e(jalali_datetime($last['reference_date'],true)).'</span>':'').'</p>';
+    if($last){echo '<div class="stats">';foreach(['processed'=>'پردازش‌شده','inserted_count'=>'جدید','updated_count'=>'به‌روزرسانی','unchanged_count'=>'بدون تغییر','invalid_count'=>'نامعتبر','duplicate_count'=>'تکراری'] as $f=>$label)echo '<article class="stat"><span>'.e($label).'</span><b>'.e(fa_digits($last[$f])).'</b></article>';echo '</div>';}
     echo '</section>';
     registry_reversal_panel($kind,$last?:null);
     registry_queue_panel($kind);
     if(can('imports.execute')){
-        $p=registry_mapping_preview_current($_SESSION['registry_reference_preview']??null,$kind);
-        if(!$p)unset($_SESSION['registry_reference_preview']);
-        if(registry_mapping_panel($kind)){}
+        if($mapping){echo '<section class="card sy-import-selected"><h2>بانک انتخاب‌شده: '.e(REGISTRY_REFERENCE_LABELS[$kind]).'</h2><p>برای تغییر بانک، این مرحله را لغو کنید و از فهرست بانک‌ها انتخاب تازه‌ای انجام دهید.</p></section>';registry_mapping_panel($kind);}
         elseif(!$p||$p['kind']!==$kind||$p['context']!==registry_import_context()||$p['expires']<time()){
-            echo '<section class="card"><h2>بارگذاری و اعتبارسنجی</h2><p>برای خودرو و مدارک وابسته به خودرو VIN معتبر الزامی است. شماره پلاک به تنهایی هویت نیست.</p><a href="?page=registry_reference&kind='.e($kind).'&export=template">قالب نمونه اکسل</a><form method="post" enctype="multipart/form-data">'.csrf_field().'<input type="hidden" name="action" value="preview"><input type="hidden" name="kind" value="'.e($kind).'"><label>تاریخ مرجع<input name="reference_date" placeholder="۱۴۰۵/۰۹/۲۵" required></label><label>فایل<input type="file" name="registry_file" accept=".xlsx,.csv" required></label><button>پیش‌نمایش</button></form></section>';
+            echo '<section class="card sy-import-selected-form"><div class="sy-import-hub__heading"><div><h2>بارگذاری فایل '.e(REGISTRY_REFERENCE_LABELS[$kind]).'</h2><p>فایل و تاریخ مرجع را انتخاب کنید؛ تغییرات پیش از ثبت نهایی پیش‌نمایش داده می‌شوند.</p></div><a class="sy-import-template" href="?page=registry_reference&amp;kind='.e($kind).'&amp;export=template">دریافت قالب نمونه</a></div>';
+            if($kind==='vehicles'||in_array($kind,['taxi_license','operation_license','insurance','inspection'],true))echo '<p class="muted">برای خودرو و مدارک وابسته به خودرو، VIN معتبر الزامی است؛ شماره پلاک به‌تنهایی شناسه یکتا نیست.</p>';
+            if(can('imports.execute'))registry_import_upload_form($kind);else echo '<p class="notice" role="status">نمایش این بانک برای شما مجاز است؛ ثبت اطلاعات نیازمند مجوز اجرای ایمپورت است.</p>';echo '</section>';
         }else{
-            echo '<section class="card"><h2>۳ و ۴. اعتبارسنجی و پیش‌نمایش تغییرات</h2>';
+            echo '<section class="card sy-import-preview"><h2>۴. پیش‌نمایش تغییرات — '.e(REGISTRY_REFERENCE_LABELS[$kind]).'</h2>';
             foreach(['new'=>'جدید','updated'=>'به‌روزرسانی','unchanged'=>'بدون تغییر'] as $f=>$label)echo '<p>'.e($label).' : '.e(fa_digits($p['counts'][$f])).'</p>';
             echo '<p>نامعتبر: '.e(fa_digits(count($p['errors']))).' — تکراری: '.e(fa_digits($p['duplicate_count']??0)).'</p><div class="table-wrap"><table><thead><tr><th>شناسه</th><th>کد ملی</th><th>انقضا</th><th>وضعیت تاریخ</th></tr></thead><tbody>';
             foreach(array_slice($p['rows'],0,20,true) as $key=>$r)echo '<tr><td>'.e($key).'</td><td>'.e(fa_digits($r['national_code'])).'</td><td>'.e(jalali_datetime($r['expiry_date'],true)).'</td><td>'.e(['valid'=>'معتبر','missing'=>'فاقد تاریخ','invalid'=>'نامعتبر'][$r['expiry_quality']]).'</td></tr>';

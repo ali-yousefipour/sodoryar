@@ -89,12 +89,13 @@ function sms_render_line_options(array $catalog,array $chosen=[]):void {
 }
 function render_sms_center(int $company):void {
     sms_center_allowed();$actor=(int)user()['id'];
-    echo '<section class="card"><h1>مرکز ارسال پیامک</h1><p class="muted">پیش‌نمایش و تأیید مستقل، ارسال با حساب همین شرکت و پیگیری صف.</p></section>';
+    echo '<section class="card sy-module-heading"><div><h1>مرکز ارسال پیامک</h1><p class="muted">پیش‌نمایش و تأیید مستقل، ارسال با حساب همین شرکت و پیگیری صف.</p></div></section>';
     if(!sms_queue_ready()){echo '<div class="alert error">مهاجرت ۰۴۰ هنوز اجرا نشده است.</div>';return;}
     $s=sms_settings_public($company);$registryGlobal=sms_registry_global(sms_registry_policy($company));
     $scopeLabel=$registryGlobal?'کل بانک مرکزی رانندگان و مشتریان شرکت':'فقط مشتریان ثبت‌شده شرکت';
-    echo '<section class="card"><p>محدوده مخاطبان بانک رانندگان: '.e($scopeLabel).((can('sms.reports.view')||can('sms.send'))?' <a href="?page=sms_reports">گزارش پیامک‌ها</a>':'').'</p><p>حساب شرکت: '.e($s&&(int)$s['enabled']===1&&$s['connection_status']==='verified'?'فعال و تأییدشده':'آماده نیست').'</p><p class="muted">ارسال پس از تأیید در صف ثبت می‌شود. اجرای صف نیازمند فعال بودن Worker سرور است.</p>';
-    if(can('sms.settings.view'))echo '<a href="?page=sms_settings">تنظیمات حساب</a>';
+    $accountReady=$s&&(int)$s['enabled']===1&&$s['connection_status']==='verified';
+    echo '<section class="card sy-sms-status"><div class="sy-sms-status__summary"><div><span class="sy-sms-status__eyebrow">وضعیت سرویس شرکت</span><strong class="sy-sms-status__badge '.($accountReady?'is-ready':'is-warning').'">'.($accountReady?'فعال و تأییدشده':'آماده نیست').'</strong></div><p>'.($accountReady?'پس از پیش‌نمایش و تأیید، پیامک در صف همین شرکت ثبت می‌شود.':'برای فعال‌سازی ارسال، حساب همین شرکت را در تنظیمات تکمیل و تأیید کنید.').'</p></div><div class="sy-sms-status__meta"><span>مخاطبان مجاز: '.e($scopeLabel).'</span><span>ارسال از صف سرور انجام می‌شود.</span></div>';
+    if(can('sms.settings.view'))echo '<a class="button-link secondary" href="?page=sms_settings">تنظیمات حساب پیامک</a>';
     echo '</section>';
     $p=$_SESSION['sms_preview']??null;
     if($p&&($p['company']!==$company||$p['actor']!==$actor||$p['expires']<time())){unset($_SESSION['sms_preview']);$p=null;}
@@ -118,7 +119,7 @@ function render_sms_center(int $company):void {
         }
     }
     if($p){
-        echo '<section class="card"><h2>تأیید نهایی ارسال</h2><div class="stats"><article class="stat"><span>گیرندگان</span><b>'.e(fa_digits(count($p['recipients']))).'</b></article><article class="stat"><span>کل بخش‌ها</span><b>'.e(fa_digits($p['segments'])).'</b></article><article class="stat"><span>نامعتبر</span><b>'.e(fa_digits(count($p['errors']))).'</b></article></div><p>زمان ثبت برای ارسال: '.e(jalali_datetime($p['scheduled_at'])).' | حساب: شرکت جاری (شناسه '.e(fa_digits($company)).')</p><div class="table-wrap"><table><thead><tr><th>شماره همراه</th><th>مخاطب و مدرک</th><th>متن نهایی</th><th>کدگذاری</th><th>بخش</th></tr></thead><tbody>';
+        echo '<section class="card sy-sms-panel"><h2>تأیید نهایی ارسال</h2><div class="stats"><article class="stat"><span>گیرندگان</span><b>'.e(fa_digits(count($p['recipients']))).'</b></article><article class="stat"><span>کل بخش‌ها</span><b>'.e(fa_digits($p['segments'])).'</b></article><article class="stat"><span>نامعتبر</span><b>'.e(fa_digits(count($p['errors']))).'</b></article></div><p>زمان ثبت برای ارسال: '.e(jalali_datetime($p['scheduled_at'])).' | حساب: شرکت جاری (شناسه '.e(fa_digits($company)).')</p><div class="table-wrap"><table><thead><tr><th>شماره همراه</th><th>مخاطب و مدرک</th><th>متن نهایی</th><th>کدگذاری</th><th>بخش</th></tr></thead><tbody>';
         foreach($p['recipients'] as $r){$v=$r['display']??[];$meta=array_filter([$v['driver_name']??'',isset($v['national_code'])?fa_digits($v['national_code']):'',isset($v['vehicle_plate'])?fa_digits($v['vehicle_plate']):'',$v['line_name']??'',$v['document_type']??'',$v['document_number']??'',$v['expiry_date']??'',isset($v['last_sms'])?'آخرین ارسال: '.jalali_datetime($v['last_sms']):'']);echo '<tr><td>'.e(fa_digits($r['mobile'])).'</td><td>'.e(implode(' | ',$meta)).'</td><td>'.e($r['message']).'</td><td>'.e($r['encoding']).'</td><td>' .e(fa_digits($r['segments'])).'</td></tr>';}
         echo '</tbody></table></div><form method="post">'.csrf_field().'<input type="hidden" name="action" value="confirm"><input type="hidden" name="request_key" value="'.e($p['request_key']).'">';
         $estimate=sms_budget_estimate($company,(int)$p['segments']);
@@ -127,15 +128,23 @@ function render_sms_center(int $company):void {
         echo '<button>تأیید و ثبت در صف ارسال</button></form><form method="post">'.csrf_field().'<input type="hidden" name="action" value="discard"><button class="secondary">انصراف</button></form></section>';
     }else{
         $tab=(string)($_GET['tab']??'normal');
-        echo '<nav class="card sy-tabs" aria-label="مرکز پیامک"><a class="button-link secondary" href="?page=sms_center&amp;tab=normal">ارسال عادی</a><a class="button-link secondary" href="?page=sms_center&amp;tab=excel">لیست اکسل</a><a class="button-link secondary" href="?page=sms_center&amp;tab=templates">قالب‌ها</a><a class="button-link secondary" href="?page=sms_center&amp;tab=history">سوابق</a></nav>';
-        if(can('sms.send')&&can('customers.view')){echo '<nav class="card sy-tabs">';foreach(REGISTRY_REFERENCE_LABELS as $key=>$label)if($key!=='vehicles')echo '<a class="button-link secondary" href="?page=sms_center&tab='.e($key).'">'.e($label).'</a> ';echo '</nav>';}
-        if(can('sms.reminders.manage')&&can('customers.view'))echo '<p><a class="button-link secondary" href="?page=sms_center&tab=reminders">یادآوری خودکار مدارک</a></p>';
+        $smsTabLink=static function(string $label,string $key)use($tab):string{return '<a class="sy-sms-nav__link'.($tab===$key?' is-active':'').'" href="?page=sms_center&amp;tab='.e($key).'"'.($tab===$key?' aria-current="page"':'').'>'.e($label).'</a>';};
+        echo '<nav class="card sy-sms-nav" aria-label="بخش‌های مرکز پیامک"><div class="sy-sms-nav__primary"><span class="sy-sms-nav__group-title">ارسال پیامک</span><div class="sy-sms-nav__links">'.$smsTabLink('ارسال عادی','normal').$smsTabLink('لیست اکسل','excel');
+        if(can('sms.send')&&can('customers.view'))foreach(REGISTRY_REFERENCE_LABELS as $key=>$label)if($key!=='vehicles')echo $smsTabLink($label,$key);
+        echo '</div></div><div class="sy-sms-nav__secondary"><span class="sy-sms-nav__group-title">مدیریت و پیگیری</span><div class="sy-sms-nav__links">';
+        if(can('sms.templates.manage'))echo $smsTabLink('قالب‌ها','templates');
+        echo $smsTabLink('سوابق و صف','history');
+        if(can('sms.reports.view')||can('sms.send'))echo '<a class="sy-sms-nav__link" href="?page=sms_reports">گزارش‌ها</a>';
+        if(can('sms.reminders.manage')&&can('customers.view'))echo $smsTabLink('یادآوری خودکار','reminders');
+        if(can('sms.settings.view'))echo '<a class="sy-sms-nav__link" href="?page=sms_settings">تنظیمات حساب</a>';
+        if(can('sms.settings.manage'))echo $smsTabLink('ارسال آزمایشی','test');
+        echo '</div></div></nav>';
         if($tab==='reminders'){render_sms_reminders($company);}
         elseif(can('sms.settings.manage')&&$tab==='test'){
             echo '<section class="card"><h2>ارسال پیامک آزمایشی</h2><form method="post" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="preview"><input type="hidden" name="kind" value="test"><label>شماره همراه آزمایشی<input name="numbers" required inputmode="tel" dir="ltr"></label><div class="wide"><button>پیش‌نمایش پیامک آزمایشی</button></div></form></section>';
         }elseif(can('sms.send')&&(in_array($tab,['normal','excel'],true)||(can('customers.view')&&in_array($tab,['taxi_license','operation_license','insurance','inspection'],true)))){
             $templates=query('SELECT id,title FROM sms_templates WHERE company_id=? AND archived_at IS NULL ORDER BY title LIMIT 100',[$company])->fetchAll();
-            echo '<section class="card"><h2>'.($tab==='normal'?'ارسال پیامک عادی':($tab==='excel'?'ارسال به فهرست Excel / CSV':e(REGISTRY_REFERENCE_LABELS[$tab]))).'</h2><form method="post" enctype="multipart/form-data" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="preview"><input type="hidden" name="kind" value="'.e($tab).'"><label class="wide">عنوان عملیات<input name="title" maxlength="160" required></label>';
+            echo '<section class="card sy-sms-panel"><h2>'.($tab==='normal'?'ارسال پیامک عادی':($tab==='excel'?'ارسال با فایل اکسل یا CSV':e(REGISTRY_REFERENCE_LABELS[$tab]))).'</h2><form method="post" enctype="multipart/form-data" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="preview"><input type="hidden" name="kind" value="'.e($tab).'"><label class="wide">عنوان عملیات<input name="title" maxlength="160" required></label>';
             if($tab==='excel')echo '<label class="wide">فایل گیرندگان<input type="file" name="sms_file" accept=".xlsx,.csv" required><a href="?page=sms_center&amp;export=template">قالب نمونه</a></label>';
             elseif(isset(REGISTRY_REFERENCE_LABELS[$tab])){
                 echo '<label>وضعیت مدرک<select name="document_status">';
@@ -168,7 +177,7 @@ function render_sms_center(int $company):void {
     }
     $scope=can('sms.reports.view')?'':' AND actor_id=?';
     $campaigns=query('SELECT id,title,kind,recipient_count,segment_count,scheduled_at,created_at FROM sms_campaigns WHERE company_id=?'.$scope.' ORDER BY id DESC LIMIT 50',can('sms.reports.view')?[$company]:[$company,$actor])->fetchAll();
-    echo '<section class="card"><h2>سوابق اخیر و وضعیت ارسال</h2><div class="table-wrap"><table><thead><tr><th>عملیات</th><th>عنوان</th><th>زمان برنامه‌ریزی</th><th>گیرنده / بخش</th><th>وضعیت‌ها</th><th>عملیات</th></tr></thead><tbody>';
+    echo '<section class="card sy-sms-history" id="smsHistory"><h2>سوابق اخیر و وضعیت صف ارسال</h2><p class="muted">وضعیت هر پیام از صف و پاسخ ارائه‌دهنده نمایش داده می‌شود.</p><div class="table-wrap"><table><thead><tr><th>عملیات</th><th>عنوان</th><th>زمان برنامه‌ریزی</th><th>گیرنده / بخش</th><th>وضعیت‌ها</th><th>عملیات</th></tr></thead><tbody>';
     $statusMap=[];$retryableMap=[];$labels=sms_status_labels();$recoveryReady=sms_recovery_ready();
     if($campaigns){$ids=array_column($campaigns,'id');$retryExpr=$recoveryReady?",SUM(status='failed' AND failure_stage='preflight' AND send_attempted_at IS NULL) retryable":'';foreach(query('SELECT campaign_id,status,COUNT(*) n'.$retryExpr.' FROM sms_queue WHERE company_id=? AND campaign_id IN ('.implode(',',array_fill(0,count($ids),'?')).') GROUP BY campaign_id,status',[$company,...$ids])->fetchAll() as $r){$statusMap[$r['campaign_id']][$r['status']]=$r['n'];if($r['status']==='failed'&&$recoveryReady)$retryableMap[$r['campaign_id']]=(int)$r['retryable'];}}
     foreach($campaigns as $c){

@@ -121,19 +121,20 @@ function render_sms_reminders(int $company):void {
     if(!sms_reminders_ready()){echo '<p class="notice">مهاجرت ۰۴۵ لازم است.</p>';return;}
     $templates=query('SELECT id,title FROM sms_templates WHERE company_id=? AND archived_at IS NULL ORDER BY title LIMIT 100',[$company])->fetchAll();
     $lines=sms_line_catalog($company);
-    echo '<section class="card"><h2>قوانین یادآوری خودکار مدارک</h2><p>پیش‌فرض غیرفعال است. برای هر فاصله زمانی قانون مستقل تعریف کنید؛ عدد مثبت قبل از انقضا، صفر روز انقضا و عدد منفی پس از انقضا. ارسال فقط پس از فعال‌سازی صریح و اجرای Worker مجاز خواهد بود.</p>';
+    echo '<section class="card sy-reminders"><div class="sy-reminders__intro"><div><h2>قوانین یادآوری خودکار مدارک</h2><p>برای هر نوع مدرک، زمان‌بندی و سقف مستقل تعیین کنید. ارسال خودکار فقط پس از فعال‌سازی صریح و اجرای صف سرور انجام می‌شود.</p></div><span class="sy-reminders__status">فعال‌سازی با تأیید صریح</span></div><p class="sy-reminders__hint">عدد مثبت یعنی روزهای پیش از انقضا، صفر یعنی روز انقضا و عدد منفی یعنی روزهای پس از انقضا.</p>';
     $rules=query('SELECT r.*,COALESCE(p.minimum_gap_days,1) minimum_gap_days FROM sms_reminder_rules r LEFT JOIN sms_reminder_policy p ON p.rule_id=r.id WHERE r.company_id=? ORDER BY r.id DESC LIMIT 100',[$company])->fetchAll();
     array_unshift($rules,['id'=>0,'kind'=>'taxi_license','days_before'=>7,'send_time'=>'09:00:00','template_id'=>0,'line_filter'=>'[]','daily_limit'=>100,'minimum_gap_days'=>1,'enabled'=>0]);
+    echo '<div class="sy-reminder-list">';
     foreach($rules as $rule){
-        echo '<form method="post" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="save_reminder"><input type="hidden" name="rule_id" value="'.(int)$rule['id'].'"><h3 class="wide">'.($rule['id']?'قانون '.e(fa_digits($rule['id'])):'قانون جدید').'</h3><label>نوع مدرک<select name="kind">';
+        echo '<form method="post" class="form-grid sy-reminder-rule">'.csrf_field().'<input type="hidden" name="action" value="save_reminder"><input type="hidden" name="rule_id" value="'.(int)$rule['id'].'"><h3 class="wide">'.($rule['id']?'قانون '.e(fa_digits($rule['id'])):'قانون جدید').'</h3><label>نوع مدرک<select name="kind">';
         foreach(REGISTRY_REFERENCE_LABELS as $key=>$label)if($key!=='vehicles')echo '<option value="'.e($key).'" '.($key===$rule['kind']?'selected':'').'>'.e($label).'</option>';
         echo '</select></label><label>روز نسبت به انقضا<input name="days_before" inputmode="numeric" required value="'.e(fa_digits($rule['days_before'])).'"></label><label>ساعت تهران<input name="send_time" required value="'.e(substr($rule['send_time'],0,5)).'"></label><label>سقف روزانه (۱ تا ۵۰۰)<input name="daily_limit" inputmode="numeric" required value="'.e(fa_digits($rule['daily_limit'])).'"></label><label>فاصله بین پیامک‌های همین نوع مدرک (روز)<input name="minimum_gap_days" inputmode="numeric" required value="'.e(fa_digits($rule['minimum_gap_days'])).'"></label><label>قالب<select name="template_id" required><option value="">انتخاب کنید</option>';
         foreach($templates as $t)echo '<option value="'.(int)$t['id'].'" '.((int)$t['id']===(int)$rule['template_id']?'selected':'').'>'.e($t['title']).'</option>';
-        echo '</select></label><label>خطوط (خالی: همه خطوط مجاز)<select multiple size="5" name="lines[]">';
+        echo '</select></label><label class="wide">خطوط مجاز (اختیاری؛ خالی یعنی همه خطوط مجاز)<select multiple size="5" name="lines[]">';
         $chosen=json_decode($rule['line_filter'],true)?:[];
         sms_render_line_options($lines,$chosen);
-        echo '</select><small>محدوده ارسال بر اساس دسترسی تعیین‌شده توسط مدیر کل است؛ پس از تغییر دسترسی، قانون باید دوباره تأیید و فعال شود.</small></label><label><input type="checkbox" name="enabled" value="1" '.($rule['enabled']?'checked':'').'> فعال</label><label><input type="checkbox" name="confirm_enable" value="1"> ارسال خودکار با حساب شرکت را تأیید می‌کنم.</label><button>ذخیره قانون</button></form>';
+        echo '</select><small>فقط خطوط مجاز شرکت قابل انتخاب‌اند. پس از تغییر دسترسی خطوط، قانون باید دوباره تأیید و فعال شود.</small></label><fieldset class="sy-reminder-activation wide"><legend>کنترل فعال‌سازی</legend><label><input type="checkbox" name="enabled" value="1" '.($rule['enabled']?'checked':'').'> این قانون فعال باشد</label><label><input type="checkbox" name="confirm_enable" value="1"> ارسال خودکار با حساب پیامک همین شرکت را تأیید می‌کنم</label></fieldset><div class="wide sy-reminder-actions"><button>ذخیره قانون</button></div></form>';
         if($rule['id']&&$rule['enabled'])echo '<form method="post">'.csrf_field().'<input type="hidden" name="rule_id" value="'.(int)$rule['id'].'"><button name="action" value="disable_reminder">غیرفعال کردن فوری</button></form>';
     }
-    echo '</section>';
+    echo '</div></section>';
 }
