@@ -1,4 +1,29 @@
 'use strict';
+document.querySelectorAll('[data-correspondence-recipient-list]').forEach(function (select) {
+  const fieldset=select.closest('fieldset'), search=fieldset?.querySelector('[data-correspondence-recipient-search]'), status=fieldset?.querySelector('.correspondence-recipient-count');
+  const confidentiality=select.form?.querySelector('[data-correspondence-confidentiality]');
+  if(!search||!status)return;
+  const format=function(value){return new Intl.NumberFormat('fa-IR').format(value);};
+  const normalize=function(value){return value.toLocaleLowerCase('fa-IR').replace(/[يى]/g,'ی').replace(/ك/g,'ک').trim();};
+  function update(){
+    const term=normalize(search.value), confidential=confidentiality?.value==='confidential';
+    let visible=0, selected=0, blocked=0;
+    Array.from(select.options).forEach(function(option){
+      const allowed=!confidential||option.dataset.confidential==='1';
+      const matches=!term||normalize(option.textContent||'').includes(term);
+      const show=(matches&&allowed)||option.selected;
+      option.hidden=!show;
+      if(show)visible++;
+      if(option.selected){selected++;if(!allowed)blocked++;}
+    });
+    status.textContent=selected?format(selected)+' گیرنده انتخاب شده · '+format(visible)+' گزینه نمایش داده می‌شود':format(visible)+' گزینه در فهرست';
+    if(blocked)status.textContent+=' · برای نامه محرمانه، گیرنده‌های انتخاب‌شده باید مجوز محرمانگی داشته باشند.';
+  }
+  search.addEventListener('input',update);
+  select.addEventListener('change',update);
+  confidentiality?.addEventListener('change',update);
+  update();
+});
 document.querySelectorAll('[data-letter-editor]').forEach(function (root) {
   const edit=root.querySelector('[data-letter-content]'), plain=root.querySelector('[data-letter-plain]'), html=root.querySelector('[data-letter-html]');
   if(!edit||!plain||!html||!root.closest('form'))return;

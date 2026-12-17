@@ -9,25 +9,50 @@ function correspondence_select_users(array $users,string $name,bool $multiple=tr
     foreach($users as $u)echo '<option value="'.(int)$u['id'].'" '.(in_array((int)$u['id'],$selected,true)?'selected':'').'>'.e($u['full_name']).'</option>';
     echo '</select>';
 }
+function correspondence_composer_access_map(array $users):array {
+    $ids=array_values(array_unique(array_filter(array_map(static fn($u)=>(int)($u['id']??0),$users),static fn($id)=>$id>0)));
+    if(!$ids)return [];
+    $roleJoin='';$roleSelect='0 role_view,0 role_receive,0 role_confidential';
+    if(company_roles_ready()){
+        $roleJoin=' LEFT JOIN user_role_assignments a ON a.user_id=u.id AND a.company_id=u.company_id LEFT JOIN company_roles r ON r.id=a.role_id AND r.company_id=a.company_id AND r.is_active=1 LEFT JOIN company_role_permissions rp ON rp.role_id=r.id AND rp.company_id=r.company_id AND rp.permission_key IN (\'automation.view\',\'automation.receive\',\'automation.view_confidential\')';
+        $roleSelect="MAX(rp.permission_key='automation.view') role_view,MAX(rp.permission_key='automation.receive') role_receive,MAX(rp.permission_key='automation.view_confidential') role_confidential";
+    }
+    $marks=implode(',',array_fill(0,count($ids),'?'));
+    $rows=query("SELECT u.id,u.company_id,u.role,c.is_active company_active,MAX(up.permission_key='automation.view') direct_view,MAX(up.permission_key='automation.receive') direct_receive,MAX(up.permission_key='automation.view_confidential') direct_confidential,".$roleSelect." FROM users u LEFT JOIN companies c ON c.id=u.company_id LEFT JOIN user_permissions up ON up.user_id=u.id AND up.permission_key IN ('automation.view','automation.receive','automation.view_confidential')".$roleJoin.' WHERE u.id IN ('.$marks.') AND u.is_active=1 GROUP BY u.id,u.company_id,u.role,c.is_active',$ids)->fetchAll();
+    $out=[];
+    foreach($rows as $row){
+        $companyId=$row['company_id']===null?null:(int)$row['company_id'];$role=(string)$row['role'];$active=$companyId===null||((int)$row['company_active']===1);
+        $view=(int)($row['direct_view']??0)===1||(int)($row['role_view']??0)===1;
+        $receive=$role==='company_admin'||($role==='operator'&&$view&&((int)($row['direct_receive']??0)===1||(int)($row['role_receive']??0)===1));
+        if($role==='superadmin')$receive=true;
+        $confidential=$role==='company_admin'||$role==='superadmin'||($receive&&$view&&((int)($row['direct_confidential']??0)===1||(int)($row['role_confidential']??0)===1));
+        $out[(int)$row['id']]=['company_id'=>$companyId,'role'=>$role,'active'=>$active,'receive'=>$active&&$receive,'confidential'=>$active&&$confidential];
+    }
+    return $out;
+}
 function correspondence_button(int $id,string $action,string $label):void {
-    echo '<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'"><button name="action" value="'.e($action).'">'.e($label).'</button></form>';
+    echo '<form method="post" class="inline-form correspondence-inline-action">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'"><button class="'.($action==='issue'?'':'secondary').'" name="action" value="'.e($action).'">'.e($label).'</button></form>';
 }
 function render_correspondence():void {
     require_permission('automation.view');
     if(!correspondence_ready()){echo '<section class="card sy-module-heading"><div><h1>اتوماسیون اداری</h1><p class="muted">مدیریت نامه‌ها و گردش مکاتبات</p></div></section><p class="notice" role="alert">برای فعال شدن اتوماسیون، مهاجرت ۰۴۱ باید اجرا شود.</p>';return;}
-    [$scope,$uid]=correspondence_context();$id=(int)($_GET['id']??0);$view=(string)($_GET['box']??'inbox');
+    [$scope,$uid]=correspondence_context();$id=(int)($_GET['id']??0);$view=(string)($_GET['box']??'inbox');$summary=correspondence_summary($scope,$uid);
     $labels=['draft'=>'پیش‌نویس','pending'=>'در انتظار تأیید','approved'=>'آماده صدور','issued'=>'صادرشده','voided'=>'باطل'];
-    echo '<section class="card sy-module-heading"><div><h1>اتوماسیون اداری</h1><p class="muted">نامه‌ها، ارجاع‌ها و پیگیری اقدامات در کارتابل سازمانی</p></div>';
-    if(can('automation.create'))echo '<a class="button-link" href="?page=correspondence&amp;box=new">نامه جدید</a>';
+    echo '<section class="card sy-module-heading correspondence-hero"><div class="correspondence-hero__identity"><span class="correspondence-hero__icon" aria-hidden="true">✉</span><div><span class="correspondence-eyebrow">گردش مکاتبات و پیگیری سازمانی</span><h1>اتوماسیون اداری</h1><p class="muted">نامه‌ها را ثبت کنید، برای اقدام ارجاع دهید و مسیر هر مکاتبه را دنبال کنید.</p></div></div><div class="correspondence-hero__actions">';
+    echo '<a class="button-link secondary" href="?page=correspondence&amp;box=dashboard">نمای کلی</a>';
+    if(can('automation.create'))echo '<a class="button-link" href="?page=correspondence&amp;box=new">+ نامه جدید</a>';
+    echo '</div>';
+    if((int)($summary['unread']??0)>0)echo '<p class="correspondence-hero__notice"><span aria-hidden="true">●</span> '.e(fa_digits((int)$summary['unread'])).' مورد خوانده‌نشده در کارتابل شماست.</p>';
     echo '</section>';
     $navGroups=['کارتابل'=>[
-        'inbox'=>['کارتابل','?page=correspondence'],'sent'=>['صادره','?page=correspondence&amp;box=sent'],'unread'=>['خوانده‌نشده','?page=correspondence&amp;box=unread'],'pending'=>['در انتظار تأیید','?page=correspondence&amp;box=pending'],'drafts'=>['پیش‌نویس‌ها','?page=correspondence&amp;box=drafts'],'actions'=>['در انتظار اقدام','?page=correspondence&amp;box=actions'],'overdue'=>['معوق','?page=correspondence&amp;box=overdue'],'urgent'=>['فوری','?page=correspondence&amp;box=urgent'],'starred'=>['ستاره‌دار','?page=correspondence&amp;box=starred']],
+        'inbox'=>['کارتابل','?page=correspondence'],'sent'=>['صادره','?page=correspondence&amp;box=sent'],'unread'=>['خوانده‌نشده','?page=correspondence&amp;box=unread'],'pending'=>['در انتظار تأیید','?page=correspondence&amp;box=pending'],'drafts'=>['پیش‌نویس‌ها','?page=correspondence&amp;box=drafts'],'actions'=>['در انتظار اقدام','?page=correspondence&amp;box=actions'],'overdue'=>['معوق','?page=correspondence&amp;box=overdue'],'urgent'=>['فوری','?page=correspondence&amp;box=urgent'],'starred'=>['ستاره‌دار','?page=correspondence&amp;box=starred'],'search'=>['جست‌وجوی نامه','?page=correspondence&amp;box=search']],
         'بایگانی و پیگیری'=>['archive'=>['بایگانی','?page=correspondence&amp;box=archive'],'organization_archive'=>['بایگانی سازمانی','?page=correspondence&amp;box=organization_archive'],'trash'=>['سطل زباله','?page=correspondence&amp;box=trash'],'notifications'=>['اعلان‌ها','?page=correspondence&amp;box=notifications']],
         'گزارش و تنظیمات'=>['dashboard'=>['داشبورد','?page=correspondence&amp;box=dashboard'],'verify'=>['استعلام اصالت','?page=correspondence&amp;box=verify']]];
     if(can('automation.manage_registry'))$navGroups['گزارش و تنظیمات']['registry']=['تنظیمات دبیرخانه','?page=correspondence&amp;box=registry'];
     if(can('automation.manage_organization'))$navGroups['گزارش و تنظیمات']['organization']=['ساختار سازمانی','?page=correspondence&amp;box=organization'];
+    $navBadges=['unread'=>(int)($summary['unread']??0),'pending'=>(int)($summary['pending']??0)+(int)($summary['approved']??0),'drafts'=>(int)($summary['drafts']??0),'actions'=>(int)($summary['open_count']??0),'overdue'=>(int)($summary['overdue']??0),'urgent'=>(int)($summary['urgent']??0)];
     echo '<nav class="card correspondence-nav" aria-label="بخش‌های اتوماسیون">';
-    foreach($navGroups as $group=>$links){echo '<div class="correspondence-nav__group"><span class="correspondence-nav__label">'.e($group).'</span><div class="correspondence-nav__links">';foreach($links as $key=>[$label,$href])echo '<a class="correspondence-nav__link" href="'.$href.'"'.($view===$key?' aria-current="page"':'').'>'.e($label).'</a>';echo '</div></div>';}
+    foreach($navGroups as $group=>$links){echo '<div class="correspondence-nav__group"><span class="correspondence-nav__label">'.e($group).'</span><div class="correspondence-nav__links">';foreach($links as $key=>[$label,$href]){$badge=$navBadges[$key]??0;$current=$view===$key;echo '<a class="correspondence-nav__link" href="'.$href.'"'.($current?' aria-current="page"':'').' aria-label="'.e($label.($badge>0?'، '.$badge.' مورد':'')).'"><span>'.e($label).'</span>'.($badge>0?'<span class="correspondence-nav__badge">'.e(fa_digits($badge)).'</span>':'').'</a>';}echo '</div></div>';}
     echo '</nav>';
     if($view==='organization_archive'){correspondence_archive_render($scope,$uid);return;}
     if($view==='verify'){
@@ -39,7 +64,7 @@ function render_correspondence():void {
     }
     if($view==='notifications'){correspondence_notice_render($scope,$uid);return;}
     if($view==='organization'){correspondence_org_render($scope);return;}
-    if($view==='dashboard'){correspondence_render_summary($scope,$uid);return;}
+    if($view==='dashboard'){correspondence_render_summary($scope,$uid,$summary);return;}
     if($view==='registry'){
         require_permission('automation.manage_registry');$users=correspondence_user_options($scope);$r=query('SELECT * FROM correspondence_registries WHERE scope_key=?',[$scope])->fetch();
         echo '<section class="card"><h2>دبیرخانه</h2><form method="post">'.csrf_field().'<input type="hidden" name="action" value="registry"><label>مسئول دریافت نامه بین‌شرکتی';
@@ -51,23 +76,45 @@ function render_correspondence():void {
     }
     if($view==='new'||($d&&$d['status']==='draft'&&(int)$d['created_by']===$uid&&$d['sender_scope']===$scope)){
         require_permission('automation.create');
-        $users=correspondence_user_options($scope);$options=[];
-        if(can('automation.send_internal'))foreach($users as $u)$options['u:'.$u['id']]=$u['full_name'];
+        $formPost=$_SERVER['REQUEST_METHOD']==='POST'&&($_POST['action']??'')==='save'?$_POST:[];
+        $users=correspondence_user_options($scope);$options=[];$externalCompanies=[];$globalDesk=0;
+        if(can('automation.send_external')){$externalCompanies=query("SELECT c.id,c.name,r.desk_user_id FROM companies c JOIN correspondence_registries r ON r.scope_key=CONCAT('c:',c.id) WHERE c.is_active=1 ORDER BY c.name")->fetchAll();$globalDesk=(int)query("SELECT desk_user_id FROM correspondence_registries WHERE scope_key='global'")->fetchColumn();}
+        $deskUsers=array_map(static fn($c)=>['id'=>(int)$c['desk_user_id']],$externalCompanies);if($globalDesk)$deskUsers[]=['id'=>$globalDesk];
+        $recipientAccess=correspondence_composer_access_map(array_merge($users,$deskUsers));
+        if(can('automation.send_internal'))foreach($users as $u){
+            $recipientId=(int)$u['id'];$access=$recipientAccess[$recipientId]??null;
+            $sameScope=$scope==='global'?($access&&$access['role']==='superadmin'):($access&&(int)($access['company_id']??0)===(int)correspondence_scope_company($scope));
+            if($sameScope&&$access['receive'])$options['u:'.$recipientId]=['label'=>$u['full_name'],'confidential'=>$access['confidential']];
+        }
         if(can('automation.send_external')){
-            foreach(query("SELECT c.id,c.name FROM companies c JOIN correspondence_registries r ON r.scope_key=CONCAT('c:',c.id) WHERE c.is_active=1 ORDER BY c.name")->fetchAll() as $c)if('c:'.$c['id']!==$scope)$options['s:c:'.$c['id']]='دبیرخانه '.$c['name'];
-            if($scope!=='global'&&query("SELECT 1 FROM correspondence_registries WHERE scope_key='global'")->fetchColumn())$options['s:global']='دبیرخانه مدیریت کل';
+            foreach($externalCompanies as $c){
+                $dest='c:'.$c['id'];$recipientId=(int)$c['desk_user_id'];$access=$recipientAccess[$recipientId]??null;
+                if($dest!==$scope&&$access&&(int)($access['company_id']??0)===(int)$c['id']&&$access['receive'])$options['s:'.$dest]=['label'=>'دبیرخانه '.$c['name'],'confidential'=>$access['confidential']];
+            }
+            $globalAccess=$recipientAccess[$globalDesk]??null;
+            if($scope!=='global'&&$globalDesk&&$globalAccess&&$globalAccess['role']==='superadmin'&&$globalAccess['receive'])$options['s:global']=['label'=>'دبیرخانه مدیریت کل','confidential'=>$globalAccess['confidential']];
         }
         $selected=['to'=>[],'cc'=>[]];
-        if($d)foreach(query('SELECT * FROM correspondence_recipients WHERE correspondence_id=?',[$id])->fetchAll() as $r)$selected[$r['recipient_kind']][]=$r['recipient_scope']===$scope?'u:'.$r['recipient_user_id']:'s:'.$r['recipient_scope'];
-        echo '<section class="card"><h2>'.($d?'ویرایش پیش‌نویس':'نامه جدید').'</h2><form method="post">'.csrf_field().'<input type="hidden" name="action" value="save"><input type="hidden" name="id" value="'.($d?$id:0).'"><input type="hidden" name="revision" value="'.(int)($d['revision']??0).'"><input type="hidden" name="related_id" value="'.(int)($d['related_id']??$_GET['reply']??0).'"><label>موضوع<input name="subject" maxlength="250" required value="'.e($d['subject']??'').'"></label>';correspondence_rich_editor($d);
+        if($formPost){
+            foreach(['to','cc'] as $field)if(is_array($formPost[$field]??null))$selected[$field]=array_values(array_filter($formPost[$field],'is_string'));
+        }elseif($d)foreach(query('SELECT * FROM correspondence_recipients WHERE correspondence_id=?',[$id])->fetchAll() as $r)$selected[$r['recipient_kind']][]=$r['recipient_scope']===$scope?'u:'.$r['recipient_user_id']:'s:'.$r['recipient_scope'];
+        foreach(['to','cc'] as $field)foreach($selected[$field] as $value)if(!isset($options[$value]))$options[$value]=['label'=>'گیرنده ثبت‌شده؛ اکنون در دسترس نیست','confidential'=>false];
+        $subject=(string)($formPost['subject']??$d['subject']??'');$priority=(string)($formPost['priority']??$d['priority']??'normal');$confidentiality=(string)($formPost['confidentiality']??$d['confidentiality']??'normal');
+        if(!in_array($priority,['normal','urgent'],true))$priority='normal';
+        if(!in_array($confidentiality,['normal','confidential'],true)||($confidentiality==='confidential'&&!can('automation.view_confidential')))$confidentiality='normal';
+        $dueValue=(string)($formPost['due_at']??($d&&$d['due_at']?jalali_datetime($d['due_at'],true):''));
+        echo '<section class="card correspondence-compose-card"><div class="correspondence-section-heading"><div><span class="correspondence-eyebrow">'.($d?'پیش‌نویس':'شروع مکاتبه').'</span><h2>'.($d?'ویرایش پیش‌نویس':'نامه جدید').'</h2></div><p class="muted">پیش از ارسال، گیرنده و سطح محرمانگی را بررسی کنید. ذخیره، نامه را هنوز به گردش نمی‌فرستد.</p></div><form method="post" class="correspondence-compose-form">'.csrf_field().'<input type="hidden" name="action" value="save"><input type="hidden" name="id" value="'.($d?$id:0).'"><input type="hidden" name="revision" value="'.(int)($d['revision']??0).'"><input type="hidden" name="related_id" value="'.(int)($d['related_id']??$_GET['reply']??0).'"><label class="correspondence-subject-field">موضوع نامه<input name="subject" maxlength="250" required value="'.e($subject).'" autocomplete="off"></label>';
+        correspondence_rich_editor($d,is_string($formPost['body_html']??null)?$formPost['body_html']:null,is_string($formPost['body']??null)?$formPost['body']:null);
+        echo '<div class="correspondence-recipient-grid">';
         foreach(['to'=>'گیرندگان اصلی','cc'=>'رونوشت'] as $field=>$caption){
-            echo '<label>'.$caption.'<select multiple size="5" name="'.$field.'[]">';
-            foreach($options as $key=>$label)echo '<option value="'.e($key).'" '.(in_array($key,$selected[$field],true)?'selected':'').'>'.e($label).'</option>';
-            echo '</select></label>';
+            $selectId='correspondence-'.($field==='to'?'recipients':'copies');$helpId=$selectId.'Help';
+            echo '<fieldset class="correspondence-recipient-picker"><legend>'.e($caption).'</legend><label for="'.$selectId.'Search">جست‌وجو در فهرست</label><input id="'.$selectId.'Search" type="search" data-correspondence-recipient-search placeholder="نام کاربر یا دبیرخانه" autocomplete="off"><select id="'.$selectId.'" name="'.$field.'[]" multiple size="6" aria-describedby="'.$helpId.'" data-correspondence-recipient-list>';
+            foreach($options as $key=>$option)echo '<option value="'.e($key).'" data-confidential="'.($option['confidential']?'1':'0').'" '.(in_array($key,$selected[$field],true)?'selected':'').'>'.e($option['label']).'</option>';
+            echo '</select><small id="'.$helpId.'">چند نفر را هم‌زمان انتخاب کنید. با جست‌وجو، فهرست محدود می‌شود.</small><span class="correspondence-recipient-count" role="status" aria-live="polite"></span></fieldset>';
         }
-        echo '<label>فوریت<select name="priority"><option value="normal">عادی</option><option value="urgent" '.(($d['priority']??'')==='urgent'?'selected':'').'>فوری</option></select></label><label>محرمانگی<select name="confidentiality"><option value="normal">عادی</option>';
-        if(can('automation.view_confidential'))echo '<option value="confidential" '.(($d['confidentiality']??'')==='confidential'?'selected':'').'>محرمانه</option>';
-        echo '</select></label><label>مهلت پاسخ (شمسی)<input name="due_at" placeholder="۱۴۰۵/۰۹/۳۰" value="'.e($d&&$d['due_at']?jalali_datetime($d['due_at'],true):'').'"></label><button>ذخیره پیش‌نویس</button></form></section>';
+        echo '</div><div class="correspondence-compose-settings"><label>فوریت<select name="priority"><option value="normal" '.($priority==='normal'?'selected':'').'>عادی</option><option value="urgent" '.($priority==='urgent'?'selected':'').'>فوری</option></select></label><label>محرمانگی<select name="confidentiality" data-correspondence-confidentiality><option value="normal" '.($confidentiality==='normal'?'selected':'').'>عادی</option>';
+        if(can('automation.view_confidential'))echo '<option value="confidential" '.($confidentiality==='confidential'?'selected':'').'>محرمانه</option>';
+        echo '</select><small>نامه محرمانه فقط به کاربران دارای مجوز قابل ارسال است.</small></label><label>مهلت پاسخ (شمسی)<input name="due_at" inputmode="numeric" placeholder="۱۴۰۵/۰۹/۳۰" value="'.e($dueValue).'" autocomplete="off"></label></div><div class="correspondence-form-actions"><button>ذخیره پیش‌نویس</button><a class="button-link secondary" href="?page=correspondence">بازگشت به کارتابل</a></div></form></section>';
         if($d)correspondence_attachment_panel($d,$scope,$uid);
         if($d){echo '<section class="card"><h2>گردش تأیید</h2><p>تأییدکنندگان انتخابی به ترتیب فهرست اقدام می‌کنند. بدون انتخاب، نامه برای صدور آماده می‌شود.</p><form method="post">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'">';correspondence_select_users(array_filter($users,fn($u)=>(int)$u['id']!==$uid),'approvers');echo '<label>مسئول صدور';correspondence_select_users(array_filter($users,fn($u)=>correspondence_user_allowed($scope,(int)$u['id'],'automation.sign',$d['confidentiality']==='confidential')),'issuer_id',false,[$uid]);echo '</label><button name="action" value="submit">ارسال به گردش تأیید</button></form></section>';}
         return;
@@ -75,19 +122,20 @@ function render_correspondence():void {
     if($d){
         query('UPDATE correspondence_mailbox SET read_at=COALESCE(read_at,NOW()) WHERE correspondence_id=? AND scope_key=? AND user_id=?',[$id,$scope,$uid]);
         query('UPDATE correspondence_notifications SET read_at=COALESCE(read_at,NOW()) WHERE correspondence_id=? AND scope_key=? AND user_id=?',[$id,$scope,$uid]);
-        echo '<article class="card"><h2>'.e($d['subject']).'</h2><p>'.e($labels[$d['status']]??$d['status']).' | شماره: '.e(fa_digits($d['number']??'—')).' | تاریخ: '.e(jalali_datetime($d['issued_at']??$d['created_at'])).'</p><p>مهلت: '.e($d['due_at']?jalali_datetime($d['due_at']):'—').'</p><div class="letter-content">'.correspondence_rich_html($d).'</div>';
+        echo '<div class="correspondence-detail"><a class="correspondence-back" href="?page=correspondence&amp;box='.e($view).'">بازگشت به '.e(['sent'=>'نامه‌های صادره','drafts'=>'پیش‌نویس‌ها','unread'=>'خوانده‌نشده','pending'=>'در انتظار تأیید','actions'=>'در انتظار اقدام','search'=>'جست‌وجو'][$view]??'کارتابل').'</a><article class="card correspondence-document"><div class="correspondence-document__header"><div><span class="correspondence-status correspondence-status--'.e($d['status']).'">'.e($labels[$d['status']]??$d['status']).'</span><h2>'.e($d['subject']).'</h2><div class="correspondence-document__meta"><span>شماره: '.e(fa_digits($d['number']??'پیش‌نویس')).'</span><span>تاریخ: '.e(jalali_datetime($d['issued_at']??$d['created_at'])).'</span><span>مهلت: '.e($d['due_at']?jalali_datetime($d['due_at']):'بدون مهلت').'</span></div></div></div><div class="letter-content">'.correspondence_rich_html($d).'</div>';
         if($d['related_id'])echo '<a href="?page=correspondence&id='.(int)$d['related_id'].'">نامه مرتبط</a>';
-        if($d['status']==='issued')echo '<p><a href="?page=correspondence&id='.$id.'&export=pdf">PDF</a> | <a href="?page=correspondence&id='.$id.'&export=docx">Word</a> | <a href="?page=correspondence&id='.$id.'&export=print" target="_blank" rel="noopener">چاپ</a></p>';
-        if(in_array($d['status'],['issued','voided'],true)){$v=correspondence_verification($d);echo '<p>شناسه اصالت: <code dir="ltr">'.e($v['code']).'</code> — <a href="?'.e(http_build_query(['page'=>'correspondence','box'=>'verify','number'=>$v['number'],'verification_code'=>$v['code']])).'">استعلام</a></p>';}
-        echo '</article>';correspondence_read_receipts($d,$scope,$uid);correspondence_archive_panel($d,$scope,$uid);correspondence_attachment_panel($d,$scope,$uid);echo '<section class="card">';
+        if($d['status']==='issued')echo '<div class="correspondence-document__actions"><a class="button-link secondary" href="?page=correspondence&amp;id='.$id.'&amp;export=pdf">دریافت PDF</a><a class="button-link secondary" href="?page=correspondence&amp;id='.$id.'&amp;export=docx">دریافت Word</a><a class="button-link secondary" href="?page=correspondence&amp;id='.$id.'&amp;export=print" target="_blank" rel="noopener">چاپ نامه</a></div>';
+        if(in_array($d['status'],['issued','voided'],true)){$v=correspondence_verification($d);echo '<p class="correspondence-verification">شناسه اصالت: <code dir="ltr">'.e($v['code']).'</code> — <a href="?'.e(http_build_query(['page'=>'correspondence','box'=>'verify','number'=>$v['number'],'verification_code'=>$v['code']])).'">استعلام</a></p>';}
+        echo '</article>';correspondence_read_receipts($d,$scope,$uid);correspondence_archive_panel($d,$scope,$uid);correspondence_attachment_panel($d,$scope,$uid);echo '<section class="card correspondence-actions"><h2>اقدامات و پیگیری</h2>';
         if(in_array($d['status'],['pending','approved'],true)&&$d['sender_scope']===$scope&&(int)$d['created_by']===$uid&&can('automation.create'))correspondence_button($id,'withdraw','بازگشت به پیش‌نویس');
         if($d['status']==='issued'&&$d['sender_scope']===$scope&&can('automation.manage_registry'))echo '<form method="post">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'"><label>علت ابطال<input name="reason" required maxlength="1000"></label><button name="action" value="void">ابطال رسمی</button></form>';
         if($d['status']==='pending'&&can('automation.approve')){
             echo '<form method="post">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'"><label>علت رد (در صورت رد)<input name="reason" maxlength="1000"></label><button name="action" value="approve">تأیید</button> <button name="action" value="reject">بازگشت جهت اصلاح</button></form>';
         }
         if($d['status']==='approved'&&$d['sender_scope']===$scope&&can('automation.sign')&&(int)query('SELECT user_id FROM correspondence_issuers WHERE correspondence_id=? AND revision=?',[$id,$d['revision']])->fetchColumn()===$uid){echo '<p>صدور با تأیید داخلی کاربر؛ امضای دیجیتال رمزنگاری‌شده نیست.</p>';correspondence_button($id,'issue','تأیید داخلی و صدور');}
-        if($d['status']==='issued'&&can('automation.create'))echo '<a href="?page=correspondence&box=new&reply='.$id.'">پاسخ رسمی</a>';
+        if($d['status']==='issued'&&can('automation.create'))echo '<a class="button-link secondary" href="?page=correspondence&amp;box=new&amp;reply='.$id.'">پاسخ رسمی</a>';
         foreach(['archive'=>'بایگانی شخصی','trash'=>'حذف از کارتابل','restore'=>'بازیابی','star'=>'تغییر ستاره'] as $action=>$label)if(can(match($action){'archive'=>'automation.archive','trash'=>'automation.delete','restore'=>'automation.restore',default=>'automation.view'}))correspondence_button($id,$action,$label);
+        if($d['access_kind']!=='sender')correspondence_button($id,'mark_unread','علامت‌گذاری به‌عنوان خوانده‌نشده');
         if($d['status']==='issued'&&can('automation.refer')){
             echo '<h3>ارجاع درون سازمانی</h3><form method="post">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'">';correspondence_select_users(array_filter(correspondence_user_options($scope),fn($u)=>(int)$u['id']!==$uid),'targets');echo '<label>دستور اقدام<input name="instruction" maxlength="1000" required></label><label>مهلت (شمسی)<input name="due_at" placeholder="۱۴۰۵/۰۹/۳۰"></label><button name="action" value="refer">ارجاع</button></form>';
         }
@@ -95,13 +143,13 @@ function render_correspondence():void {
             echo '<p>'.e($r['instruction']).' — '.($r['completed_at']?'انجام‌شده':'در انتظار اقدام').'</p>';
             if(!$r['completed_at']&&(int)$r['to_user']===$uid)echo '<form method="post">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'"><input type="hidden" name="referral_id" value="'.(int)$r['id'].'"><label>نتیجه اقدام<input name="result_text" required maxlength="1000"></label><button name="action" value="complete">اتمام اقدام</button></form>';
         }
-        echo '<h3>یادداشت</h3><form method="post">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'"><textarea name="note" required maxlength="2000"></textarea><label><input type="checkbox" name="personal" value="1"> فقط برای من</label><button name="action" value="note">ثبت یادداشت</button></form></section><section class="card"><h2>گردش نامه</h2>';
+        echo '<h3>یادداشت</h3><form method="post">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'"><textarea name="note" required maxlength="2000"></textarea><label><input type="checkbox" name="personal" value="1"> فقط برای من</label><button name="action" value="note">ثبت یادداشت</button></form></section><section class="card correspondence-history"><h2>گردش نامه</h2>';
         $events=query("SELECT event_type,detail,created_at FROM correspondence_events WHERE correspondence_id=? AND (visibility='shared' OR (scope_key=? AND (visibility='internal' OR (visibility='personal' AND actor_id=?)))) ORDER BY id DESC LIMIT 200",[$id,$scope,$uid])->fetchAll();
-        $types=['saved'=>'ذخیره','submitted'=>'ارسال برای تأیید','approve'=>'تأیید','reject'=>'بازگشت','issued'=>'صدور','referred'=>'ارجاع','completed'=>'اتمام اقدام','note'=>'یادداشت','archive'=>'بایگانی','trash'=>'حذف شخصی','restore'=>'بازیابی','star'=>'ستاره','withdrawn'=>'بازگشت به پیش‌نویس','voided'=>'ابطال رسمی','void_reason'=>'علت ابطال','archive_organization'=>'بایگانی سازمانی','unarchive_organization'=>'خروج از بایگانی سازمانی'];
+        $types=['saved'=>'ذخیره','submitted'=>'ارسال برای تأیید','approve'=>'تأیید','reject'=>'بازگشت','issued'=>'صدور','referred'=>'ارجاع','completed'=>'اتمام اقدام','note'=>'یادداشت','archive'=>'بایگانی','trash'=>'حذف شخصی','restore'=>'بازیابی','star'=>'ستاره','mark_unread'=>'علامت‌گذاری خوانده‌نشده','withdrawn'=>'بازگشت به پیش‌نویس','voided'=>'ابطال رسمی','void_reason'=>'علت ابطال','archive_organization'=>'بایگانی سازمانی','unarchive_organization'=>'خروج از بایگانی سازمانی'];
         foreach($events as $event)echo '<p>'.e(jalali_datetime($event['created_at'])).' — '.e($types[$event['event_type']]??$event['event_type']).' '.e($event['detail']??'').'</p>';
-        echo '</section>';return;
+        echo '</section></div>';return;
     }
-    $condition=match($view){'sent'=>"m.access_kind='sender' AND d.status='issued'",'drafts'=>"m.access_kind='sender' AND d.status='draft'",'urgent'=>"d.priority='urgent'",'actions'=>"EXISTS(SELECT 1 FROM correspondence_referrals r WHERE r.correspondence_id=d.id AND r.scope_key=m.scope_key AND r.to_user=m.user_id AND r.completed_at IS NULL)",'overdue'=>"EXISTS(SELECT 1 FROM correspondence_referrals r WHERE r.correspondence_id=d.id AND r.scope_key=m.scope_key AND r.to_user=m.user_id AND r.completed_at IS NULL AND r.due_at<CURDATE())",'unread'=>"m.read_at IS NULL AND m.access_kind<>'sender'",'pending'=>"d.status IN ('pending','approved')",'starred'=>'m.starred=1','archive'=>'m.archived_at IS NOT NULL','trash'=>'m.deleted_at IS NOT NULL',default=>"m.access_kind<>'sender'"};
+    $condition=match($view){'sent'=>"m.access_kind='sender' AND d.status='issued'",'drafts'=>"m.access_kind='sender' AND d.status='draft'",'urgent'=>"d.priority='urgent'",'actions'=>"EXISTS(SELECT 1 FROM correspondence_referrals r WHERE r.correspondence_id=d.id AND r.scope_key=m.scope_key AND r.to_user=m.user_id AND r.completed_at IS NULL)",'overdue'=>"EXISTS(SELECT 1 FROM correspondence_referrals r WHERE r.correspondence_id=d.id AND r.scope_key=m.scope_key AND r.to_user=m.user_id AND r.completed_at IS NULL AND r.due_at<CURDATE())",'unread'=>"m.read_at IS NULL AND m.access_kind<>'sender'",'pending'=>"d.status IN ('pending','approved')",'starred'=>'m.starred=1','archive'=>'m.archived_at IS NOT NULL','trash'=>'m.deleted_at IS NOT NULL','search'=>'1=1',default=>"m.access_kind<>'sender'"};
     if($view!=='trash')$condition.=' AND m.deleted_at IS NULL';
     if(!in_array($view,['archive','trash'],true))$condition.=' AND m.archived_at IS NULL';
     try{$filters=correspondence_filter_values($_GET);}catch(RuntimeException $e){echo '<p class="notice">'.e($e->getMessage()).'</p>';$filters=correspondence_filter_values([]);}
@@ -109,20 +157,29 @@ function render_correspondence():void {
     if($filters['q']!==''){$condition.=" AND (d.subject LIKE ? ESCAPE '!' OR d.number LIKE ? ESCAPE '!' OR d.body LIKE ? ESCAPE '!')";$q='%'.str_replace(['!','%','_'],['!!','!%','!_'],registry_import_digits($filters['q'])).'%';array_push($args,$q,$q,$q);}
     foreach(['status','priority','confidentiality'] as $field)if($filters[$field]!==''){$condition.=' AND d.'.$field.'=?';$args[]=$filters[$field];}
     if($filters['direction']!=='')$condition.=$filters['direction']==='external'?" AND EXISTS(SELECT 1 FROM correspondence_recipients r WHERE r.correspondence_id=d.id AND r.recipient_scope<>d.sender_scope)":" AND NOT EXISTS(SELECT 1 FROM correspondence_recipients r WHERE r.correspondence_id=d.id AND r.recipient_scope<>d.sender_scope)";
+    if($filters['read_state']!=='')$condition.=$filters['read_state']==='unread'?" AND m.access_kind<>'sender' AND m.read_at IS NULL":" AND m.access_kind<>'sender' AND m.read_at IS NOT NULL";
+    if($filters['attachment_state']!=='')$condition.=$filters['attachment_state']==='has'?' AND EXISTS(SELECT 1 FROM correspondence_attachments a WHERE a.correspondence_id=d.id)':' AND NOT EXISTS(SELECT 1 FROM correspondence_attachments a WHERE a.correspondence_id=d.id)';
     if($filters['date_from']!==''){$condition.=' AND d.created_at>=?';$args[]=$filters['date_from'].' 00:00:00';}
     if($filters['date_to']!==''){$condition.=' AND d.created_at<DATE_ADD(?,INTERVAL 1 DAY)';$args[]=$filters['date_to'];}
-    echo '<section class="card"><form method="get" class="form-grid"><input type="hidden" name="page" value="correspondence"><input type="hidden" name="box" value="'.e($view).'"><label>موضوع، شماره یا متن<input name="q" value="'.e($filters['q']).'"></label>';
-    foreach(['status'=>['وضعیت',$labels],'priority'=>['فوریت',['normal'=>'عادی','urgent'=>'فوری']],'confidentiality'=>['محرمانگی',['normal'=>'عادی','confidential'=>'محرمانه']],'direction'=>['نوع مکاتبه',['internal'=>'داخلی','external'=>'بین‌شرکتی']]] as $key=>[$label,$opts]){
+    $viewTitles=['inbox'=>'کارتابل','sent'=>'نامه‌های صادره','drafts'=>'پیش‌نویس‌ها','unread'=>'خوانده‌نشده','pending'=>'در انتظار تأیید','actions'=>'در انتظار اقدام','overdue'=>'اقدامات معوق','urgent'=>'نامه‌های فوری','starred'=>'ستاره‌دار','archive'=>'بایگانی شخصی','trash'=>'سطل زباله','search'=>'جست‌وجوی پیشرفته'];
+    echo '<section class="card correspondence-list-panel"><div class="correspondence-section-heading"><div><span class="correspondence-eyebrow">مدیریت نامه‌ها</span><h2>'.e($viewTitles[$view]??'کارتابل').'</h2></div><p class="muted">موضوع، شماره، متن نامه و مهلت اقدام را از یک فهرست پیگیری کنید.</p></div><form method="get" class="correspondence-filters"><input type="hidden" name="page" value="correspondence"><input type="hidden" name="box" value="'.e($view).'"><div class="correspondence-filter-search"><label for="correspondenceSearch">جست‌وجو در نامه‌ها</label><div><input id="correspondenceSearch" type="search" name="q" value="'.e($filters['q']).'" placeholder="موضوع، شماره رسمی یا متن نامه" autocomplete="off"><button>جست‌وجو</button></div></div><details class="correspondence-advanced-filters" '.($view==='search'?'open':'').'><summary>فیلترهای پیشرفته</summary><div class="form-grid">';
+    foreach(['status'=>['وضعیت',$labels],'priority'=>['فوریت',['normal'=>'عادی','urgent'=>'فوری']],'confidentiality'=>['محرمانگی',['normal'=>'عادی','confidential'=>'محرمانه']],'direction'=>['نوع مکاتبه',['internal'=>'داخلی','external'=>'بین‌شرکتی']],'read_state'=>['وضعیت خواندن',['unread'=>'خوانده‌نشده','read'=>'خوانده‌شده']],'attachment_state'=>['پیوست',['has'=>'دارای پیوست','none'=>'بدون پیوست']]] as $key=>[$label,$opts]){
         echo '<label>'.e($label).'<select name="'.$key.'"><option value="">همه</option>';foreach($opts as $val=>$name)echo '<option value="'.e($val).'" '.($filters[$key]===$val?'selected':'').'>'.e($name).'</option>';echo '</select></label>';
     }
     foreach(['date_from'=>'از تاریخ ایجاد','date_to'=>'تا تاریخ ایجاد'] as $key=>$label)echo '<label>'.e($label).'<input name="'.$key.'" placeholder="۱۴۰۵/۰۹/۲۵" value="'.e($filters[$key]===''?'':jalali_datetime($filters[$key],true)).'"></label>';
-    echo '<div class="wide"><button>جستجو</button> <a href="?page=correspondence&box='.e($view).'">حذف فیلترها</a></div></form><div class="table-wrap"><table><thead><tr><th>شماره</th><th>موضوع</th><th>وضعیت</th><th>تاریخ</th><th>مهلت</th></tr></thead><tbody>';
-    $from=' FROM correspondences d JOIN correspondence_mailbox m ON m.correspondence_id=d.id WHERE '.correspondence_access_sql().' AND '.$condition;
+    echo '</div><div class="correspondence-filter-actions"><button>اعمال فیلترها</button><a href="?page=correspondence&amp;box='.e($view).'">پاک‌کردن فیلترها</a></div></details></form>';
+    $from=' FROM correspondences d JOIN correspondence_mailbox m ON m.correspondence_id=d.id LEFT JOIN users u ON u.id=d.created_by WHERE '.correspondence_access_sql().' AND '.$condition;
     $total=(int)query('SELECT COUNT(*)'.$from,$args)->fetchColumn();$size=50;$pages=max(1,(int)ceil($total/$size));$page=min($pages,$filters['page_no']);$offset=($page-1)*$size;
-    $rows=query('SELECT d.id,d.number,d.subject,d.status,d.updated_at,d.due_at,m.read_at,m.starred'.$from.' ORDER BY d.updated_at DESC,d.id DESC LIMIT '.$size.' OFFSET '.$offset,$args)->fetchAll();
-    foreach($rows as $r)echo '<tr><td>'.e(fa_digits($r['number']??'—')).'</td><td><a href="?page=correspondence&id='.(int)$r['id'].'">'.e(($r['starred']?'★ ':'').($r['read_at']?'':'● ').$r['subject']).'</a></td><td>'.e($labels[$r['status']]??$r['status']).'</td><td>'.e(jalali_datetime($r['updated_at'])).'</td><td>'.e($r['due_at']?jalali_datetime($r['due_at']):'—').'</td></tr>';
-    if(!$rows)echo '<tr><td colspan="5">نامه‌ای یافت نشد.</td></tr>';
-    echo '</tbody></table></div><div class="correspondence-nav"><span>تعداد: '.e(fa_digits($total)).' | صفحه '.e(fa_digits($page)).' از '.e(fa_digits($pages)).'</span>';
+    echo '<div class="correspondence-list-meta"><span>نتیجه: <strong>'.e(fa_digits($total)).'</strong> نامه</span><span>صفحه '.e(fa_digits($page)).' از '.e(fa_digits($pages)).'</span></div><div class="table-wrap correspondence-table-wrap" tabindex="0" role="region" aria-label="فهرست نامه‌ها؛ برای دیدن ستون‌های بیشتر پیمایش افقی کنید"><table class="correspondence-table"><thead><tr><th>نوع</th><th>شماره</th><th>موضوع و فرستنده</th><th>وضعیت</th><th>به‌روزرسانی و مهلت</th></tr></thead><tbody>';
+    $rows=query("SELECT d.id,d.number,d.subject,d.status,d.updated_at,d.due_at,d.priority,d.confidentiality,d.sender_scope,d.created_by,m.read_at,m.starred,m.access_kind,COALESCE(u.full_name,'کاربر غیرفعال') sender_name,(SELECT COUNT(*) FROM correspondence_attachments a WHERE a.correspondence_id=d.id) attachment_count".$from.' ORDER BY d.updated_at DESC,d.id DESC LIMIT '.$size.' OFFSET '.$offset,$args)->fetchAll();
+    foreach($rows as $r){
+        $type=match($r['access_kind']){'sender'=>'ارسالی','approver'=>'جهت تأیید','referral'=>'ارجاع',default=>'دریافتی'};
+        $sender=$r['sender_scope']===$scope?'ارسال‌شده از سوی شما':'فرستنده: '.$r['sender_name'];
+        $subjectUrl='?'.e(http_build_query(['page'=>'correspondence','id'=>(int)$r['id'],'box'=>$view]));
+        echo '<tr'.(!$r['read_at']&&$r['access_kind']!=='sender'?' class="is-unread"':'').'><td><span class="correspondence-kind correspondence-kind--'.e($r['access_kind']).'">'.e($type).'</span></td><td class="correspondence-number">'.e(fa_digits($r['number']??'پیش‌نویس')).'</td><td><a class="correspondence-subject" href="'.$subjectUrl.'">'.e(($r['starred']?'★ ':'').$r['subject']).'</a><small class="correspondence-row-meta">'.e($sender).($r['attachment_count']?' · '.fa_digits((int)$r['attachment_count']).' پیوست':'').'</small></td><td><span class="correspondence-status correspondence-status--'.e($r['status']).'">'.e($labels[$r['status']]??$r['status']).'</span>'.($r['priority']==='urgent'?'<span class="correspondence-priority">فوری</span>':'').($r['confidentiality']==='confidential'?'<span class="correspondence-confidential">محرمانه</span>':'').(!$r['read_at']&&$r['access_kind']!=='sender'?'<small class="correspondence-unread-mark">خوانده‌نشده</small>':'').'</td><td><span>'.e(jalali_datetime($r['updated_at'])).'</span><small class="correspondence-row-meta">مهلت: '.e($r['due_at']?jalali_datetime($r['due_at']):'بدون مهلت').'</small></td></tr>';
+    }
+    if(!$rows)echo '<tr><td colspan="5"><div class="correspondence-empty-state"><span aria-hidden="true">⌕</span><strong>نامه‌ای در این پوشه پیدا نشد</strong><p>فیلترها را تغییر دهید یا دوباره جست‌وجو کنید.</p></div></td></tr>';
+    echo '</tbody></table></div><div class="correspondence-pagination"><span>نتیجه '.e(fa_digits($total)).' — صفحه '.e(fa_digits($page)).' از '.e(fa_digits($pages)).'</span>';
     foreach([$page-1=>'قبلی',$page+1=>'بعدی'] as $n=>$label)if($n>=1&&$n<=$pages)echo '<a href="?'.e(http_build_query(array_merge($filters,['page'=>'correspondence','box'=>$view,'page_no'=>$n]))).'">'.e($label).'</a>';
     echo '</div></section>';
 }

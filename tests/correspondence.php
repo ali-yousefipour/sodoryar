@@ -14,8 +14,10 @@ check(correspondence_text(' نامه ',20)==='نامه','trim text');
 check(str_contains(correspondence_access_sql(),'m.scope_key=? AND m.user_id=?'),'explicit mailbox scope');
 echo "Correspondence validation tests passed\n";
 
-$filters=correspondence_filter_values(['date_from'=>'2026-12-01','date_to'=>'2026-12-20','page_no'=>'۲','status'=>'issued','priority'=>'bad']);
-check($filters['page_no']===2&&$filters['status']==='issued'&&$filters['priority']==='','validated advanced filters');
+$filters=correspondence_filter_values(['date_from'=>'2026-12-01','date_to'=>'2026-12-20','page_no'=>'۲','status'=>'issued','priority'=>'bad','read_state'=>'unread','attachment_state'=>'has']);
+check($filters['page_no']===2&&$filters['status']==='issued'&&$filters['priority']===''&&$filters['read_state']==='unread'&&$filters['attachment_state']==='has','validated advanced filters');
+$filters=correspondence_filter_values(['read_state'=>'all','attachment_state'=>'bad']);
+check($filters['read_state']===''&&$filters['attachment_state']==='','unsupported filters are ignored');
 $failed=false;try{correspondence_filter_values(['date_from'=>'2026-12-20','date_to'=>'2026-12-01']);}catch(RuntimeException){$failed=true;}check($failed,'invalid filter interval');
 
 require_once __DIR__.'/../src/correspondence_organization.php';

@@ -208,6 +208,12 @@ function correspondence_transition(string $scope,int $uid,int $id,string $action
         }elseif($action==='note'){
             $note=correspondence_text($input['note']??null,2000);
             correspondence_event($id,$scope,$uid,'note',($input['personal']??'')==='1'?'personal':'internal',$note);
+        }elseif($action==='mark_unread'){
+            require_permission('automation.view');
+            if($d['access_kind']==='sender')throw new RuntimeException('نامه‌های ارسالی در پوشه خوانده‌نشده قرار نمی‌گیرند.');
+            query('UPDATE correspondence_mailbox SET read_at=NULL WHERE correspondence_id=? AND scope_key=? AND user_id=?',[$id,$scope,$uid]);
+            query('UPDATE correspondence_notifications SET read_at=NULL WHERE correspondence_id=? AND scope_key=? AND user_id=?',[$id,$scope,$uid]);
+            correspondence_event($id,$scope,$uid,'mark_unread','personal');
         }elseif(in_array($action,['archive','restore','trash','star'],true)){
             require_permission(match($action){'archive'=>'automation.archive','trash'=>'automation.delete','restore'=>'automation.restore',default=>'automation.view'});
             $update=match($action){'archive'=>'archived_at=NOW()','trash'=>'deleted_at=NOW()','restore'=>'deleted_at=NULL,archived_at=NULL',default=>'starred=1-starred'};
@@ -234,6 +240,10 @@ function correspondence_post(string $action):never {
     elseif($action==='add_attachment')correspondence_attachment_add($scope,$uid,$id,$_FILES['attachment']??[]);
     elseif($action==='remove_attachment')correspondence_attachment_remove($scope,$uid,$id,(int)($_POST['attachment_id']??0));
     else correspondence_transition($scope,$uid,$id,$action,$_POST);
+    if($action==='mark_unread'){
+        $_SESSION['flash']='نامه برای پیگیری در پوشه خوانده‌نشده قرار گرفت.';
+        header('Location: ?page=correspondence&box=unread');exit;
+    }
     $_SESSION['flash']='عملیات ثبت شد.';header('Location: ?page=correspondence&id='.$id);exit;
 }
 
@@ -255,8 +265,11 @@ function correspondence_verify_lookup(string $scope,int $uid,string $code):?arra
     return null;
 }
 function correspondence_filter_values(array $input):array {
-    $out=['q'=>mb_substr(trim((string)($input['q']??'')),0,100),'status'=>'','priority'=>'','confidentiality'=>'','direction'=>'','date_from'=>'','date_to'=>'','page_no'=>1];
+    $out=['q'=>mb_substr(trim((string)($input['q']??'')),0,100),'status'=>'','priority'=>'','confidentiality'=>'','direction'=>'','read_state'=>'','attachment_state'=>'','date_from'=>'','date_to'=>'','page_no'=>1];
     foreach(['status'=>['draft','pending','approved','issued','voided'],'priority'=>['normal','urgent'],'confidentiality'=>['normal','confidential'],'direction'=>['internal','external']] as $key=>$allowed){
+        $v=$input[$key]??'';if(is_string($v)&&in_array($v,$allowed,true))$out[$key]=$v;
+    }
+    foreach(['read_state'=>['read','unread'],'attachment_state'=>['has','none']] as $key=>$allowed){
         $v=$input[$key]??'';if(is_string($v)&&in_array($v,$allowed,true))$out[$key]=$v;
     }
     foreach(['date_from','date_to'] as $key){$v=$input[$key]??'';if(is_string($v)&&trim($v)!=='')$out[$key]=correspondence_date($v)??'';}
