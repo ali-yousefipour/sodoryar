@@ -36,7 +36,7 @@ def main():
         cb,b=financial.log_in(browser,"ci_manager_b")
         a.set_viewport_size({"width":1440,"height":900})
         b.set_viewport_size({"width":390,"height":844})
-        responsive_routes=[("page=registry_import","ورود و به‌روزرسانی اطلاعات","registry-import"),("page=registry_reference&kind=insurance","بیمه","registry-insurance"),("page=sms_settings","تنظیمات وب‌سرویس پیامک","sms-settings"),("page=sms_center","مرکز ارسال پیامک","sms-center"),("page=correspondence","اتوماسیون اداری","correspondence"),("page=sms_reports","گزارش پیامک‌های ارسالی","sms-reports")]
+        responsive_routes=[("page=registry_import","ورود و به‌روزرسانی اطلاعات","registry-import"),("page=registry_reference&kind=insurance","بیمه","registry-insurance"),("page=sms_settings","تنظیمات وب‌سرویس پیامک","sms-settings"),("page=sms_center","مرکز ارسال پیامک","sms-center"),("page=correspondence","اتوماسیون اداری","correspondence"),("page=correspondence&box=search","اتوماسیون اداری","correspondence-search"),("page=sms_reports","گزارش پیامک‌های ارسالی","sms-reports")]
         for route,title,artifact in responsive_routes:
             open_page(a,route)
             expect(a.get_by_role("heading",name=title,exact=True).first).to_be_visible()
@@ -129,6 +129,11 @@ def main():
         expect(a.get_by_text("CI rich cross-company letter",exact=True)).to_be_visible()
         open_page(b,f"page=correspondence&id={letter_id}")
         expect(b.get_by_text("نامه آزمایشی بین شرکت‌ها",exact=True)).to_be_visible()
+        b.get_by_role("button",name="علامت‌گذاری به‌عنوان خوانده‌نشده").click()
+        b.wait_for_url("**/?page=correspondence&box=unread")
+        expect(b.get_by_role("link",name=re.compile("CI rich cross-company letter"))).to_be_visible()
+        open_page(b,"page=correspondence&box=search&q=CI%20rich%20cross-company%20letter&read_state=unread")
+        expect(b.get_by_role("link",name=re.compile("CI rich cross-company letter"))).to_be_visible()
         for width in (360,390,768,1024,1440,1920):
             b.set_viewport_size({"width":width,"height":844})
             assert b.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"),f"Correspondence viewport overflow {width}"
@@ -143,7 +148,7 @@ def main():
         response=o.goto(f"{ORIGIN}/?page=correspondence")
         assert response and response.status==403,"Unauthorized operator accessed automation"
         co.close();cb.close();ca.close();browser.close()
-    print("Registry mapping, shared visibility, real correspondence workflow, exports and route RBAC passed.")
+    print("Registry mapping, correspondence search/read state, shared visibility, workflow, exports and route RBAC passed.")
 
 if __name__=="__main__":
     main()

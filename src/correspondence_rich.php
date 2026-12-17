@@ -39,11 +39,15 @@ function correspondence_rich_html(array $d):string {
     $html=query('SELECT html FROM correspondence_rich_content WHERE correspondence_id=?',[$d['id']])->fetchColumn();
     return $html===false?'<p>'.nl2br(e($d['body'])).'</p>':(string)$html;
 }
-function correspondence_rich_editor(?array $d):void {
-    $html=$d?correspondence_rich_html($d):'<p><br></p>';
-    echo '<label class="wide">متن نامه</label><div class="letter-editor wide" data-letter-editor><div class="letter-toolbar" role="toolbar" aria-label="قالب‌بندی نامه">';
+function correspondence_rich_editor(?array $d,?string $initialHtml=null,?string $plainOverride=null):void {
+    $plain=$plainOverride??(string)($d['body']??'');
+    if($initialHtml!==null){
+        try{$clean=correspondence_clean_html($initialHtml);$html=$clean['html'];if(trim($plain)==='')$plain=$clean['plain'];}
+        catch(Throwable){$html='<p><br></p>';}
+    }else $html=$d?correspondence_rich_html($d):'<p><br></p>';
+    echo '<label class="wide correspondence-editor-label" for="letterBodyPlain">متن نامه</label><div class="letter-editor wide" data-letter-editor><div class="letter-toolbar" role="toolbar" aria-label="قالب‌بندی نامه">';
     foreach(['bold'=>'پررنگ','italic'=>'مورب','underline'=>'زیرخط','insertUnorderedList'=>'فهرست','insertOrderedList'=>'شماره‌دار','justifyRight'=>'راست‌چین','justifyCenter'=>'وسط‌چین','justifyLeft'=>'چپ‌چین','table'=>'جدول ۲×۲','link'=>'پیوند'] as $cmd=>$label)echo '<button type="button" class="secondary small" data-letter-cmd="'.e($cmd).'">'.e($label).'</button>';
-    echo '</div><textarea name="body" rows="10" maxlength="50000" required data-letter-plain>'.e($d['body']??'').'</textarea><div contenteditable="true" role="textbox" aria-multiline="true" aria-label="متن قالب‌بندی‌شده نامه" data-letter-content hidden>'.$html.'</div><input type="hidden" name="body_html" data-letter-html value=""></div>';
+    echo '</div><textarea id="letterBodyPlain" name="body" rows="10" maxlength="50000" required data-letter-plain>'.e($plain).'</textarea><div contenteditable="true" role="textbox" aria-multiline="true" aria-label="متن قالب‌بندی‌شده نامه" data-letter-content hidden>'.$html.'</div><input type="hidden" name="body_html" data-letter-html value=""></div>';
 }
 function correspondence_notice(int $id,string $scope,int $uid,string $kind,string $key):void {
     query('INSERT INTO correspondence_notifications(correspondence_id,scope_key,user_id,event_kind,event_key) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id',[$id,$scope,$uid,$kind,$key]);
