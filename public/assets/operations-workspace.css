@@ -24,8 +24,13 @@
 .app-shell .content .sy-sms-nav{display:grid;gap:12px;padding:13px}
 .sy-sms-nav__primary,.sy-sms-nav__secondary{display:grid;gap:7px}
 .sy-sms-nav__primary{padding-bottom:11px;border-bottom:1px solid var(--sd-border)}
-.sy-sms-nav .sy-sms-nav__link{min-height:42px}
+.sy-sms-nav .sy-sms-nav__link{min-height:44px}
 .sy-sms-history .table-wrap{max-width:100%}
+.sy-sms-history .table-wrap:focus-visible,.sy-sms-preview-table:focus-visible{outline:3px solid #826bb9;outline-offset:2px}
+.sy-sms-history .small{min-height:44px;padding:8px 12px}
+.sy-sms-form-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px}
+.sy-sms-schedule-help{margin:0;color:var(--sd-muted);font-size:12px;line-height:1.8}
+.sy-sms-audience-field[hidden]{display:none!important}
 
 .sy-reminders__intro{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
 .sy-reminders__intro h2{margin:0 0 5px!important}
@@ -38,8 +43,9 @@
 .sy-reminder-rule select[multiple]{min-height:126px}
 .sy-reminder-activation{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .sy-reminder-activation legend{padding-inline:7px}
-.sy-reminder-activation label{display:flex!important;align-items:flex-start;gap:9px;padding:10px;border:1px solid var(--sd-border);border-radius:10px;background:#fff}
+.sy-reminder-activation label{display:flex!important;align-items:flex-start;gap:9px;min-height:44px;padding:10px;border:1px solid var(--sd-border);border-radius:10px;background:#fff}
 .sy-reminder-activation input{margin-top:5px}
+.sy-reminder-confirmation-note{grid-column:1/-1;color:var(--sd-muted);font-size:12px;line-height:1.8}
 .sy-reminder-actions{display:flex;justify-content:flex-start}
 
 .sy-import-progress{margin:0 0 14px;padding:12px 14px;border:1px solid var(--sd-border);border-radius:16px;background:#fff;box-shadow:0 5px 18px #30285e08}
@@ -106,6 +112,7 @@
  .app-shell .content .sy-reminder-rule{padding:12px}
  .sy-reminder-activation{grid-template-columns:minmax(0,1fr)}
  .sy-reminder-actions>button{width:100%}
+ .sy-sms-form-actions>button{flex:1 1 100%;min-height:44px}
  .sy-import-latest__meta{display:grid;gap:5px}
 }
 @media(max-width:380px){
@@ -115,3 +122,4 @@
  .sy-import-file__button{width:100%}
 }
 @media(prefers-reduced-motion:reduce){.correspondence-nav__link,.sy-sms-nav__link{transition:none}}
+

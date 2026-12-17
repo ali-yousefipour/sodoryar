@@ -49,7 +49,12 @@ def main():
         for tab in ("normal","taxi_license","operation_license","insurance","inspection","reminders"):
             open_page(b,f"page=sms_center&tab={tab}")
             selector=b.locator('select[name="lines[]"]').first
+            if tab=="normal":
+                expect(selector).to_be_hidden()
+                expect(selector).to_be_disabled()
+                b.locator('select[name="audience_mode"]').select_option("lines")
             expect(selector).to_be_visible()
+            expect(selector).to_be_enabled()
             assert selector.locator(f'optgroup[label="بانک مرکزی رانندگان"] option[value="{central_key}"]').count()==1, f"Missing central line in {tab}"
             assert selector.select_option(value=central_key)==[central_key], f"Central line not selectable in {tab}"
             assert b.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"),f"Line selection overflow in {tab}"
@@ -142,3 +147,4 @@ def main():
 
 if __name__=="__main__":
     main()
+

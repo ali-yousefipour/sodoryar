@@ -34,3 +34,53 @@ window.addEventListener('pageshow', () => {
     if (status) status.textContent = '';
   });
 });
+
+document.querySelectorAll('form').forEach(form => {
+  const audienceMode = form.querySelector('[data-sms-audience-mode]');
+  if (audienceMode) {
+    const syncAudienceFields = () => {
+      const mode = audienceMode.value;
+      form.querySelectorAll('[data-sms-audience]').forEach(field => {
+        const fieldMode = field.dataset.smsAudience;
+        const visible = fieldMode === mode;
+        field.hidden = !visible;
+        field.querySelectorAll('input, select, textarea, button').forEach(control => {
+          control.disabled = !visible;
+        });
+      });
+    };
+    audienceMode.addEventListener('change', syncAudienceFields);
+    syncAudienceFields();
+  }
+
+  const enabled = form.querySelector('[data-reminder-enabled]');
+  const confirmation = form.querySelector('[data-reminder-confirm]');
+  const guidance = form.querySelector('[data-reminder-guidance]');
+  if (enabled && confirmation) {
+    const syncReminderConfirmation = () => {
+      confirmation.required = enabled.checked;
+      if (guidance) {
+        guidance.textContent = enabled.checked
+          ? 'برای فعال‌کردن یا حفظ این قانون، تأیید ارسال خودکار را هم انتخاب کنید.'
+          : 'قانون غیرفعال می‌ماند مگر اینکه آن را فعال و ارسال خودکار را تأیید کنید.';
+      }
+    };
+    enabled.addEventListener('change', syncReminderConfirmation);
+    syncReminderConfirmation();
+  }
+
+  const scheduleDate = form.querySelector('[data-sms-schedule-date]');
+  const scheduleTime = form.querySelector('[data-sms-schedule-time]');
+  if (scheduleDate && scheduleTime) {
+    const syncScheduleRequirement = () => {
+      const scheduled = scheduleDate.value.trim() !== '' || scheduleTime.value !== '';
+      scheduleDate.required = scheduled;
+      scheduleTime.required = scheduled;
+    };
+    scheduleDate.addEventListener('input', syncScheduleRequirement);
+    scheduleTime.addEventListener('input', syncScheduleRequirement);
+    scheduleTime.addEventListener('change', syncScheduleRequirement);
+    syncScheduleRequirement();
+  }
+});
+
