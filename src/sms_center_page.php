@@ -89,6 +89,9 @@ function sms_render_line_options(array $catalog,array $chosen=[]):void {
 }
 function render_sms_center(int $company):void {
     sms_center_allowed();$actor=(int)user()['id'];
+    $draft=$_SERVER['REQUEST_METHOD']==='POST'&&($_POST['action']??'')==='preview'?$_POST:[];
+    $draftValue=static function(string $key,string $default='')use($draft):string{$value=$draft[$key]??$default;return is_scalar($value)?(string)$value:$default;};
+    $draftLines=is_array($draft['lines']??null)?array_values(array_filter($draft['lines'],static fn($value)=>is_string($value)&&strlen($value)<=720)):[];
     echo '<section class="card sy-module-heading"><div><h1>مرکز ارسال پیامک</h1><p class="muted">پیش‌نمایش و تأیید مستقل، ارسال با حساب همین شرکت و پیگیری صف.</p></div></section>';
     if(!sms_queue_ready()){echo '<div class="alert error">مهاجرت ۰۴۰ هنوز اجرا نشده است.</div>';return;}
     $s=sms_settings_public($company);$registryGlobal=sms_registry_global(sms_registry_policy($company));
@@ -107,25 +110,25 @@ function render_sms_center(int $company):void {
             $current=sms_audience_documents($company,$selection['kind'],$selection['input']);
             if(empty($current['selection_required']))unset($_SESSION['sms_document_selection']);
             else{
-                echo '<section class="card"><h2>انتخاب مدرک یا خودرو برای شماره‌های مشترک</h2><p>برای هر شماره یک ردیف انتخاب می‌شود تا متن پیامک فقط از همان راننده و مدرک ساخته شود.</p><form method="post">'.csrf_field().'<input type="hidden" name="action" value="select_documents"><input type="hidden" name="selection_token" value="'.e($selection['token']).'">';
+                echo '<section class="card"><h2>انتخاب مدرک یا خودرو برای شماره‌های مشترک</h2><p>برای هر شماره یک ردیف انتخاب می‌شود تا متن پیامک فقط از همان راننده و مدرک ساخته شود.</p><form method="post" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="select_documents"><input type="hidden" name="selection_token" value="'.e($selection['token']).'">';
                 foreach($current['groups'] as $phone=>$options){
                     echo '<label class="wide">شماره '.e(fa_digits($phone)).'<select name="document_choice['.e($phone).']" required><option value="">یک مورد را انتخاب کنید</option>';
                     foreach($options as $key=>$row){$parts=array_filter([$row['driver_name'],fa_digits($row['national_code']),$row['line_name'],isset($row['vehicle_plate'])?fa_digits((string)$row['vehicle_plate']):'', $row['document_number']?'مدرک '.(string)$row['document_number']:'', $row['expiry_date']?'انقضا '.$row['expiry_date']:'']);echo '<option value="'.e($key).'">'.e(implode(' | ',$parts)).'</option>';}
                     echo '</select></label>';
                 }
-                echo '<div class="wide"><button>ادامه و ساخت پیش‌نمایش پیامک</button></div></form><form method="post">'.csrf_field().'<input type="hidden" name="action" value="cancel_document_selection"><button class="secondary">انصراف</button></form></section>';
+                echo '<div class="wide sy-sms-form-actions"><button>ادامه و ساخت پیش‌نمایش پیامک</button></div></form><form method="post" class="sy-sms-form-actions">'.csrf_field().'<input type="hidden" name="action" value="cancel_document_selection"><button class="secondary">انصراف</button></form></section>';
                 return;
             }
         }
     }
     if($p){
-        echo '<section class="card sy-sms-panel"><h2>تأیید نهایی ارسال</h2><div class="stats"><article class="stat"><span>گیرندگان</span><b>'.e(fa_digits(count($p['recipients']))).'</b></article><article class="stat"><span>کل بخش‌ها</span><b>'.e(fa_digits($p['segments'])).'</b></article><article class="stat"><span>نامعتبر</span><b>'.e(fa_digits(count($p['errors']))).'</b></article></div><p>زمان ثبت برای ارسال: '.e(jalali_datetime($p['scheduled_at'])).' | حساب: شرکت جاری (شناسه '.e(fa_digits($company)).')</p><div class="table-wrap"><table><thead><tr><th>شماره همراه</th><th>مخاطب و مدرک</th><th>متن نهایی</th><th>کدگذاری</th><th>بخش</th></tr></thead><tbody>';
+        echo '<section class="card sy-sms-panel"><h2>تأیید نهایی ارسال</h2><div class="stats"><article class="stat"><span>گیرندگان</span><b>'.e(fa_digits(count($p['recipients']))).'</b></article><article class="stat"><span>کل بخش‌ها</span><b>'.e(fa_digits($p['segments'])).'</b></article><article class="stat"><span>نامعتبر</span><b>'.e(fa_digits(count($p['errors']))).'</b></article></div><p>زمان ثبت برای ارسال: '.e(jalali_datetime($p['scheduled_at'])).' | حساب: شرکت جاری (شناسه '.e(fa_digits($company)).')</p><div class="table-wrap sy-sms-preview-table" tabindex="0" role="region" aria-label="پیش‌نمایش پیامک‌ها"><table><thead><tr><th>شماره همراه</th><th>مخاطب و مدرک</th><th>متن نهایی</th><th>کدگذاری</th><th>بخش</th></tr></thead><tbody>';
         foreach($p['recipients'] as $r){$v=$r['display']??[];$meta=array_filter([$v['driver_name']??'',isset($v['national_code'])?fa_digits($v['national_code']):'',isset($v['vehicle_plate'])?fa_digits($v['vehicle_plate']):'',$v['line_name']??'',$v['document_type']??'',$v['document_number']??'',$v['expiry_date']??'',isset($v['last_sms'])?'آخرین ارسال: '.jalali_datetime($v['last_sms']):'']);echo '<tr><td>'.e(fa_digits($r['mobile'])).'</td><td>'.e(implode(' | ',$meta)).'</td><td>'.e($r['message']).'</td><td>'.e($r['encoding']).'</td><td>' .e(fa_digits($r['segments'])).'</td></tr>';}
         echo '</tbody></table></div><form method="post">'.csrf_field().'<input type="hidden" name="action" value="confirm"><input type="hidden" name="request_key" value="'.e($p['request_key']).'">';
         $estimate=sms_budget_estimate($company,(int)$p['segments']);
         echo '<p>سقف برآورد هزینه: '.($estimate===null?'تعرفه حداکثری تنظیم نشده است':e(fa_digits(number_format($estimate))).' ریال').'</p>';
         if($p['errors'])echo '<p><a href="?page=sms_center&amp;export=preview_errors">خروجی شماره‌های نامعتبر</a></p><label><input type="checkbox" name="accept_invalid" value="1" required> فقط گیرندگان معتبر ارسال شوند.</label>';
-        echo '<button>تأیید و ثبت در صف ارسال</button></form><form method="post">'.csrf_field().'<input type="hidden" name="action" value="discard"><button class="secondary">انصراف</button></form></section>';
+        echo '<button>تأیید و ثبت در صف ارسال</button></form><form method="post" class="sy-sms-form-actions">'.csrf_field().'<input type="hidden" name="action" value="discard"><button class="secondary">انصراف</button></form></section>';
     }else{
         $tab=(string)($_GET['tab']??'normal');
         $smsTabLink=static function(string $label,string $key)use($tab):string{return '<a class="sy-sms-nav__link'.($tab===$key?' is-active':'').'" href="?page=sms_center&amp;tab='.e($key).'"'.($tab===$key?' aria-current="page"':'').'>'.e($label).'</a>';};
@@ -141,31 +144,31 @@ function render_sms_center(int $company):void {
         echo '</div></div></nav>';
         if($tab==='reminders'){render_sms_reminders($company);}
         elseif(can('sms.settings.manage')&&$tab==='test'){
-            echo '<section class="card"><h2>ارسال پیامک آزمایشی</h2><form method="post" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="preview"><input type="hidden" name="kind" value="test"><label>شماره همراه آزمایشی<input name="numbers" required inputmode="tel" dir="ltr"></label><div class="wide"><button>پیش‌نمایش پیامک آزمایشی</button></div></form></section>';
+            echo '<section class="card"><h2>ارسال پیامک آزمایشی</h2><form method="post" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="preview"><input type="hidden" name="kind" value="test"><label>شماره همراه آزمایشی<input name="numbers" required inputmode="tel" autocomplete="off" dir="ltr" value="'.e($draftValue('numbers')).'"></label><div class="wide"><button>پیش‌نمایش پیامک آزمایشی</button></div></form></section>';
         }elseif(can('sms.send')&&(in_array($tab,['normal','excel'],true)||(can('customers.view')&&in_array($tab,['taxi_license','operation_license','insurance','inspection'],true)))){
             $templates=query('SELECT id,title FROM sms_templates WHERE company_id=? AND archived_at IS NULL ORDER BY title LIMIT 100',[$company])->fetchAll();
-            echo '<section class="card sy-sms-panel"><h2>'.($tab==='normal'?'ارسال پیامک عادی':($tab==='excel'?'ارسال با فایل اکسل یا CSV':e(REGISTRY_REFERENCE_LABELS[$tab]))).'</h2><form method="post" enctype="multipart/form-data" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="preview"><input type="hidden" name="kind" value="'.e($tab).'"><label class="wide">عنوان عملیات<input name="title" maxlength="160" required></label>';
+            echo '<section class="card sy-sms-panel"><h2>'.($tab==='normal'?'ارسال پیامک عادی':($tab==='excel'?'ارسال با فایل اکسل یا CSV':e(REGISTRY_REFERENCE_LABELS[$tab]))).'</h2><form method="post" enctype="multipart/form-data" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="preview"><input type="hidden" name="kind" value="'.e($tab).'"><label class="wide">عنوان عملیات<input name="title" maxlength="160" required value="'.e($draftValue('title')).'"></label>';
             if($tab==='excel')echo '<label class="wide">فایل گیرندگان<input type="file" name="sms_file" accept=".xlsx,.csv" required><a href="?page=sms_center&amp;export=template">قالب نمونه</a></label>';
             elseif(isset(REGISTRY_REFERENCE_LABELS[$tab])){
                 echo '<label>وضعیت مدرک<select name="document_status">';
-                foreach(['expired'=>'منقضی','today'=>'امروز','next7'=>'تا ۷ روز','next15'=>'تا ۱۵ روز','next30'=>'تا ۳۰ روز','next60'=>'تا ۶۰ روز','next90'=>'تا ۹۰ روز','valid'=>'معتبر','missing'=>'فاقد تاریخ','invalid'=>'تاریخ نامعتبر','range'=>'بازه دلخواه','expired_range'=>'منقضی در بازه'] as $key=>$label)echo '<option value="'.e($key).'">'.e($label).'</option>';
-                echo '</select></label><label>از تاریخ<input name="date_from" placeholder="۱۴۰۵/۰۹/۰۱"></label><label>تا تاریخ<input name="date_to" placeholder="۱۴۰۵/۰۹/۳۰"></label><label>خطوط (اختیاری)<select name="lines[]" multiple size="5">';
-                sms_render_line_options(sms_line_catalog($company));
-                echo '</select><small>خطوط قابل انتخاب بر اساس محدوده مجاز بانک رانندگان.</small></label><label>جستجوی مخاطب<input name="search" placeholder="نام، کد ملی، موبایل یا پلاک"></label><label>سابقه پیامک مرتبط<select name="sms_history"><option value="all">همه</option><option value="sent">پذیرفته‌شده توسط ارائه‌دهنده</option><option value="delivered">تحویل‌شده</option><option value="not_sent">فاقد سابقه ارسال تأییدشده</option></select></label><p class="wide muted">متغیرهای مدرک: {{document_type}}، {{document_number}}، {{expiry_date}}، {{remaining_days}}، {{expired_days}}.</p>';
+                foreach(['expired'=>'منقضی','today'=>'امروز','next7'=>'تا ۷ روز','next15'=>'تا ۱۵ روز','next30'=>'تا ۳۰ روز','next60'=>'تا ۶۰ روز','next90'=>'تا ۹۰ روز','valid'=>'معتبر','missing'=>'فاقد تاریخ','invalid'=>'تاریخ نامعتبر','range'=>'بازه دلخواه','expired_range'=>'منقضی در بازه'] as $key=>$label)echo '<option value="'.e($key).'"'.($draftValue('document_status')===$key?' selected':'').'>'.e($label).'</option>';
+                echo '</select></label><label>از تاریخ<input name="date_from" placeholder="۱۴۰۵/۰۹/۰۱" value="'.e($draftValue('date_from')).'"></label><label>تا تاریخ<input name="date_to" placeholder="۱۴۰۵/۰۹/۳۰" value="'.e($draftValue('date_to')).'"></label><label>خطوط (اختیاری؛ خالی یعنی همه خطوط مجاز)<select name="lines[]" multiple size="5" aria-describedby="sms-document-lines-help">';
+                sms_render_line_options(sms_line_catalog($company),$draftLines);
+                echo '</select><small id="sms-document-lines-help">برای چندانتخابی در رایانه Ctrl یا Command را نگه دارید؛ در موبایل گزینه‌ها را جداگانه انتخاب کنید. فهرست فقط خطوط مجاز بانک رانندگان را نشان می‌دهد.</small></label><label>جستجوی مخاطب<input name="search" placeholder="نام، کد ملی، موبایل یا پلاک" value="'.e($draftValue('search')).'"></label><label>سابقه پیامک مرتبط<select name="sms_history"><option value="all"'.($draftValue('sms_history','all')==='all'?' selected':'').'>همه</option><option value="sent"'.($draftValue('sms_history')==='sent'?' selected':'').'>پذیرفته‌شده توسط ارائه‌دهنده</option><option value="delivered"'.($draftValue('sms_history')==='delivered'?' selected':'').'>تحویل‌شده</option><option value="not_sent"'.($draftValue('sms_history')==='not_sent'?' selected':'').'>فاقد سابقه ارسال تأییدشده</option></select></label><p class="wide muted">متغیرهای مدرک: {{document_type}}، {{document_number}}، {{expiry_date}}، {{remaining_days}}، {{expired_days}}.</p>';
             }else{
-                echo '<label>نوع مخاطبان<select name="audience_mode"><option value="manual">شماره‌های دستی</option>';
-                if(can('customers.view'))echo '<option value="lines">خطوط تاکسیرانی</option><option value="search">نتایج جستجو</option><option value="all">'.($registryGlobal?'تمام رانندگان بانک مرکزی و مشتریان شرکت':'همه تاکسیرانان ثبت‌شده شرکت').'</option>';
-                echo '</select></label><label class="wide">شماره همراه دستی (هر شماره یک خط)<textarea name="numbers" rows="4"></textarea></label>';
+                echo '<label>نوع مخاطبان<select name="audience_mode" data-sms-audience-mode><option value="manual"'.($draftValue('audience_mode','manual')==='manual'?' selected':'').'>شماره‌های دستی</option>';
+                if(can('customers.view'))echo '<option value="lines"'.($draftValue('audience_mode')==='lines'?' selected':'').'>خطوط تاکسیرانی</option><option value="search"'.($draftValue('audience_mode')==='search'?' selected':'').'>نتایج جستجو</option><option value="all"'.($draftValue('audience_mode')==='all'?' selected':'').'>'.($registryGlobal?'تمام رانندگان بانک مرکزی و مشتریان شرکت':'همه تاکسیرانان ثبت‌شده شرکت').'</option>';
+                echo '</select></label><label class="wide sy-sms-audience-field" data-sms-audience="manual">شماره همراه دستی (هر شماره یک خط)<textarea name="numbers" rows="4" maxlength="50000" inputmode="tel" autocomplete="off" dir="ltr">'.e($draftValue('numbers')).'</textarea></label>';
                 if(can('customers.view')){
-                    echo '<label>خطوط تاکسیرانی<select name="lines[]" multiple size="5">';
-                    sms_render_line_options(sms_line_catalog($company));
-                    echo '</select><small>خطوط قابل انتخاب بر اساس محدوده مجاز بانک رانندگان.</small></label><label>جستجوی مخاطبان<input name="search" placeholder="نام، کد ملی، همراه یا پلاک"></label>';
+                    echo '<label class="sy-sms-audience-field" data-sms-audience="lines">خطوط تاکسیرانی<select name="lines[]" multiple size="5" aria-describedby="sms-lines-help">';
+                    sms_render_line_options(sms_line_catalog($company),$draftLines);
+                    echo '</select><small id="sms-lines-help">برای چندانتخابی در رایانه Ctrl یا Command را نگه دارید؛ در موبایل گزینه‌ها را جداگانه انتخاب کنید. فهرست فقط خطوط مجاز را نشان می‌دهد.</small></label><label class="sy-sms-audience-field" data-sms-audience="search">جستجوی مخاطبان<input name="search" placeholder="نام، کد ملی، همراه یا پلاک" value="'.e($draftValue('search')).'"></label>';
                 }
             }
-            echo '<label class="wide">شماره‌های مستثنا (اختیاری)<textarea name="excluded" rows="2"></textarea></label><label>قالب ذخیره‌شده<select name="template_id"><option value="">بدون قالب</option>';
-            foreach($templates as $t)echo '<option value="'.e($t['id']).'">'.e($t['title']).'</option>';
-            echo '</select></label><label class="wide">متن پیامک<textarea name="body" rows="5" maxlength="3000"></textarea><small>در صورت انتخاب قالب، متن خالی از قالب خوانده می‌شود. متغیرهای مجاز: {{driver_name}}، {{mobile}}، {{company_name}}، {{line_name}}، {{today}}.</small></label>';
-            if(can('sms.schedules.manage'))echo '<label>تاریخ ارسال (اختیاری)<input name="schedule_date" placeholder="۱۴۰۵/۰۹/۲۶"></label><label>ساعت ارسال<input name="schedule_time" placeholder="۰۹:۰۰"></label>';
+            echo '<label class="wide">شماره‌های مستثنا (اختیاری)<textarea name="excluded" rows="2" maxlength="50000" inputmode="tel" autocomplete="off" dir="ltr">'.e($draftValue('excluded')).'</textarea></label><label>قالب ذخیره‌شده<select name="template_id"><option value="">بدون قالب</option>';
+            foreach($templates as $t)echo '<option value="'.e($t['id']).'"'.((string)$t['id']===$draftValue('template_id')?' selected':'').'>'.e($t['title']).'</option>';
+            echo '</select></label><label class="wide">متن پیامک<textarea name="body" rows="5" maxlength="3000">'.e($draftValue('body')).'</textarea><small>در صورت انتخاب قالب، متن خالی از قالب خوانده می‌شود. متغیرهای مجاز: {{driver_name}}، {{mobile}}، {{company_name}}، {{line_name}}، {{today}}.</small></label>';
+            if(can('sms.schedules.manage'))echo '<label>تاریخ ارسال (برای ارسال فوری خالی بگذارید)<input name="schedule_date" data-sms-schedule-date aria-describedby="sms-schedule-help" placeholder="۱۴۰۵/۰۹/۲۶" value="'.e($draftValue('schedule_date')).'"></label><label>ساعت ارسال<input type="time" step="60" name="schedule_time" data-sms-schedule-time aria-describedby="sms-schedule-help" dir="ltr" value="'.e($draftValue('schedule_time')).'"></label><p id="sms-schedule-help" class="wide sy-sms-schedule-help">برای ارسال فوری، تاریخ و ساعت را خالی بگذارید؛ ارسال زمان‌بندی‌شده به هر دو مقدار نیاز دارد.</p>';
             echo '<div class="wide"><button>اعتبارسنجی و پیش‌نمایش</button></div></form></section>';
         }elseif($tab==='templates'&&can('sms.templates.manage')){
             echo '<section class="card"><h2>قالب‌های اختصاصی شرکت</h2><form method="post" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="save_template"><label>عنوان<input name="title" required maxlength="160"></label><label class="wide">متن<textarea name="body" rows="4" required></textarea></label><button>ثبت قالب</button></form>';
@@ -177,7 +180,7 @@ function render_sms_center(int $company):void {
     }
     $scope=can('sms.reports.view')?'':' AND actor_id=?';
     $campaigns=query('SELECT id,title,kind,recipient_count,segment_count,scheduled_at,created_at FROM sms_campaigns WHERE company_id=?'.$scope.' ORDER BY id DESC LIMIT 50',can('sms.reports.view')?[$company]:[$company,$actor])->fetchAll();
-    echo '<section class="card sy-sms-history" id="smsHistory"><h2>سوابق اخیر و وضعیت صف ارسال</h2><p class="muted">وضعیت هر پیام از صف و پاسخ ارائه‌دهنده نمایش داده می‌شود.</p><div class="table-wrap"><table><thead><tr><th>عملیات</th><th>عنوان</th><th>زمان برنامه‌ریزی</th><th>گیرنده / بخش</th><th>وضعیت‌ها</th><th>عملیات</th></tr></thead><tbody>';
+    echo '<section class="card sy-sms-history" id="smsHistory"><h2>سوابق اخیر و وضعیت صف ارسال</h2><p class="muted">وضعیت هر پیام از صف و پاسخ ارائه‌دهنده نمایش داده می‌شود.</p><div class="table-wrap" tabindex="0" role="region" aria-label="جدول سوابق ارسال پیامک"><table><thead><tr><th>شماره عملیات</th><th>عنوان</th><th>زمان برنامه‌ریزی</th><th>گیرنده / بخش</th><th>وضعیت‌ها</th><th>اقدام‌ها</th></tr></thead><tbody>';
     $statusMap=[];$retryableMap=[];$labels=sms_status_labels();$recoveryReady=sms_recovery_ready();
     if($campaigns){$ids=array_column($campaigns,'id');$retryExpr=$recoveryReady?",SUM(status='failed' AND failure_stage='preflight' AND send_attempted_at IS NULL) retryable":'';foreach(query('SELECT campaign_id,status,COUNT(*) n'.$retryExpr.' FROM sms_queue WHERE company_id=? AND campaign_id IN ('.implode(',',array_fill(0,count($ids),'?')).') GROUP BY campaign_id,status',[$company,...$ids])->fetchAll() as $r){$statusMap[$r['campaign_id']][$r['status']]=$r['n'];if($r['status']==='failed'&&$recoveryReady)$retryableMap[$r['campaign_id']]=(int)$r['retryable'];}}
     foreach($campaigns as $c){
@@ -292,3 +295,4 @@ function render_sms_reports():void {
     if($current<$pages)echo '<a class="button-link secondary" href="'.e(sms_report_url($f,['p'=>$current+1])).'">صفحه بعد</a>';
     echo '</div></section>';
 }
+
