@@ -10,7 +10,7 @@ $migration=(string)file_get_contents($root.'/database/migrations/056_corresponde
 $release=(string)file_get_contents($root.'/database/releases/20261218_056_correspondence_typed_letter_parity.sql');
 $schema=(string)file_get_contents($root.'/database/schema.sql');
 $install=(string)file_get_contents($root.'/database/install.sql');
-$required=['abstract','personal_note','paper_circulation','priority','confidentiality','related_id','forwarded_from_id','correspondence-compose-history','correspondenceApproval','correspondenceAttachments','letterPreviewDialog'];
+$required=['abstract','personal_note','paper_circulation','priority','confidentiality','related_id','forwarded_from_id','name="action" value="save"','correspondence-compose-history','correspondenceApproval','correspondenceAttachments','letterPreviewDialog'];
 foreach($required as $token)if(!str_contains($composer,$token))throw new RuntimeException('Composer feature missing: '.$token);
 foreach(['undo','redo','find','replace','pasteWord','formatPainter','direction-rtl','direction-ltr','pageBreak','table','special','maximize','showBlocks'] as $token)if(!str_contains($editor,$token))throw new RuntimeException('Editor command missing: '.$token);
 if(!str_contains($js,'safeLetterMarkup')||!str_contains($js,'data-letter-preview')||!str_contains($js,'aria-selected'))throw new RuntimeException('Accessible rich editor behavior missing.');
