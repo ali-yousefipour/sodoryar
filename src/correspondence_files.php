@@ -145,7 +145,7 @@ function correspondence_attachment_download(string $scope,int $uid,int $id,int $
 }
 function correspondence_attachment_panel(array $d,string $scope,int $uid):void {
     $id=(int)$d['id'];$editable=$d['status']==='draft'&&$d['sender_scope']===$scope&&(int)$d['created_by']===$uid&&can('automation.create');
-    echo '<section class="card"><h2>پیوست‌ها</h2>';
+    echo '<section class="card correspondence-attachments" id="correspondenceAttachments"><h2>پیوست‌ها</h2>';
     foreach(query('SELECT id,original_name,byte_size FROM correspondence_attachments WHERE correspondence_id=? ORDER BY id',[$id])->fetchAll() as $a){
         echo '<p><a href="?page=correspondence&id='.$id.'&export=attachment&attachment_id='.(int)$a['id'].'">'.e($a['original_name']).'</a> — '.e(fa_digits((int)ceil($a['byte_size']/1024))).' کیلوبایت</p>';
         if($editable)echo '<form method="post">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'"><input type="hidden" name="attachment_id" value="'.(int)$a['id'].'"><button class="secondary small" name="action" value="remove_attachment">حذف پیوست</button></form>';
@@ -165,14 +165,22 @@ function correspondence_export_metadata(array $d):array {
         $cid=correspondence_scope_company($r['recipient_scope']);$label=$cid===null?'مدیریت کل صدوریار':(string)query('SELECT name FROM companies WHERE id=?',[$cid])->fetchColumn();
         $recipientNames[]=($r['recipient_kind']==='cc'?'رونوشت: ':'گیرنده: ').$label;
     }
-    $lines=[$name,$d['letter_kind']==='internal'?'نامه داخلی بدون شماره دبیرخانه':'شماره: '.fa_digits($d['number']),'تاریخ: '.jalali_datetime($d['issued_at'],true),'موضوع: '.$d['subject'],...$recipientNames,'',$d['body']];
+    $priorityLabels=['normal'=>'عادی','urgent'=>'فوری','immediate'=>'آنی'];$confidentialityLabels=['normal'=>'عادی','confidential'=>'محرمانه','secret'=>'سری'];
+    $classification='فوریت: '.($priorityLabels[$d['priority']]??'عادی').' · محرمانگی: '.($confidentialityLabels[$d['confidentiality']]??'عادی');if(!empty($d['paper_circulation']))$classification.=' · دارای گردش کاغذی';
+    $lines=[$name,$d['letter_kind']==='internal'?'نامه داخلی بدون شماره دبیرخانه':'شماره: '.fa_digits($d['number']),'تاریخ: '.jalali_datetime($d['issued_at'],true),'موضوع: '.$d['subject'],$classification];
+    if(!empty($d['abstract'])){$lines[]='چکیده: '.$d['abstract'];}
+    $lines=array_merge($lines,$recipientNames,['',$d['body']]);
     if($d['number']){$lines[]='';$lines[]='شناسه اصالت: '.correspondence_verification($d)['code'];$lines[]='تأیید داخلی ثبت‌شده در سامانه — فاقد امضای دیجیتال رمزنگاری‌شده';}
     return ['company'=>$name,'company_id'=>$company,'document_title'=>$d['letter_kind']==='internal'?'نامه داخلی سازمانی':'مکاتبه رسمی','body_html'=>correspondence_rich_html($d),'plain_body'=>$d['body'],'lines'=>$lines];
 }
 
 function correspondence_word_run(string $text,array $fmt=[]):string {
     if($text==='')return '';
-    $props='<w:rFonts w:ascii="Vazirmatn" w:hAnsi="Vazirmatn" w:cs="Vazirmatn"/><w:rtl/><w:sz w:val="24"/><w:szCs w:val="24"/>';
+    $font=['tahoma'=>'Tahoma','arial'=>'Arial','serif'=>'Times New Roman','vazirmatn'=>'Vazirmatn'][$fmt['font']??'vazirmatn']??'Vazirmatn';$size=max(10,min(32,(int)($fmt['size']??12)))*2;
+    $props='<w:rFonts w:ascii="'.$font.'" w:hAnsi="'.$font.'" w:cs="'.$font.'"/>'.(($fmt['direction']??'rtl')==='ltr'?'':'<w:rtl/>').'<w:sz w:val="'.$size.'"/><w:szCs w:val="'.$size.'"/>';
+    if(isset($fmt['color'])&&preg_match('/^[A-F0-9]{6}$/D',$fmt['color']))$props.='<w:color w:val="'.$fmt['color'].'"/>';
+    if(in_array($fmt['highlight']??'', ['yellow','green','blue'],true))$props.='<w:highlight w:val="'.$fmt['highlight'].'"/>';
+    if(in_array($fmt['vertical']??'', ['subscript','superscript'],true))$props.='<w:vertAlign w:val="'.$fmt['vertical'].'"/>';
     foreach(['b'=>'<w:b/><w:bCs/>','i'=>'<w:i/><w:iCs/>','u'=>'<w:u w:val="single"/>','s'=>'<w:strike/>'] as $key=>$xml)if(!empty($fmt[$key]))$props.=$xml;
     $out='';foreach(preg_split('/\R/u',$text)?:[''] as $i=>$part){if($i)$out.='<w:br/>';$out.='<w:t xml:space="preserve">'.htmlspecialchars($part,ENT_XML1|ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</w:t>';}
     return '<w:r><w:rPr>'.$props.'</w:rPr>'.$out.'</w:r>';
@@ -190,9 +198,16 @@ function correspondence_word_rich(string $html):string {
     $inline=function(DOMNode $node,array $fmt=[])use(&$inline):string{
         if($node instanceof DOMText)return correspondence_word_run($node->nodeValue,$fmt);
         if(!$node instanceof DOMElement)return '';
-        $tag=strtolower($node->tagName);
+        $tag=strtolower($node->tagName);$classes=preg_split('/\s+/',trim($node->getAttribute('class')))?:[];
+        foreach($classes as $class){
+            if(preg_match('/^letter-size-(10|12|14|16|18|20|24|28|32)$/D',$class,$m))$fmt['size']=(int)$m[1];
+            if(preg_match('/^letter-font-(tahoma|arial|serif)$/D',$class,$m))$fmt['font']=$m[1];
+            if(preg_match('/^letter-color-(black|navy|blue|red|green|gray|purple)$/D',$class,$m))$fmt['color']=['black'=>'000000','navy'=>'1F3A5F','blue'=>'1565C0','red'=>'C62828','green'=>'2E7D32','gray'=>'616161','purple'=>'6A1B9A'][$m[1]];
+            if(preg_match('/^letter-highlight-(yellow|green|blue)$/D',$class,$m))$fmt['highlight']=$m[1];
+            if(preg_match('/^letter-dir-(rtl|ltr)$/D',$class,$m))$fmt['direction']=$m[1];
+        }
         if($tag==='br')return '<w:r><w:br/></w:r>';
-        $k=match($tag){'b','strong','h2','h3'=>'b','i','em'=>'i','u','a'=>'u','s'=>'s',default=>null};if($k)$fmt[$k]=true;
+        $k=match($tag){'b','strong','h2','h3'=>'b','i','em'=>'i','u','a'=>'u','s'=>'s','sub'=>'vertical','sup'=>'vertical',default=>null};if($k)$fmt[$k]=$tag==='sub'?'subscript':($tag==='sup'?'superscript':true);
         $result='';foreach($node->childNodes as $child)$result.=$inline($child,$fmt);
         return $result;
     };
@@ -201,6 +216,12 @@ function correspondence_word_rich(string $html):string {
         foreach($container->childNodes as $node){
             if(!$node instanceof DOMElement){$runs.=$inline($node);continue;}
             $tag=strtolower($node->tagName);
+            if($tag==='hr'){
+                if($runs!==''){$out.=correspondence_word_paragraph($runs);$runs='';}
+                if(str_contains($node->getAttribute('class'),'letter-page-break'))$out.='<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+                else $out.='<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="4" w:space="1"/></w:pBdr></w:pPr></w:p>';
+                continue;
+            }
             if(in_array($tag,['p','div','h2','h3','blockquote','ul','ol','table'],true)){
                 if($runs!==''){$out.=correspondence_word_paragraph($runs);$runs='';}
                 if($tag==='ul'||$tag==='ol'){
@@ -255,7 +276,7 @@ function correspondence_pdf_bytes(array $meta):string {
     if((!is_dir($temp)&&!@mkdir($temp,0700,true)&&!is_dir($temp))||!is_writable($temp)||is_link($temp))throw new RuntimeException('مسیر موقت PDF در دسترس نیست.');
     $pdf=new \Mpdf\Mpdf(['mode'=>'utf-8','format'=>'A4','tempDir'=>$temp,'fontDir'=>[__DIR__.'/fonts'],'fontdata'=>['vazirmatn'=>['R'=>'Vazirmatn-Regular.ttf','B'=>'Vazirmatn-Bold.ttf','useOTL'=>0xFF,'useKashida'=>75]],'default_font'=>'vazirmatn','default_font_size'=>12,'margin_top'=>20,'margin_bottom'=>20]);
     $pdf->SetDirectionality('rtl');$pdf->SetTitle($meta['company'].' — '.($meta['document_title']??'مکاتبه رسمی'));
-    $html='<html lang="fa" dir="rtl"><body style="font-family:vazirmatn;direction:rtl">';
+    $html='<html lang="fa" dir="rtl"><head><style>.letter-align-right{text-align:right}.letter-align-left{text-align:left}.letter-align-center{text-align:center}.letter-align-justify{text-align:justify}.letter-dir-rtl{direction:rtl}.letter-dir-ltr{direction:ltr}.letter-size-10{font-size:10pt}.letter-size-12{font-size:12pt}.letter-size-14{font-size:14pt}.letter-size-16{font-size:16pt}.letter-size-18{font-size:18pt}.letter-size-20{font-size:20pt}.letter-size-24{font-size:24pt}.letter-size-28{font-size:28pt}.letter-size-32{font-size:32pt}.letter-font-tahoma{font-family:Tahoma}.letter-font-arial{font-family:Arial}.letter-font-serif{font-family:serif}.letter-color-black{color:#000}.letter-color-navy{color:#1f3a5f}.letter-color-blue{color:#1565c0}.letter-color-red{color:#c62828}.letter-color-green{color:#2e7d32}.letter-color-gray{color:#616161}.letter-color-purple{color:#6a1b9a}.letter-highlight-yellow{background-color:#fff59d}.letter-highlight-green{background-color:#c8e6c9}.letter-highlight-blue{background-color:#bbdefb}.letter-line-compact{line-height:1.4}.letter-line-normal{line-height:1.8}.letter-line-relaxed{line-height:2}.letter-page-break{page-break-after:always}.letter-divider{border-top:1px solid #888}</style></head><body style="font-family:vazirmatn;direction:rtl">';
     if($meta['company_id']!==null&&function_exists('expense_pdf_company_logo')){
         $logo=expense_pdf_company_logo($meta['company_id']);if($logo!=='')$html.='<img src="'.e($logo).'" style="max-width:30mm;max-height:20mm">';
     }
