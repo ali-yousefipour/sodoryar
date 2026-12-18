@@ -114,6 +114,7 @@ def main():
         form=a.locator("form").filter(has=a.locator('input[name="action"][value="save"]'))
         expect(form).to_be_visible()
         form.locator('input[name="subject"]').fill("CI rich cross-company letter")
+        form.get_by_role("tab",name="متن نامه").click()
         editor=form.locator("[data-letter-content]")
         expect(editor).to_be_visible()
         editor.fill("نامه آزمایشی بین شرکت‌ها")
