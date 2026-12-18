@@ -290,13 +290,16 @@ CREATE TABLE IF NOT EXISTS correspondences (
  body MEDIUMTEXT NOT NULL,
  letter_kind ENUM('internal','outgoing') NOT NULL DEFAULT 'outgoing',
  composition_mode ENUM('typed','scanned') NOT NULL DEFAULT 'typed',
- priority ENUM('normal','urgent') NOT NULL DEFAULT 'normal',
- confidentiality ENUM('normal','confidential') NOT NULL DEFAULT 'normal',
+ priority ENUM('normal','urgent','immediate') NOT NULL DEFAULT 'normal',
+ confidentiality ENUM('normal','confidential','secret') NOT NULL DEFAULT 'normal',
+ abstract VARCHAR(2000) NOT NULL DEFAULT '',
+ paper_circulation TINYINT(1) NOT NULL DEFAULT 0,
  status ENUM('draft','pending','approved','issued','voided') NOT NULL DEFAULT 'draft',
  number VARCHAR(100) NULL,
  revision INT UNSIGNED NOT NULL DEFAULT 1,
  due_at DATE NULL,
  related_id BIGINT UNSIGNED NULL,
+ forwarded_from_id BIGINT UNSIGNED NULL,
  issued_at DATETIME NULL,
  issued_by BIGINT UNSIGNED NULL,
  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -305,7 +308,8 @@ CREATE TABLE IF NOT EXISTS correspondences (
  KEY idx_correspondence_sender(sender_scope,created_by,status,updated_at),
  FOREIGN KEY(created_by) REFERENCES users(id),
  FOREIGN KEY(issued_by) REFERENCES users(id),
- FOREIGN KEY(related_id) REFERENCES correspondences(id)
+ FOREIGN KEY(related_id) REFERENCES correspondences(id),
+ FOREIGN KEY(forwarded_from_id) REFERENCES correspondences(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 CREATE TABLE IF NOT EXISTS correspondence_recipients (
  correspondence_id BIGINT UNSIGNED NOT NULL,
@@ -574,6 +578,17 @@ CREATE TABLE IF NOT EXISTS correspondence_rich_content (
  html MEDIUMTEXT NOT NULL,
  FOREIGN KEY(correspondence_id) REFERENCES correspondences(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS correspondence_personal_notes (
+ correspondence_id BIGINT UNSIGNED NOT NULL,
+ user_id BIGINT UNSIGNED NOT NULL,
+ note VARCHAR(2000) NOT NULL DEFAULT '',
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ PRIMARY KEY(correspondence_id,user_id),
+ FOREIGN KEY(correspondence_id) REFERENCES correspondences(id),
+ FOREIGN KEY(user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 CREATE TABLE IF NOT EXISTS correspondence_notifications (
  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
  correspondence_id BIGINT UNSIGNED NOT NULL,
@@ -628,6 +643,10 @@ CREATE TABLE IF NOT EXISTS correspondence_templates (
  subject VARCHAR(250) NOT NULL,
  body MEDIUMTEXT NOT NULL,
  body_html MEDIUMTEXT NOT NULL,
+ abstract VARCHAR(2000) NOT NULL DEFAULT '',
+ priority ENUM('normal','urgent','immediate') NOT NULL DEFAULT 'normal',
+ confidentiality ENUM('normal','confidential','secret') NOT NULL DEFAULT 'normal',
+ paper_circulation TINYINT(1) NOT NULL DEFAULT 0,
  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
  UNIQUE KEY uq_correspondence_template(scope_key,user_id,title),

@@ -1,0 +1,24 @@
+<?php
+declare(strict_types=1);
+$root=dirname(__DIR__);
+$composer=(string)file_get_contents($root.'/src/correspondence_composer_page.php');
+$page=(string)file_get_contents($root.'/src/correspondence_page.php');
+$core=(string)file_get_contents($root.'/src/correspondence.php');
+$editor=(string)file_get_contents($root.'/src/correspondence_rich.php');
+$js=(string)file_get_contents($root.'/public/assets/correspondence-editor.js');
+$migration=(string)file_get_contents($root.'/database/migrations/056_correspondence_typed_letter_parity.sql');
+$release=(string)file_get_contents($root.'/database/releases/20261218_056_correspondence_typed_letter_parity.sql');
+$schema=(string)file_get_contents($root.'/database/schema.sql');
+$install=(string)file_get_contents($root.'/database/install.sql');
+$required=['abstract','personal_note','paper_circulation','priority','confidentiality','related_id','forwarded_from_id','name="action" value="save"','correspondence-compose-history','correspondenceApproval','correspondenceAttachments','letterPreviewDialog'];
+foreach($required as $token)if(!str_contains($composer,$token))throw new RuntimeException('Composer feature missing: '.$token);
+foreach(['undo','redo','find','replace','pasteWord','formatPainter','direction-rtl','direction-ltr','pageBreak','table','special','maximize','showBlocks'] as $token)if(!str_contains($editor,$token))throw new RuntimeException('Editor command missing: '.$token);
+if(!str_contains($js,'safeLetterMarkup')||!str_contains($js,'data-letter-preview')||!str_contains($js,'aria-selected'))throw new RuntimeException('Accessible rich editor behavior missing.');
+if(!str_contains($core,'WHERE correspondence_id=? AND user_id=?')||!str_contains($core,'paper_circulation')||!str_contains($core,'abstract,priority,confidentiality,paper_circulation'))throw new RuntimeException('Private note isolation, template metadata, or letter metadata persistence missing.');
+if(!str_contains($core,"correspondence_recipients(\$scope,\$to,\$cc,\$conf!=='normal')")||!str_contains($core,'due_at=?,related_id=?,forwarded_from_id=?'))throw new RuntimeException('Confidential recipients or draft relation persistence missing.');
+if(!str_contains($page,"\$forwardId>0?'&forward='.\$forwardId:'')")||!str_contains($composer,'$forwardSourceId?:$relatedSourceId?:$requestedSourceId')||!str_contains($composer,'correspondence_get($relatedId,$scope,$uid)'))throw new RuntimeException('Reply/forward source must survive type selection, dropdown filtering, and validation redisplay.');
+if(!preg_match('/function correspondence_snapshot\(array \$d\):void \{(.*?)function correspondence_transition/s',$core,$snapshot)||str_contains($snapshot[1],'personal_note'))throw new RuntimeException('Author-private notes must never enter shared letter snapshots.');
+if($migration!==$release)throw new RuntimeException('Migration and production release SQL must be identical.');
+foreach(['correspondence_templates','correspondence_personal_notes','letter-align-','letter-page-break'] as $token)if(!str_contains($migration.$editor,$token))throw new RuntimeException('Migration, privacy, or formatting support missing: '.$token);
+foreach([$schema,$install] as $sql)foreach(["'immediate'","'secret'",'correspondence_personal_notes','forwarded_from_id'] as $token)if(!str_contains($sql,$token))throw new RuntimeException('Install schema feature missing: '.$token);
+echo "Typed letter composer contract passed.\n";
