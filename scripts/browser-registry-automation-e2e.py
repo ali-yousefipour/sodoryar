@@ -118,6 +118,7 @@ def main():
         editor=form.locator("[data-letter-content]")
         expect(editor).to_be_visible()
         editor.fill("نامه آزمایشی بین شرکت‌ها")
+        form.get_by_role("tab",name="مشخصات نامه").click()
         dest=form.locator('select[name="to[]"] option').filter(has_text=re.compile(r"^دبیرخانه "))
         # Fixture has multiple companies; choose the named company B using the recipient label from its own settings.
         choices=dest.all_text_contents()
