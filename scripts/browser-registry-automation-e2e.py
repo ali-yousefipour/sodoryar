@@ -126,7 +126,7 @@ def main():
         if selected is None:
             raise AssertionError(f"No B registry choice: {choices}")
         form.locator('select[name="to[]"]').select_option(label=selected)
-        form.locator("button",has_text="ذخیره پیش‌نویس").click()
+        form.get_by_role("button",name="ذخیره پیش‌نویس").first.click()
         a.wait_for_url(re.compile(r"page=correspondence&id=\d+"))
         letter_id=re.search(r"id=(\d+)",a.url).group(1)
         open_page(b,f"page=correspondence&id={letter_id}")
