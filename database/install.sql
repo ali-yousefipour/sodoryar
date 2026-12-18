@@ -370,6 +370,8 @@ CREATE TABLE IF NOT EXISTS correspondences (
  created_by BIGINT UNSIGNED NOT NULL,
  subject VARCHAR(250) NOT NULL,
  body MEDIUMTEXT NOT NULL,
+ letter_kind ENUM('internal','outgoing') NOT NULL DEFAULT 'outgoing',
+ composition_mode ENUM('typed','scanned') NOT NULL DEFAULT 'typed',
  priority ENUM('normal','urgent') NOT NULL DEFAULT 'normal',
  confidentiality ENUM('normal','confidential') NOT NULL DEFAULT 'normal',
  status ENUM('draft','pending','approved','issued','voided') NOT NULL DEFAULT 'draft',
@@ -680,6 +682,45 @@ CREATE TABLE IF NOT EXISTS correspondence_archive_entries (
  FOREIGN KEY(folder_id,scope_key) REFERENCES correspondence_archive_folders(id,scope_key),
  FOREIGN KEY(correspondence_id) REFERENCES correspondences(id),
  FOREIGN KEY(archived_by) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS correspondence_templates (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ scope_key VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ user_id BIGINT UNSIGNED NOT NULL,
+ title VARCHAR(120) NOT NULL,
+ description VARCHAR(500) NOT NULL DEFAULT '',
+ subject VARCHAR(250) NOT NULL,
+ body MEDIUMTEXT NOT NULL,
+ body_html MEDIUMTEXT NOT NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ UNIQUE KEY uq_correspondence_template(scope_key,user_id,title),
+ KEY idx_correspondence_template_owner(scope_key,user_id,updated_at),
+ FOREIGN KEY(user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS correspondence_messages (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ scope_key VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ sender_id BIGINT UNSIGNED NOT NULL,
+ subject VARCHAR(250) NOT NULL,
+ body MEDIUMTEXT NOT NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE KEY uq_correspondence_message_scope(id,scope_key),
+ KEY idx_correspondence_message_sender(scope_key,sender_id,created_at),
+ FOREIGN KEY(sender_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS correspondence_message_recipients (
+ message_id BIGINT UNSIGNED NOT NULL,
+ scope_key VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ recipient_id BIGINT UNSIGNED NOT NULL,
+ read_at DATETIME NULL,
+ PRIMARY KEY(message_id,scope_key,recipient_id),
+ KEY idx_correspondence_message_inbox(scope_key,recipient_id,read_at,message_id),
+ FOREIGN KEY(message_id,scope_key) REFERENCES correspondence_messages(id,scope_key),
+ FOREIGN KEY(recipient_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Optional company-approved maximum SMS expenditure; amounts in rial.

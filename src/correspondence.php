@@ -6,6 +6,13 @@ function correspondence_ready():bool {
     }
     return true;
 }
+function correspondence_parity_ready():bool {
+    try{
+        foreach(['correspondence_templates','correspondence_messages','correspondence_message_recipients'] as $table)query('SELECT 1 FROM '.$table.' LIMIT 0');
+        query('SELECT letter_kind,composition_mode FROM correspondences LIMIT 0');
+        return true;
+    }catch(PDOException $e){if(in_array($e->getCode(),['42S02','42S22'],true))return false;throw $e;}
+}
 function correspondence_context():array {
     $u=require_login();
     $scope=is_super()&&empty($_SESSION['selected_company'])?'global':'c:'.tenant_id();
@@ -31,6 +38,48 @@ function correspondence_scope_company(string $scope):?int {
     if(!preg_match('/^c:([1-9][0-9]{0,17})$/D',$scope,$m))throw new RuntimeException('محدوده سازمانی نامعتبر است.');
     return (int)$m[1];
 }
+function correspondence_template_rows(string $scope,int $uid):array {
+    return query('SELECT id,title,description,subject,body,body_html,updated_at FROM correspondence_templates WHERE scope_key=? AND user_id=? ORDER BY updated_at DESC,id DESC LIMIT 100',[$scope,$uid])->fetchAll();
+}
+function correspondence_template_save(string $scope,int $uid,array $input):int {
+    require_permission('automation.create');
+    $title=correspondence_text($input['template_title']??$input['subject']??null,120);
+    $description=correspondence_text($input['template_description']??'',500,false);
+    $subject=correspondence_text($input['subject']??null,250);
+    if(isset($input['body_html'])&&is_string($input['body_html'])&&trim($input['body_html'])!==''){
+        $rich=correspondence_clean_html($input['body_html']);$body=correspondence_text($rich['plain'],50000);$html=$rich['html'];
+    }else{$body=correspondence_text($input['body']??null,50000);$html='<p>'.nl2br(e($body)).'</p>';}
+    query('INSERT INTO correspondence_templates(scope_key,user_id,title,description,subject,body,body_html) VALUES(?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE description=VALUES(description),subject=VALUES(subject),body=VALUES(body),body_html=VALUES(body_html),updated_at=CURRENT_TIMESTAMP',[$scope,$uid,$title,$description,$subject,$body,$html]);
+    audit('correspondence.template.save',$title,correspondence_scope_company($scope));
+    return (int)query('SELECT id FROM correspondence_templates WHERE scope_key=? AND user_id=? AND title=?',[$scope,$uid,$title])->fetchColumn();
+}
+function correspondence_template_delete(string $scope,int $uid,int $templateId):void {
+    require_permission('automation.create');
+    if($templateId<1||query('DELETE FROM correspondence_templates WHERE id=? AND scope_key=? AND user_id=?',[$templateId,$scope,$uid])->rowCount()!==1)throw new RuntimeException('قالب شخصی پیدا نشد یا قابل حذف نیست.');
+    audit('correspondence.template.delete',(string)$templateId,correspondence_scope_company($scope));
+}
+function correspondence_message_send(string $scope,int $uid,array $input):int {
+    require_permission('automation.send_internal');
+    $subject=correspondence_text($input['subject']??null,250);
+    $body=correspondence_text($input['body']??null,20000);
+    $targets=$input['to']??[];
+    if(!is_array($targets)||!$targets||count($targets)>100)throw new RuntimeException('حداقل یک گیرنده و حداکثر ۱۰۰ گیرنده مجاز است.');
+    $ids=[];
+    foreach($targets as $target){
+        if(!is_string($target)||!preg_match('/^[1-9][0-9]{0,17}$/D',$target))throw new RuntimeException('گیرنده پیام نامعتبر است.');
+        $id=(int)$target;
+        if(!correspondence_user_allowed($scope,$id,'automation.receive'))throw new RuntimeException('یکی از گیرندگان پیام فعال یا مجاز نیست.');
+        $ids[$id]=$id;
+    }
+    if(!$ids)throw new RuntimeException('حداقل یک گیرنده انتخاب کنید.');
+    $pdo=db();$pdo->beginTransaction();
+    try{
+        query('INSERT INTO correspondence_messages(scope_key,sender_id,subject,body) VALUES(?,?,?,?)',[$scope,$uid,$subject,$body]);
+        $messageId=(int)$pdo->lastInsertId();
+        foreach($ids as $recipient)query('INSERT INTO correspondence_message_recipients(message_id,scope_key,recipient_id) VALUES(?,?,?)',[$messageId,$scope,$recipient]);
+        $pdo->commit();audit('correspondence.message.send',(string)$messageId,correspondence_scope_company($scope));return $messageId;
+    }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
+}
 function correspondence_user_allowed(string $scope,int $uid,string $permission,bool $confidential=false):bool {
     $company=correspondence_scope_company($scope);
     $u=query('SELECT u.id,u.role,u.company_id,u.is_active,c.is_active AS company_active FROM users u LEFT JOIN companies c ON c.id=u.company_id WHERE u.id=?',[$uid])->fetch();
@@ -47,6 +96,7 @@ function correspondence_access_sql():string {
 function correspondence_get(int $id,string $scope,int $uid,bool $lock=false):array {
     $r=query('SELECT d.*,m.access_kind,m.read_at,m.archived_at,m.deleted_at,m.starred FROM correspondences d JOIN correspondence_mailbox m ON m.correspondence_id=d.id WHERE d.id=? AND '.correspondence_access_sql().($lock?' FOR UPDATE':''),[$id,$scope,$uid,can('automation.view_confidential')?1:0])->fetch();
     if(!$r)throw new RuntimeException('نامه یافت نشد یا در محدوده دسترسی شما نیست.');
+    $r['letter_kind']=$r['letter_kind']??'outgoing';$r['composition_mode']=$r['composition_mode']??'typed';
     return $r;
 }
 function correspondence_event(int $id,string $scope,int $uid,string $type,string $visibility='internal',?string $detail=null):void {
@@ -74,13 +124,14 @@ function correspondence_recipients(string $scope,array $to,array $cc,bool $confi
     return array_values($out);
 }
 function correspondence_save(string $scope,int $uid,array $input):int {
-    require_permission('automation.create');
+    require_permission('automation.create');if(!correspondence_parity_ready())throw new RuntimeException('برای ایجاد یا ویرایش نامه، مهاجرت ۰۵۴ باید اجرا شود.');
     $subject=correspondence_text($input['subject']??null,250);
     $rich=null;
     if(isset($input['body_html'])&&is_string($input['body_html'])&&trim($input['body_html'])!==''){$rich=correspondence_clean_html($input['body_html']);$body=correspondence_text($rich['plain'],50000);}
     else $body=correspondence_text($input['body']??null,50000);
-    $priority=$input['priority']??'normal';$conf=$input['confidentiality']??'normal';
-    if(!in_array($priority,['normal','urgent'],true)||!in_array($conf,['normal','confidential'],true))throw new RuntimeException('طبقه‌بندی نامعتبر است.');
+    $priority=$input['priority']??'normal';$conf=$input['confidentiality']??'normal';$letterKind=$input['letter_kind']??'outgoing';$compositionMode=$input['composition_mode']??'typed';
+    if(!in_array($priority,['normal','urgent'],true)||!in_array($conf,['normal','confidential'],true)||!in_array($letterKind,['internal','outgoing'],true)||!in_array($compositionMode,['typed','scanned'],true))throw new RuntimeException('طبقه‌بندی نامعتبر است.');
+    if($letterKind==='internal')require_permission('automation.send_internal');
     if($conf==='confidential')require_permission('automation.view_confidential');
     $due=correspondence_date($input['due_at']??null);
     $id=(int)($input['id']??0);$related=(int)($input['related_id']??0);
@@ -90,17 +141,21 @@ function correspondence_save(string $scope,int $uid,array $input):int {
         if($id){
             $d=correspondence_get($id,$scope,$uid,true);
             if($d['status']!=='draft'||$d['sender_scope']!==$scope||(int)$d['created_by']!==$uid||(int)$d['revision']!==(int)($input['revision']??0))throw new RuntimeException('نامه تغییر کرده یا قابل ویرایش نیست.');
-            query('UPDATE correspondences SET subject=?,body=?,priority=?,confidentiality=?,due_at=?,revision=revision+1 WHERE id=?',[$subject,$body,$priority,$conf,$due,$id]);
+            query('UPDATE correspondences SET subject=?,body=?,letter_kind=?,composition_mode=?,priority=?,confidentiality=?,due_at=?,revision=revision+1 WHERE id=?',[$subject,$body,$letterKind,$compositionMode,$priority,$conf,$due,$id]);
             query('DELETE FROM correspondence_recipients WHERE correspondence_id=?',[$id]);
         }else{
-            query('INSERT INTO correspondences(sender_scope,created_by,subject,body,priority,confidentiality,due_at,related_id) VALUES(?,?,?,?,?,?,?,?)',[$scope,$uid,$subject,$body,$priority,$conf,$due,$related?:null]);
+            query('INSERT INTO correspondences(sender_scope,created_by,subject,body,letter_kind,composition_mode,priority,confidentiality,due_at,related_id) VALUES(?,?,?,?,?,?,?,?,?,?)',[$scope,$uid,$subject,$body,$letterKind,$compositionMode,$priority,$conf,$due,$related?:null]);
             $id=(int)$pdo->lastInsertId();correspondence_grant($id,$scope,$uid,'sender');
         }
         if($rich)query('INSERT INTO correspondence_rich_content(correspondence_id,html) VALUES(?,?) ON DUPLICATE KEY UPDATE html=VALUES(html)',[$id,$rich['html']]);
         else query('DELETE FROM correspondence_rich_content WHERE correspondence_id=?',[$id]);
         $to=$input['to']??[];$cc=$input['cc']??[];
         if(!is_array($to)||!is_array($cc))throw new RuntimeException('گیرندگان نامعتبرند.');
-        if($to||$cc)foreach(correspondence_recipients($scope,$to,$cc,$conf==='confidential') as $r)query('INSERT INTO correspondence_recipients(correspondence_id,recipient_scope,recipient_user_id,recipient_kind) VALUES(?,?,?,?)',[$id,...$r]);
+        if($to||$cc){
+            $recipients=correspondence_recipients($scope,$to,$cc,$conf==='confidential');$hasExternal=false;
+            foreach($recipients as $recipient){if($recipient[0]!==$scope)$hasExternal=true;query('INSERT INTO correspondence_recipients(correspondence_id,recipient_scope,recipient_user_id,recipient_kind) VALUES(?,?,?,?)',[$id,...$recipient]);}
+            if($letterKind==='internal'&&$hasExternal)throw new RuntimeException('نامه داخلی فقط می‌تواند به کارکنان همین سازمان ارسال شود.');
+        }
         correspondence_event($id,$scope,$uid,'saved');
         $pdo->commit();return $id;
     }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
@@ -108,7 +163,9 @@ function correspondence_save(string $scope,int $uid,array $input):int {
 function correspondence_snapshot(array $d):void {
     $recipients=query('SELECT recipient_scope,recipient_user_id,recipient_kind FROM correspondence_recipients WHERE correspondence_id=? ORDER BY recipient_scope,recipient_user_id',[$d['id']])->fetchAll();
     if(!array_filter($recipients,fn($r)=>$r['recipient_kind']==='to'))throw new RuntimeException('گیرنده اصلی تعیین نشده است.');
-    $snapshot=['subject'=>$d['subject'],'body'=>$d['body'],'body_html'=>correspondence_rich_html($d),'priority'=>$d['priority'],'confidentiality'=>$d['confidentiality'],'due_at'=>$d['due_at'],'related_id'=>$d['related_id'],'recipients'=>$recipients,'attachments'=>query('SELECT id,original_name,sha256,byte_size FROM correspondence_attachments WHERE correspondence_id=? ORDER BY id',[$d['id']])->fetchAll()];
+    $attachments=query('SELECT id,original_name,sha256,byte_size FROM correspondence_attachments WHERE correspondence_id=? ORDER BY id',[$d['id']])->fetchAll();
+    if(($d['composition_mode']??'typed')==='scanned'&&!$attachments)throw new RuntimeException('برای نامه اسکن‌شده، پیش از ارسال تصویر یا فایل سند را پیوست کنید.');
+    $snapshot=['subject'=>$d['subject'],'body'=>$d['body'],'letter_kind'=>$d['letter_kind'],'composition_mode'=>$d['composition_mode'],'body_html'=>correspondence_rich_html($d),'priority'=>$d['priority'],'confidentiality'=>$d['confidentiality'],'due_at'=>$d['due_at'],'related_id'=>$d['related_id'],'recipients'=>$recipients,'attachments'=>$attachments];
     query('INSERT INTO correspondence_versions(correspondence_id,revision,snapshot_json) VALUES(?,?,?) ON DUPLICATE KEY UPDATE correspondence_id=correspondence_id',[$d['id'],$d['revision'],json_encode($snapshot,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
 }
 function correspondence_transition(string $scope,int $uid,int $id,string $action,array $input):void {
@@ -166,13 +223,18 @@ function correspondence_transition(string $scope,int $uid,int $id,string $action
                 if(!correspondence_user_allowed($r['recipient_scope'],(int)$r['recipient_user_id'],'automation.receive',$conf))throw new RuntimeException('یکی از گیرندگان دیگر مجاز نیست.');
                 if($r['recipient_scope']!==$scope&&(int)query('SELECT desk_user_id FROM correspondence_registries WHERE scope_key=?',[$r['recipient_scope']])->fetchColumn()!==(int)$r['recipient_user_id'])throw new RuntimeException('دبیرخانه مقصد تغییر کرده است.');
             }
-            $prefix=query('SELECT prefix FROM correspondence_registries WHERE scope_key=?',[$scope])->fetchColumn();
-            if($prefix===false)throw new RuntimeException('ابتدا دبیرخانه و پیشوند شماره نامه را تعریف کنید.');
-            $now=new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran'));[$year]=gregorian_to_jalali((int)$now->format('Y'),(int)$now->format('m'),(int)$now->format('d'));
-            query('INSERT INTO correspondence_sequences(scope_key,registry_year,last_number) VALUES(?,?,0) ON DUPLICATE KEY UPDATE last_number=last_number',[$scope,$year]);
-            query('UPDATE correspondence_sequences SET last_number=last_number+1 WHERE scope_key=? AND registry_year=?',[$scope,$year]);
-            $serial=(int)query('SELECT last_number FROM correspondence_sequences WHERE scope_key=? AND registry_year=?',[$scope,$year])->fetchColumn();
-            $number=$prefix.'/'.$year.'/'.str_pad((string)$serial,6,'0',STR_PAD_LEFT);
+            $hasExternal=false;foreach($recipients as $recipient)if($recipient['recipient_scope']!==$scope)$hasExternal=true;
+            if($d['letter_kind']==='internal'&&$hasExternal)throw new RuntimeException('نامه داخلی فقط می‌تواند به کارکنان همین سازمان ارسال شود.');
+            $number=null;
+            if($d['letter_kind']==='outgoing'){
+                $prefix=query('SELECT prefix FROM correspondence_registries WHERE scope_key=?',[$scope])->fetchColumn();
+                if($prefix===false)throw new RuntimeException('ابتدا دبیرخانه و پیشوند شماره نامه را تعریف کنید.');
+                $now=new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran'));[$year]=gregorian_to_jalali((int)$now->format('Y'),(int)$now->format('m'),(int)$now->format('d'));
+                query('INSERT INTO correspondence_sequences(scope_key,registry_year,last_number) VALUES(?,?,0) ON DUPLICATE KEY UPDATE last_number=last_number',[$scope,$year]);
+                query('UPDATE correspondence_sequences SET last_number=last_number+1 WHERE scope_key=? AND registry_year=?',[$scope,$year]);
+                $serial=(int)query('SELECT last_number FROM correspondence_sequences WHERE scope_key=? AND registry_year=?',[$scope,$year])->fetchColumn();
+                $number=$prefix.'/'.$year.'/'.str_pad((string)$serial,6,'0',STR_PAD_LEFT);
+            }
             query('UPDATE correspondences SET status=\'issued\',number=?,issued_at=NOW(),issued_by=? WHERE id=?',[$number,$uid,$id]);
             foreach($recipients as $r){correspondence_grant($id,$r['recipient_scope'],(int)$r['recipient_user_id'],'recipient');correspondence_notice_for($id,$r['recipient_scope'],(int)$r['recipient_user_id'],$d['priority']==='urgent'?'urgent':'received',(string)$d['revision']);}
             correspondence_event($id,$scope,$uid,'issued','shared');
@@ -231,9 +293,13 @@ function correspondence_registry_save(string $scope,int $uid,array $input):void 
     audit('correspondence.registry.update','Registry configuration changed',correspondence_scope_company($scope));
 }
 function correspondence_post(string $action):never {
-    require_permission('automation.view');if(!correspondence_ready())throw new RuntimeException('ابتدا مهاجرت ۰۴۱ را اجرا کنید.');
+    require_permission('automation.view');if(!correspondence_ready())throw new RuntimeException('ابتدا مهاجرت‌های پایه اتوماسیون را اجرا کنید.');
     [$scope,$uid]=correspondence_context();$id=(int)($_POST['id']??0);
+    if(in_array($action,['template_save','template_delete','message_send'],true)&&!correspondence_parity_ready())throw new RuntimeException('برای این عملیات، مهاجرت ۰۵۴ باید اجرا شود.');
     if($action==='save')$id=correspondence_save($scope,$uid,$_POST);
+    elseif($action==='template_save'){correspondence_template_save($scope,$uid,$_POST);header('Location: ?page=correspondence&box=new&tab=templates');exit;}
+    elseif($action==='template_delete'){correspondence_template_delete($scope,$uid,(int)($_POST['template_id']??0));header('Location: ?page=correspondence&box=new&tab=templates');exit;}
+    elseif($action==='message_send'){correspondence_message_send($scope,$uid,$_POST);header('Location: ?page=correspondence&box=sent_messages');exit;}
     elseif($action==='registry'){correspondence_registry_save($scope,$uid,$_POST);redirect('correspondence','دبیرخانه ذخیره شد.');}
     elseif(in_array($action,['save_unit','save_position'],true)){correspondence_org_save($scope,$_POST,$action);header('Location: ?page=correspondence&box=organization');exit;}
     elseif(in_array($action,['archive_folder','archive_organization','unarchive_organization'],true)){correspondence_archive_manage($scope,$uid,$action,$_POST);if($action==='archive_folder'){header('Location: ?page=correspondence&box=organization_archive');exit;}}
@@ -265,7 +331,10 @@ function correspondence_verify_lookup(string $scope,int $uid,string $code):?arra
     return null;
 }
 function correspondence_filter_values(array $input):array {
-    $out=['q'=>mb_substr(trim((string)($input['q']??'')),0,100),'status'=>'','priority'=>'','confidentiality'=>'','direction'=>'','read_state'=>'','attachment_state'=>'','date_from'=>'','date_to'=>'','page_no'=>1];
+    $out=['q'=>mb_substr(trim((string)($input['q']??'')),0,100),'record_id'=>'','official_number'=>'','subject'=>'','text'=>'','sender_id'=>'','recipient_id'=>'','status'=>'','priority'=>'','confidentiality'=>'','direction'=>'','read_state'=>'','attachment_state'=>'','date_from'=>'','date_to'=>'','page_no'=>1];
+    $recordValue=$input['record_id']??'';$recordId=is_string($recordValue)?registry_import_digits(trim($recordValue)):'';if($recordId!==''&&preg_match('/^[1-9][0-9]{0,17}$/D',$recordId))$out['record_id']=$recordId;
+    foreach(['official_number'=>100,'subject'=>100,'text'=>100] as $key=>$limit){$value=$input[$key]??'';if(is_string($value))$out[$key]=mb_substr(trim($value),0,$limit);}
+    foreach(['sender_id','recipient_id'] as $key){$raw=$input[$key]??'';if(!is_string($raw))continue;$value=registry_import_digits(trim($raw));if($value!==''&&preg_match('/^[1-9][0-9]{0,17}$/D',$value))$out[$key]=$value;}
     foreach(['status'=>['draft','pending','approved','issued','voided'],'priority'=>['normal','urgent'],'confidentiality'=>['normal','confidential'],'direction'=>['internal','external']] as $key=>$allowed){
         $v=$input[$key]??'';if(is_string($v)&&in_array($v,$allowed,true))$out[$key]=$v;
     }

@@ -105,7 +105,9 @@ function correspondence_export_metadata(array $d):array {
         $cid=correspondence_scope_company($r['recipient_scope']);$label=$cid===null?'مدیریت کل صدوریار':(string)query('SELECT name FROM companies WHERE id=?',[$cid])->fetchColumn();
         $recipientNames[]=($r['recipient_kind']==='cc'?'رونوشت: ':'گیرنده: ').$label;
     }
-    return ['company'=>$name,'company_id'=>$company,'body_html'=>correspondence_rich_html($d),'plain_body'=>$d['body'],'lines'=>[$name,'شماره: '.fa_digits($d['number']),'تاریخ: '.jalali_datetime($d['issued_at'],true),'موضوع: '.$d['subject'],...$recipientNames,'',$d['body'],'','شناسه اصالت: '.correspondence_verification($d)['code'],'تأیید داخلی ثبت‌شده در سامانه — فاقد امضای دیجیتال رمزنگاری‌شده']];
+    $lines=[$name,$d['letter_kind']==='internal'?'نامه داخلی بدون شماره دبیرخانه':'شماره: '.fa_digits($d['number']),'تاریخ: '.jalali_datetime($d['issued_at'],true),'موضوع: '.$d['subject'],...$recipientNames,'',$d['body']];
+    if($d['number']){$lines[]='';$lines[]='شناسه اصالت: '.correspondence_verification($d)['code'];$lines[]='تأیید داخلی ثبت‌شده در سامانه — فاقد امضای دیجیتال رمزنگاری‌شده';}
+    return ['company'=>$name,'company_id'=>$company,'document_title'=>$d['letter_kind']==='internal'?'نامه داخلی سازمانی':'مکاتبه رسمی','body_html'=>correspondence_rich_html($d),'plain_body'=>$d['body'],'lines'=>$lines];
 }
 
 function correspondence_word_run(string $text,array $fmt=[]):string {
@@ -192,7 +194,7 @@ function correspondence_pdf_bytes(array $meta):string {
     $temp=dirname(__DIR__).'/storage/pdf-cache';
     if((!is_dir($temp)&&!@mkdir($temp,0700,true)&&!is_dir($temp))||!is_writable($temp)||is_link($temp))throw new RuntimeException('مسیر موقت PDF در دسترس نیست.');
     $pdf=new \Mpdf\Mpdf(['mode'=>'utf-8','format'=>'A4','tempDir'=>$temp,'fontDir'=>[__DIR__.'/fonts'],'fontdata'=>['vazirmatn'=>['R'=>'Vazirmatn-Regular.ttf','B'=>'Vazirmatn-Bold.ttf','useOTL'=>0xFF,'useKashida'=>75]],'default_font'=>'vazirmatn','default_font_size'=>12,'margin_top'=>20,'margin_bottom'=>20]);
-    $pdf->SetDirectionality('rtl');$pdf->SetTitle($meta['company'].' — مکاتبه رسمی');
+    $pdf->SetDirectionality('rtl');$pdf->SetTitle($meta['company'].' — '.($meta['document_title']??'مکاتبه رسمی'));
     $html='<html lang="fa" dir="rtl"><body style="font-family:vazirmatn;direction:rtl">';
     if($meta['company_id']!==null&&function_exists('expense_pdf_company_logo')){
         $logo=expense_pdf_company_logo($meta['company_id']);if($logo!=='')$html.='<img src="'.e($logo).'" style="max-width:30mm;max-height:20mm">';
