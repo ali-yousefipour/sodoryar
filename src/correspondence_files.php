@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 const CORRESPONDENCE_ATTACHMENT_MAX=5242880;
+function correspondence_attachment_templates_ready():bool {
+    try{query('SELECT 1 FROM correspondence_attachment_templates LIMIT 0');return true;}
+    catch(PDOException $e){if($e->getCode()==='42S02')return false;throw $e;}
+}
 function correspondence_attachment_type(string $path,string $name):string {
     $ext=strtolower(pathinfo($name,PATHINFO_EXTENSION));$mime=(new finfo(FILEINFO_MIME_TYPE))->file($path);
     $allowed=['pdf'=>'application/pdf','png'=>'image/png','jpg'=>'image/jpeg','jpeg'=>'image/jpeg','docx'=>'application/vnd.openxmlformats-officedocument.wordprocessingml.document','xlsx'=>'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'];
@@ -80,6 +84,58 @@ function correspondence_attachment_remove(string $scope,int $uid,int $id,int $at
         query('UPDATE correspondences SET revision=revision+1 WHERE id=?',[$id]);correspondence_event($id,$scope,$uid,'attachment_removed');$pdo->commit();
     }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
 }
+function correspondence_attachment_template_add(string $scope,int $uid,array $input,array $upload):void {
+    require_permission('automation.create');
+    if(!correspondence_attachment_templates_ready())throw new RuntimeException('برای مدیریت الگوهای پیوست، مهاجرت ۰۵۵ لازم است.');
+    if(($upload['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK||!is_uploaded_file((string)($upload['tmp_name']??'')))throw new RuntimeException('بارگذاری ناموفق است.');
+    $path=(string)$upload['tmp_name'];$size=filesize($path);
+    if(!$size||$size>CORRESPONDENCE_ATTACHMENT_MAX)throw new RuntimeException('حداکثر حجم هر الگوی پیوست ۵ مگابایت است.');
+    $name=correspondence_text(basename(str_replace('\\','/',(string)($upload['name']??''))),255);
+    if(preg_match('/[\r\n]/',$name))throw new RuntimeException('نام فایل نامعتبر است.');
+    $title=correspondence_text($input['template_title']??null,120);
+    $mime=correspondence_attachment_type($path,$name);correspondence_scan_attachment($path);$bytes=file_get_contents($path);
+    if($bytes===false||strlen($bytes)!==$size)throw new RuntimeException('خواندن فایل ناموفق است.');
+    $hash=hash('sha256',$bytes);
+    try{query('INSERT INTO correspondence_attachment_templates(scope_key,template_title,original_name,mime_type,byte_size,sha256,file_data,created_by) VALUES(?,?,?,?,?,?,?,?)',[$scope,$title,$name,$mime,$size,$hash,$bytes,$uid]);}
+    catch(PDOException $e){if((string)$e->getCode()==='23000')throw new RuntimeException('نام یا محتوای این الگو قبلاً در این محدوده ثبت شده است.');throw $e;}
+    audit('correspondence.attachment_template.create','Attachment template created',correspondence_scope_company($scope));
+}
+function correspondence_attachment_template_delete(string $scope,int $uid,int $templateId):void {
+    require_permission('automation.create');
+    if(!correspondence_attachment_templates_ready())throw new RuntimeException('برای مدیریت الگوهای پیوست، مهاجرت ۰۵۵ لازم است.');
+    $deleted=query('DELETE FROM correspondence_attachment_templates WHERE id=? AND scope_key=?',[$templateId,$scope])->rowCount();
+    if($deleted!==1)throw new RuntimeException('الگوی پیوست در محدوده شما یافت نشد.');
+    audit('correspondence.attachment_template.delete','Attachment template deleted',correspondence_scope_company($scope));
+}
+function correspondence_attachment_template_use(string $scope,int $uid,int $id,int $templateId):void {
+    require_permission('automation.create');
+    if(!correspondence_attachment_templates_ready())throw new RuntimeException('برای استفاده از الگوهای پیوست، مهاجرت ۰۵۵ لازم است.');
+    $template=query('SELECT template_title,original_name,mime_type,byte_size,sha256,file_data FROM correspondence_attachment_templates WHERE id=? AND scope_key=? LIMIT 1',[$templateId,$scope])->fetch();
+    if(!$template||(int)$template['byte_size']>CORRESPONDENCE_ATTACHMENT_MAX||strlen($template['file_data'])!==(int)$template['byte_size']||!hash_equals($template['sha256'],hash('sha256',$template['file_data'])))throw new RuntimeException('الگوی پیوست یافت نشد یا صحت فایل تأیید نشد.');
+    $temp=tempnam(sys_get_temp_dir(),'sodoryar-attachment-');
+    if($temp===false||is_link($temp))throw new RuntimeException('مسیر موقت بررسی پیوست در دسترس نیست.');
+    try{
+        if(file_put_contents($temp,$template['file_data'],LOCK_EX)!==(int)$template['byte_size'])throw new RuntimeException('بررسی فایل الگو ناموفق است.');
+        $mime=correspondence_attachment_type($temp,$template['original_name']);correspondence_scan_attachment($temp);
+    }finally{@unlink($temp);}
+    $pdo=db();$pdo->beginTransaction();
+    try{
+        $d=correspondence_get($id,$scope,$uid,true);
+        if($d['status']!=='draft'||$d['sender_scope']!==$scope||(int)$d['created_by']!==$uid)throw new RuntimeException('فقط ایجادکننده پیش‌نویس می‌تواند پیوست اضافه کند.');
+        if((int)query('SELECT COUNT(*) FROM correspondence_attachments WHERE correspondence_id=?',[$id])->fetchColumn()>=5)throw new RuntimeException('حداکثر ۵ پیوست برای هر نامه مجاز است.');
+        query('INSERT INTO correspondence_attachments(correspondence_id,original_name,mime_type,byte_size,sha256,file_data,uploaded_by) VALUES(?,?,?,?,?,?,?)',[$id,$template['original_name'],$mime,(int)$template['byte_size'],$template['sha256'],$template['file_data'],$uid]);
+        query('UPDATE correspondences SET revision=revision+1 WHERE id=?',[$id]);correspondence_event($id,$scope,$uid,'attachment_template_used');$pdo->commit();
+    }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
+    audit('correspondence.attachment_template.use','Attachment template used',correspondence_scope_company($scope));
+}
+function correspondence_attachment_template_download(string $scope,int $templateId):never {
+    require_permission('automation.view');
+    if(!correspondence_attachment_templates_ready())throw new RuntimeException('برای دسترسی به الگوهای پیوست، مهاجرت ۰۵۵ لازم است.');
+    $a=query('SELECT original_name,mime_type,byte_size,sha256,file_data FROM correspondence_attachment_templates WHERE id=? AND scope_key=? LIMIT 1',[$templateId,$scope])->fetch();
+    if(!$a||strlen($a['file_data'])!==(int)$a['byte_size']||!hash_equals($a['sha256'],hash('sha256',$a['file_data'])))throw new RuntimeException('الگوی پیوست یافت نشد یا صحت فایل تأیید نشد.');
+    header('Content-Type: application/octet-stream');header('Content-Disposition: attachment; filename="attachment-template-'.(int)$templateId.'"; filename*=UTF-8\'\''.rawurlencode($a['original_name']));
+    header('Content-Length: '.(int)$a['byte_size']);header('Cache-Control: private, no-store');header('X-Content-Type-Options: nosniff');echo $a['file_data'];exit;
+}
 function correspondence_attachment_download(string $scope,int $uid,int $id,int $attachment):never {
     correspondence_get($id,$scope,$uid);
     $a=query('SELECT original_name,mime_type,byte_size,sha256,file_data FROM correspondence_attachments WHERE correspondence_id=? AND id=?',[$id,$attachment])->fetch();
@@ -95,6 +151,10 @@ function correspondence_attachment_panel(array $d,string $scope,int $uid):void {
         if($editable)echo '<form method="post">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'"><input type="hidden" name="attachment_id" value="'.(int)$a['id'].'"><button class="secondary small" name="action" value="remove_attachment">حذف پیوست</button></form>';
     }
     if($editable)echo '<form method="post" enctype="multipart/form-data">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'"><label>پیوست (PDF، DOCX، XLSX، PNG یا JPG)<input type="file" name="attachment" accept=".pdf,.docx,.xlsx,.png,.jpg,.jpeg" required></label><p>حداکثر ۵ فایل، هر فایل ۵ مگابایت.</p><button name="action" value="add_attachment">افزودن پیوست</button></form>';
+    if($editable&&correspondence_attachment_templates_ready()){
+        $templates=query('SELECT id,template_title,original_name FROM correspondence_attachment_templates WHERE scope_key=? ORDER BY template_title LIMIT 100',[$scope])->fetchAll();
+        if($templates){echo '<form method="post" class="form-grid">'.csrf_field().'<input type="hidden" name="id" value="'.$id.'"><label>افزودن از الگوی پیوست<select name="template_id" required><option value="">انتخاب الگو</option>';foreach($templates as $template)echo '<option value="'.(int)$template['id'].'">'.e($template['template_title']).' · '.e($template['original_name']).'</option>';echo '</select></label><button name="action" value="use_attachment_template">افزودن الگو به نامه</button></form>';}
+    }
     echo '</section>';
 }
 function correspondence_export_metadata(array $d):array {
@@ -205,6 +265,7 @@ function correspondence_pdf_bytes(array $meta):string {
 function correspondence_export():void {
     require_permission('automation.view');if(!correspondence_ready())throw new RuntimeException('مهاجرت اتوماسیون لازم است.');
     [$scope,$uid]=correspondence_context();$id=(int)($_GET['id']??0);$type=(string)($_GET['export']??'');
+    if($type==='attachment_template')correspondence_attachment_template_download($scope,(int)($_GET['template_id']??0));
     if($type==='attachment')correspondence_attachment_download($scope,$uid,$id,(int)($_GET['attachment_id']??0));
     $d=correspondence_get($id,$scope,$uid);
     if($d['status']!=='issued')throw new RuntimeException('خروجی رسمی فقط برای نامه صادرشده مجاز است.');

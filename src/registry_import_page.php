@@ -99,19 +99,9 @@ function render_registry_import(): void {
     $p=registry_mapping_preview_current($_SESSION['registry_import_preview']??null,'drivers');
     if(!$p)unset($_SESSION['registry_import_preview']);
     $result=registry_import_take_result('drivers');
-    if(can('imports.execute')||$result)registry_import_stepper($result?6:($mapping?2:($p?4:1)));
+    if($mapping||$p||$result)registry_import_stepper($result?6:($mapping?2:4));
     registry_import_completion_notice($result);
     $last=query('SELECT j.*,c.name company_name,u.full_name actor_name FROM registry_import_state s JOIN registry_import_jobs j ON j.id=s.last_job_id LEFT JOIN companies c ON c.id=j.company_id LEFT JOIN users u ON u.id=j.actor_id WHERE s.dataset=?',['drivers'])->fetch();
-    echo '<section class="card sy-import-latest" id="driverImportStatus"><h2>آخرین به‌روزرسانی بانک تاکسیرانان</h2>';
-    if(!$last)echo '<p class="muted">هنوز ایمپورتی از این مرکز ثبت نشده است.</p>';
-    else{
-        echo '<p class="sy-import-latest__meta">'.e(jalali_datetime($last['created_at'])).' <span>شرکت: '.e($last['company_name']??'مدیریت کل').'</span><span>کاربر: '.e($last['actor_name']??'—').'</span><span>تاریخ مرجع: '.e(jalali_datetime($last['reference_date'],true)).'</span></p><div class="stats">';
-        foreach(['processed'=>'پردازش‌شده','inserted_count'=>'جدید','updated_count'=>'به‌روزرسانی','unchanged_count'=>'بدون تغییر','invalid_count'=>'نامعتبر','duplicate_count'=>'تکراری'] as $f=>$label)echo '<article class="stat"><span>'.e($label).'</span><b>'.e(fa_digits($last[$f])).'</b></article>';
-        echo '</div>';
-    }
-    echo '</section>';
-    registry_reversal_panel('drivers',$last?:null);
-    registry_queue_panel('drivers');
     if(can('imports.execute')){
         if($mapping){echo '<section class="card sy-import-selected"><h2>بانک انتخاب‌شده: تاکسیرانان</h2><p>برای تغییر بانک، این مرحله را لغو کنید و از فهرست بانک‌ها انتخاب تازه‌ای انجام دهید.</p></section>';registry_mapping_panel('drivers');}
         elseif(!$p){registry_import_upload_hub();}
@@ -129,6 +119,16 @@ function render_registry_import(): void {
             echo '<button>۵. تأیید و ثبت بانک مشترک</button></form><form method="post">'.csrf_field().'<input type="hidden" name="action" value="cancel"><button class="secondary">انصراف</button></form></section>';
         }
     }else{registry_import_upload_hub();}
+    echo '<section class="card sy-import-latest" id="driverImportStatus"><h2>آخرین به‌روزرسانی بانک تاکسیرانان</h2>';
+    if(!$last)echo '<p class="muted">هنوز ایمپورتی از این مرکز ثبت نشده است.</p>';
+    else{
+        echo '<p class="sy-import-latest__meta">'.e(jalali_datetime($last['created_at'])).' <span>شرکت: '.e($last['company_name']??'مدیریت کل').'</span><span>کاربر: '.e($last['actor_name']??'—').'</span><span>تاریخ مرجع: '.e(jalali_datetime($last['reference_date'],true)).'</span></p><div class="stats">';
+        foreach(['processed'=>'پردازش‌شده','inserted_count'=>'جدید','updated_count'=>'به‌روزرسانی','unchanged_count'=>'بدون تغییر','invalid_count'=>'نامعتبر','duplicate_count'=>'تکراری'] as $f=>$label)echo '<article class="stat"><span>'.e($label).'</span><b>'.e(fa_digits($last[$f])).'</b></article>';
+        echo '</div>';
+    }
+    echo '</section>';
+    registry_reversal_panel('drivers',$last?:null);
+    registry_queue_panel('drivers');
     if(can('imports.history.view')){
         $ctx=registry_import_context();
         $where=is_super()?'':' WHERE j.company_id=?';

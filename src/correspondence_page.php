@@ -57,6 +57,45 @@ function correspondence_message_render(string $scope,int $uid,string $box,int $m
     if(!$rows)echo '<tr><td colspan="4"><div class="correspondence-empty-state"><strong>پیامی در این صندوق نیست</strong><p>'.($sent?'پیام‌های ارسالی شما اینجا نمایش داده می‌شود.':'پیام دریافتی پس از ارسال در اینجا دیده می‌شود.').'</p></div></td></tr>';
     echo '</tbody></table></div>'.($count>50?'<p class="muted">۵۰ پیام اخیر نمایش داده شده است.</p>':'').'</section>';
 }
+function correspondence_attachment_templates_render(string $scope):void {
+    require_permission('automation.view');
+    echo '<section class="card correspondence-section-heading"><div><span class="correspondence-eyebrow">مدیریت فایل‌های پرکاربرد</span><h2>الگوهای پیوست</h2></div><p>فایل‌های تأییدشدهٔ سازمان را برای استفاده دوباره جست‌وجو و دریافت کنید.</p></section>';
+    if(!correspondence_attachment_templates_ready()){
+        echo '<section class="card"><p class="notice" role="status">زیرساخت الگوهای پیوست هنوز فعال نیست؛ برای راه‌اندازی کامل، مهاجرت ۰۵۵ لازم است.</p></section>';return;
+    }
+    $searchValue=$_GET['q']??'';$search=is_string($searchValue)?trim($searchValue):'';if(!preg_match('//u',$search))$search='';$search=mb_substr($search,0,100);
+    echo '<section class="card correspondence-attachment-template-filter"><h3>فیلتر الگوها</h3><form method="get" class="form-grid"><input type="hidden" name="page" value="correspondence"><input type="hidden" name="box" value="attachment_templates"><label class="wide">عنوان یا نام فایل<input name="q" maxlength="100" value="'.e($search).'" autocomplete="off"></label><div class="correspondence-form-actions"><button>اعمال فیلتر</button><a class="button-link secondary" href="?page=correspondence&amp;box=attachment_templates">پاک کردن فیلتر</a></div></form></section>';
+    if(can('automation.create'))echo '<section class="card"><h3>افزودن الگوی پیوست</h3><form method="post" enctype="multipart/form-data" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="attachment_template_add"><label>عنوان الگو<input name="template_title" maxlength="120" required></label><label>فایل (PDF، DOCX، XLSX، PNG یا JPG)<input type="file" name="attachment_template" accept=".pdf,.docx,.xlsx,.png,.jpg,.jpeg" required></label><p class="wide muted">حداکثر حجم ۵ مگابایت؛ فایل پیش از ثبت از نظر نوع واقعی و تنظیم اسکن امنیتی بررسی می‌شود.</p><button>ثبت الگوی پیوست</button></form></section>';
+    $company=correspondence_scope_company($scope);$where='t.scope_key=?';$args=[$company,$scope];if($search!==''){$where.=' AND (t.template_title LIKE ? OR t.original_name LIKE ?)';$args[]='%'.$search.'%';$args[]='%'.$search.'%';}
+    $rows=query('SELECT t.id,t.template_title,t.original_name,t.mime_type,t.byte_size,t.created_at,u.full_name FROM correspondence_attachment_templates t LEFT JOIN users u ON u.id=t.created_by AND (u.company_id=? OR u.role=\'superadmin\') WHERE '.$where.' ORDER BY t.created_at DESC,t.id DESC LIMIT 100',$args)->fetchAll();
+    echo '<section class="card correspondence-attachment-template-list"><h3>فهرست فایل‌های پیوست</h3><div class="table-wrap" tabindex="0" role="region" aria-label="فهرست الگوهای پیوست"><table><thead><tr><th>عنوان الگو</th><th>نام فایل</th><th>نوع و حجم</th><th>ثبت‌کننده</th><th>زمان ثبت</th><th>اقدام‌ها</th></tr></thead><tbody>';
+    foreach($rows as $row){echo '<tr><td>'.e($row['template_title']).'</td><td>'.e($row['original_name']).'</td><td>'.e($row['mime_type']).' · '.e(fa_digits((int)ceil((int)$row['byte_size']/1024))).' کیلوبایت</td><td>'.e($row['full_name']??'کاربر غیرفعال').'</td><td>'.e(jalali_datetime($row['created_at'])).'</td><td><a class="button-link secondary small" href="?page=correspondence&amp;export=attachment_template&amp;template_id='.(int)$row['id'].'">دریافت فایل</a>'.(can('automation.create')?'<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="attachment_template_delete"><input type="hidden" name="template_id" value="'.(int)$row['id'].'"><button class="small secondary">حذف</button></form>':'').'</td></tr>';}
+    if(!$rows)echo '<tr><td colspan="6"><div class="correspondence-empty-state"><strong>الگویی پیدا نشد</strong><p>'.($search!==''?'فیلتر را تغییر دهید یا آن را پاک کنید.':'هنوز فایلی به فهرست الگوهای پیوست اضافه نشده است.').'</p></div></td></tr>';
+    echo '</tbody></table></div>'.(count($rows)>=100?'<p class="muted">۱۰۰ الگوی اخیر نمایش داده شده است؛ برای محدودکردن فهرست از فیلتر استفاده کنید.</p>':'').'</section>';
+}
+function correspondence_login_history_render(string $scope):void {
+    require_permission('activity.view');
+    $today=new DateTimeImmutable('today',new DateTimeZone('Asia/Tehran'));
+    $defaultFrom=$today->modify('-30 days')->format('Y-m-d');$defaultTo=$today->format('Y-m-d');
+    $fromValue=$_GET['from']??$defaultFrom;$toValue=$_GET['to']??$defaultTo;$fromRaw=is_string($fromValue)?$fromValue:$defaultFrom;$toRaw=is_string($toValue)?$toValue:$defaultTo;$from=null;$to=null;$error='';
+    try{$from=correspondence_date($fromRaw);$to=correspondence_date($toRaw);if(!$from||!$to||$from>$to)throw new RuntimeException('بازه تاریخ نامعتبر است.');}
+    catch(Throwable $e){$error='تاریخ شروع و پایان را به‌شکل معتبر وارد کنید؛ تاریخ شروع نباید پس از تاریخ پایان باشد.';}
+    $tabValue=$_GET['tab']??'fields';$tab=is_string($tabValue)?$tabValue:'fields';if(!in_array($tab,['fields','results'],true))$tab='fields';$run=$tab==='results'&&($_GET['run']??'')==='1';
+    echo '<section class="card correspondence-login-history"><div class="correspondence-section-heading"><div><span class="correspondence-eyebrow">گزارش امنیتی</span><h2>تاریخچه ورود</h2></div><p>ورودهای موفق کاربران در محدوده سازمانی مجاز شما؛ اطلاعات شرکت‌های دیگر نمایش داده نمی‌شود.</p></div><nav class="correspondence-wizard-tabs" aria-label="مراحل گزارش ورود"><a href="?page=correspondence&amp;box=login_history&amp;tab=fields"'.($tab==='fields'?' aria-current="page"':'').'>فیلدهای گزارش</a><a href="?page=correspondence&amp;box=login_history&amp;tab=results&amp;run=1&amp;from='.rawurlencode($fromRaw).'&amp;to='.rawurlencode($toRaw).'"'.($tab==='results'?' aria-current="page"':'').'>نتیجه گزارش</a></nav>';
+    echo '<form method="get" class="form-grid correspondence-login-history__filters"><input type="hidden" name="page" value="correspondence"><input type="hidden" name="box" value="login_history"><input type="hidden" name="tab" value="results"><input type="hidden" name="run" value="1"><label>از تاریخ<input name="from" inputmode="numeric" placeholder="۱۴۰۵/۰۹/۲۵" value="'.e($from?jalali_datetime($from,true):$fromRaw).'" required></label><label>تا تاریخ<input name="to" inputmode="numeric" placeholder="۱۴۰۵/۰۹/۲۷" value="'.e($to?jalali_datetime($to,true):$toRaw).'" required></label><div class="wide correspondence-form-actions"><button>ایجاد گزارش</button><a class="button-link secondary" href="?page=correspondence&amp;box=login_history">پاک کردن فیلتر</a></div></form>';
+    if($error!=='')echo '<p class="notice" role="alert">'.e($error).'</p>';
+    elseif($run){
+        $company=correspondence_scope_company($scope);$where=$company===null?'l.company_id IS NULL':'l.company_id=?';$args=$company===null?[]:[$company];
+        $toExclusive=(new DateTimeImmutable($to.' 00:00:00',new DateTimeZone('Asia/Tehran')))->modify('+1 day')->format('Y-m-d H:i:s');
+        $args[]=$from.' 00:00:00';$args[]=$toExclusive;
+        $rows=query("SELECT l.id,l.created_at,u.full_name FROM activity_logs l LEFT JOIN users u ON u.id=l.user_id AND (u.company_id=l.company_id OR (l.company_id IS NULL AND u.role='superadmin')) WHERE ".$where." AND l.action='login' AND l.created_at>=? AND l.created_at<? ORDER BY l.created_at DESC,l.id DESC LIMIT 200",$args)->fetchAll();
+        echo '<section class="correspondence-login-history__results" aria-labelledby="loginHistoryResults"><h3 id="loginHistoryResults">ورودهای موفق · '.e(jalali_datetime($from,true)).' تا '.e(jalali_datetime($to,true)).'</h3><div class="table-wrap" tabindex="0" role="region" aria-label="نتایج تاریخچه ورود"><table><thead><tr><th>کاربر</th><th>زمان ورود</th><th>نتیجه</th></tr></thead><tbody>';
+        foreach($rows as $row)echo '<tr><td>'.e($row['full_name']??'کاربر غیرفعال').'</td><td>'.e(jalali_datetime($row['created_at'])).'</td><td><span class="correspondence-status correspondence-status--issued">ورود موفق</span></td></tr>';
+        if(!$rows)echo '<tr><td colspan="3">در این بازه ورود موفقی ثبت نشده است.</td></tr>';
+        echo '</tbody></table></div>'.(count($rows)>=200?'<p class="muted">۲۰۰ رخداد اخیر نمایش داده شده است؛ بازه را محدودتر کنید.</p>':'').'</section>';
+    }
+    echo '</section>';
+}
 function render_correspondence():void {
     require_permission('automation.view');
     if(!correspondence_ready()){echo '<section class="card sy-module-heading"><div><h1>اتوماسیون اداری</h1><p class="muted">مدیریت نامه‌ها و گردش مکاتبات</p></div></section><p class="notice" role="alert">برای فعال شدن اتوماسیون، مهاجرت‌های پایه اجرا نشده‌اند.</p>';return;}
@@ -72,26 +111,39 @@ function render_correspondence():void {
     echo '</section>';
     $navTab=(string)($_GET['tab']??'types');
     if(!in_array($navTab,['types','templates','created'],true))$navTab='types';
-    $navGroups=['کارتابل'=>[
-        'inbox'=>['کارتابل','?page=correspondence'],
-        'actions'=>['در دست اقدام','?page=correspondence&amp;box=actions'],
-        'followup'=>['پیگیری','?page=correspondence&amp;box=followup'],
-    ]];
-    if(can('automation.create')&&$parityReady)$navGroups['کارتابل']['new']=['ایجاد نامه','?page=correspondence&amp;box=new'];
-    if(can('automation.send_internal')&&$parityReady)$navGroups['کارتابل']['new_message']=['ارسال پیام','?page=correspondence&amp;box=new_message'];
-    $navGroups['کارتابل']+=['drafts'=>['پیش‌نویس','?page=correspondence&amp;box=drafts'],'sent'=>['نامه‌های ارسالی','?page=correspondence&amp;box=sent'],'search'=>['جست‌وجو','?page=correspondence&amp;box=search'],'archive'=>['بایگانی','?page=correspondence&amp;box=archive'],'trash'=>['نامه‌های حذف‌شده','?page=correspondence&amp;box=trash']];
-    if(can('automation.create')&&$parityReady)$navGroups['کارتابل']['templates']=['الگوهای نامه','?page=correspondence&amp;box=new&amp;tab=templates'];
-    $navGroups['پوشه‌های تکمیلی']=['unread'=>['خوانده‌نشده','?page=correspondence&amp;box=unread'],'pending'=>['در انتظار تأیید','?page=correspondence&amp;box=pending'],'overdue'=>['اقدامات معوق','?page=correspondence&amp;box=overdue'],'urgent'=>['فوری','?page=correspondence&amp;box=urgent'],'starred'=>['ستاره‌دار','?page=correspondence&amp;box=starred'],'notifications'=>['اعلان‌ها','?page=correspondence&amp;box=notifications']];
-    $navGroups['بایگانی سازمانی']=['organization_archive'=>['بایگانی سازمانی','?page=correspondence&amp;box=organization_archive']];
-    $navGroups['گزارش و تنظیمات']=['dashboard'=>['داشبورد','?page=correspondence&amp;box=dashboard'],'verify'=>['استعلام اصالت','?page=correspondence&amp;box=verify']];
-    if($parityReady)$navGroups['ارتباطات داخلی']=['messages'=>['صندوق پیام','?page=correspondence&amp;box=messages'],'sent_messages'=>['پیام‌های ارسالی','?page=correspondence&amp;box=sent_messages']];
-    if(can('automation.manage_registry'))$navGroups['گزارش و تنظیمات']['registry']=['تنظیمات دبیرخانه','?page=correspondence&amp;box=registry'];
-    if(can('automation.manage_organization'))$navGroups['گزارش و تنظیمات']['organization']=['ساختار سازمانی','?page=correspondence&amp;box=organization'];
+    $navGroups=[
+        ['label'=>'کارتابل','links'=>[
+            'inbox'=>['کارتابل','?page=correspondence'],
+            'actions'=>['در دست اقدام','?page=correspondence&amp;box=actions'],
+            'followup'=>['پیگیری','?page=correspondence&amp;box=followup'],
+        ]],
+        ['label'=>'','links'=>[]],
+        ['label'=>'','links'=>[
+            'search'=>['جستجو','?page=correspondence&amp;box=search'],
+            'archive'=>['بایگانی','?page=correspondence&amp;box=archive'],
+            'trash'=>['نامه های حذف شده','?page=correspondence&amp;box=trash'],
+            'attachment_templates'=>['الگوهای پیوست','?page=correspondence&amp;box=attachment_templates'],
+        ]],
+    ];
+    if(can('automation.create')&&$parityReady)$navGroups[1]['links']['new']=['ایجاد نامه','?page=correspondence&amp;box=new'];
+    if(can('automation.send_internal')&&$parityReady)$navGroups[1]['links']['new_message']=['ارسال پیغام','?page=correspondence&amp;box=new_message'];
+    $navGroups[1]['links']+=['drafts'=>['پیش نویس','?page=correspondence&amp;box=drafts'],'sent'=>['نامه های ارسالی','?page=correspondence&amp;box=sent']];
+    if(can('activity.view'))$navGroups[2]['links']['login_history']=['تاریخچه ورود','?page=correspondence&amp;box=login_history'];
+    $navGroups[]=['label'=>'سایر پوشه‌ها','links'=>['unread'=>['خوانده‌نشده','?page=correspondence&amp;box=unread'],'pending'=>['در انتظار تأیید','?page=correspondence&amp;box=pending'],'overdue'=>['اقدامات معوق','?page=correspondence&amp;box=overdue'],'urgent'=>['فوری','?page=correspondence&amp;box=urgent'],'starred'=>['ستاره‌دار','?page=correspondence&amp;box=starred'],'notifications'=>['اعلان‌ها','?page=correspondence&amp;box=notifications']]];
+    if(can('automation.create')&&$parityReady)$navGroups[3]['links']['letter_templates']=['الگوهای نامه','?page=correspondence&amp;box=new&amp;tab=templates'];
+    $navGroups[]=['label'=>'بایگانی سازمانی','links'=>['organization_archive'=>['بایگانی سازمانی','?page=correspondence&amp;box=organization_archive']]];
+    $navGroups[]=['label'=>'گزارش و تنظیمات','links'=>['dashboard'=>['داشبورد','?page=correspondence&amp;box=dashboard'],'verify'=>['استعلام اصالت','?page=correspondence&amp;box=verify']]];
+    $settingsGroup=count($navGroups)-1;
+    if($parityReady)$navGroups[]=['label'=>'ارتباطات داخلی','links'=>['messages'=>['صندوق پیام','?page=correspondence&amp;box=messages'],'sent_messages'=>['پیام‌های ارسالی','?page=correspondence&amp;box=sent_messages']]];
+    if(can('automation.manage_registry'))$navGroups[$settingsGroup]['links']['registry']=['تنظیمات دبیرخانه','?page=correspondence&amp;box=registry'];
+    if(can('automation.manage_organization'))$navGroups[$settingsGroup]['links']['organization']=['ساختار سازمانی','?page=correspondence&amp;box=organization'];
     $navBadges=['messages'=>(int)($summary['message_unread']??0),'unread'=>(int)($summary['unread']??0),'pending'=>(int)($summary['pending']??0)+(int)($summary['approved']??0),'drafts'=>(int)($summary['drafts']??0),'actions'=>(int)($summary['open_count']??0),'overdue'=>(int)($summary['overdue']??0),'urgent'=>(int)($summary['urgent']??0)];
-    $navIconGlyphs=['inbox'=>'⌂','actions'=>'✓','followup'=>'↻','new'=>'＋','new_message'=>'✉','drafts'=>'▤','sent'=>'↗','search'=>'⌕','archive'=>'▱','trash'=>'⌫','templates'=>'▧','unread'=>'●','pending'=>'◷','overdue'=>'◷','urgent'=>'!','starred'=>'★','notifications'=>'◉','organization_archive'=>'▣','dashboard'=>'▦','verify'=>'✓','registry'=>'⚙','organization'=>'♧','messages'=>'✉','sent_messages'=>'↗'];
+    $navIconGlyphs=['inbox'=>'⌂','actions'=>'✓','followup'=>'↻','new'=>'＋','new_message'=>'✉','drafts'=>'▤','sent'=>'↗','search'=>'⌕','archive'=>'▱','trash'=>'⌫','attachment_templates'=>'▧','login_history'=>'◷','letter_templates'=>'▤','unread'=>'●','pending'=>'◷','overdue'=>'◷','urgent'=>'!','starred'=>'★','notifications'=>'◉','organization_archive'=>'▣','dashboard'=>'▦','verify'=>'✓','registry'=>'⚙','organization'=>'♧','messages'=>'✉','sent_messages'=>'↗'];
     echo '<nav class="card correspondence-nav" aria-label="بخش‌های اتوماسیون">';
-    foreach($navGroups as $group=>$links){echo '<div class="correspondence-nav__group"><span class="correspondence-nav__label">'.e($group).'</span><div class="correspondence-nav__links">';foreach($links as $key=>[$label,$href]){$badge=$navBadges[$key]??0;$current=($view===$key&&!($key==='new'&&$navTab==='templates'))||($key==='templates'&&$view==='new'&&$navTab==='templates');echo '<a class="correspondence-nav__link" href="'.$href.'"'.($current?' aria-current="page"':'').' aria-label="'.e($label.($badge>0?'، '.$badge.' مورد':'')).'"><span class="correspondence-nav__icon" aria-hidden="true">'.e($navIconGlyphs[$key]??'•').'</span><span class="correspondence-nav__text">'.e($label).'</span>'.($badge>0?'<span class="correspondence-nav__badge">'.e(fa_digits($badge)).'</span>':'').'</a>';}echo '</div></div>';}
+    foreach($navGroups as $group){$label=(string)($group['label']??'');$links=(array)($group['links']??[]);echo '<div class="correspondence-nav__group">'.($label!==''?'<span class="correspondence-nav__label">'.e($label).'</span>':'').'<div class="correspondence-nav__links">';foreach($links as $key=>[$label,$href]){$badge=$navBadges[$key]??0;$current=($view===$key&&!($key==='new'&&$navTab==='templates'))||($key==='letter_templates'&&$view==='new'&&$navTab==='templates');echo '<a class="correspondence-nav__link" href="'.$href.'"'.($current?' aria-current="page"':'').' aria-label="'.e($label.($badge>0?'، '.$badge.' مورد':'')).'"><span class="correspondence-nav__icon" aria-hidden="true">'.e($navIconGlyphs[$key]??'•').'</span><span class="correspondence-nav__text">'.e($label).'</span>'.($badge>0?'<span class="correspondence-nav__badge">'.e(fa_digits($badge)).'</span>':'').'</a>';}echo '</div></div>';}
     echo '</nav>';
+    if($view==='attachment_templates'){correspondence_attachment_templates_render($scope);return;}
+    if($view==='login_history'){correspondence_login_history_render($scope);return;}
     if(in_array($view,['messages','sent_messages','new_message'],true)){if(!$parityReady){echo '<p class="notice" role="status">برای مرکز پیام، مهاجرت ۰۵۴ را اجرا کنید.</p>';return;}correspondence_message_render($scope,$uid,$view,$id);return;}
     if($view==='organization_archive'){correspondence_archive_render($scope,$uid);return;}
     if($view==='verify'){

@@ -296,6 +296,11 @@ function correspondence_post(string $action):never {
     require_permission('automation.view');if(!correspondence_ready())throw new RuntimeException('ابتدا مهاجرت‌های پایه اتوماسیون را اجرا کنید.');
     [$scope,$uid]=correspondence_context();$id=(int)($_POST['id']??0);
     if(in_array($action,['template_save','template_delete','message_send'],true)&&!correspondence_parity_ready())throw new RuntimeException('برای این عملیات، مهاجرت ۰۵۴ باید اجرا شود.');
+    if(in_array($action,['attachment_template_add','attachment_template_delete'],true)){
+        if($action==='attachment_template_add')correspondence_attachment_template_add($scope,$uid,$_POST,$_FILES['attachment_template']??[]);
+        else correspondence_attachment_template_delete($scope,$uid,(int)($_POST['template_id']??0));
+        $_SESSION['flash']='عملیات الگوی پیوست انجام شد.';header('Location: ?page=correspondence&box=attachment_templates');exit;
+    }
     if($action==='save')$id=correspondence_save($scope,$uid,$_POST);
     elseif($action==='template_save'){correspondence_template_save($scope,$uid,$_POST);header('Location: ?page=correspondence&box=new&tab=templates');exit;}
     elseif($action==='template_delete'){correspondence_template_delete($scope,$uid,(int)($_POST['template_id']??0));header('Location: ?page=correspondence&box=new&tab=templates');exit;}
@@ -304,6 +309,7 @@ function correspondence_post(string $action):never {
     elseif(in_array($action,['save_unit','save_position'],true)){correspondence_org_save($scope,$_POST,$action);header('Location: ?page=correspondence&box=organization');exit;}
     elseif(in_array($action,['archive_folder','archive_organization','unarchive_organization'],true)){correspondence_archive_manage($scope,$uid,$action,$_POST);if($action==='archive_folder'){header('Location: ?page=correspondence&box=organization_archive');exit;}}
     elseif($action==='add_attachment')correspondence_attachment_add($scope,$uid,$id,$_FILES['attachment']??[]);
+    elseif($action==='use_attachment_template')correspondence_attachment_template_use($scope,$uid,$id,(int)($_POST['template_id']??0));
     elseif($action==='remove_attachment')correspondence_attachment_remove($scope,$uid,$id,(int)($_POST['attachment_id']??0));
     else correspondence_transition($scope,$uid,$id,$action,$_POST);
     if($action==='mark_unread'){

@@ -18,3 +18,9 @@ The new tables may contain messages or personal templates. Do not drop them to r
 ## Boundaries
 
 Internal letters still use the existing approval/issuance workflow but do not consume a registry number. A scanned letter is represented by its metadata and text record; the scan is uploaded as a normal correspondence attachment after saving the draft and is required before sending it for approval. The message center stores plain text, supports one or more recipients in the same organization, and does not provide external delivery or message attachments.
+
+## Follow-up Navito parity — migration 055
+
+The office automation navigation now places the twelve Navito items in the same order, followed by Sodoryar-specific folders and controls. The attachment-template library stores company-scoped files, reuses the existing 5 MiB limit, MIME and OOXML checks, and the configured malware-scanning policy. Users with automation.create can manage templates and add a stored template to their own draft; downloads and list queries are scoped to the current correspondence scope. Login history reads only successful login audit rows inside the selected company (or the global superadmin scope) and requires activity.view.
+
+Apply database/releases/20261218_055_correspondence_attachment_templates.sql after migration 054 and before relying on the attachment-template library. The page reports the missing migration clearly while the rest of correspondence remains available. The runtime deploy does not execute this SQL automatically. The entry and workflow order for the registry import and SMS center are also adjusted without changing their validation, confirmation, tenant, or queue safeguards.

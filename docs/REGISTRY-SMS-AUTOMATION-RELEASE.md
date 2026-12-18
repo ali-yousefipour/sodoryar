@@ -28,3 +28,9 @@ For mandatory attachment malware screening, provision a local ClamAV daemon and 
 Optional SMS budget uses an administrator-confirmed maximum price per billed segment and rial credit units, never an assumed provider tariff. Verify real tariff and balance units before enabling.
 
 SMS manual and automatic reminder reservations share a company-scoped budget check under the settings lock. Insufficient credit does not consume reminder occurrences. Migration 053 records whether provider submission began. Only definitive preflight failures with no send-attempt timestamp can be manually retried; provider-rejected and ambiguous outcomes are never retried by this action. Document campaigns prompt for an explicit driver/document selection when one phone maps to several rows. Verify provider result-code semantics before adding any automatic retry behavior.
+
+## Follow-up release: module reference layout
+
+The later UI release aligns the correspondence menu with Navito, adds a scoped attachment-template library and login-history report, separates SMS history from the send form, and moves the Excel upload hub before operational history. It preserves the existing preview, import confirmation, recipient scope, and queued-send safeguards.
+
+The attachment-template library requires migration 055 after migration 054. Apply database/releases/20261218_055_correspondence_attachment_templates.sql through the authorized database path; the shared-host workflow does not execute migrations. Login history reads existing activity_logs and does not require a new table.

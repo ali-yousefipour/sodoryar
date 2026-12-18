@@ -50,6 +50,8 @@ jobs:
         run: php tests/registry_mapping.php
       - name: Verify shared registry import contracts
         run: php tests/registry_import.php
+      - name: Verify automation, SMS and import reference layouts
+        run: php tests/operations-reference-layout.php
       - name: Verify required driver mobile normalization
         run: php tests/invoice-driver-mobile.php
       - name: Verify Persian national-ID inputs for invoices and central drivers
