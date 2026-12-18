@@ -2,23 +2,18 @@
 declare(strict_types=1);
 $root=dirname(__DIR__);
 $page=(string)file_get_contents($root.'/src/correspondence_page.php');
-$cursor=strpos($page,"\$navGroups=[''=>[");
-if($cursor===false)throw new RuntimeException('Navito primary navigation group missing.');
-$items=[
-    "'inbox'=>['کارتابل'",
-    "'actions'=>['در دست اقدام'",
-    "'followup'=>['پیگیری'",
-    "\$navGroups['']['new']",
-    "\$navGroups['']['new_message']",
-    "'drafts'=>['پیش‌نویس'",
-    "'sent'=>['نامه‌های ارسالی'",
-    "'search'=>['جست‌وجو'",
-    "'archive'=>['بایگانی'",
-    "'trash'=>['نامه‌های حذف‌شده'",
-    "'attachment_templates'=>['الگوهای پیوست'",
-    "\$navGroups['']['login_history']",
-];
-foreach($items as $item){$position=strpos($page,$item,$cursor);if($position===false)throw new RuntimeException('Navito item missing or out of order: '.$item);$cursor=$position+strlen($item);}
+$page=str_replace(["\r\n","\r"],"\n",$page);
+$primaryStart=strpos($page,"\$navGroups=[\n        ['label'=>'کارتابل','links'=>[\n            'inbox'=>['کارتابل'");
+$dispatchStart=strpos($page,"\$navGroups[1]['links']['new']");
+$historyStart=strpos($page,"\$navGroups[2]['links']['login_history']");
+$archiveStart=strpos($page,"['label'=>'','links'=>[\n            'search'=>['جستجو'");
+$extraStart=strpos($page,"['label'=>'سایر پوشه‌ها','links'=>");
+if($primaryStart===false||$dispatchStart===false||$historyStart===false||$archiveStart===false||$extraStart===false||$archiveStart>$historyStart||$historyStart>$extraStart)throw new RuntimeException('Navito menu groups are missing or out of order.');
+$assertOrdered=static function(string $source,array $items,string $group):void{$cursor=0;foreach($items as $item){$position=strpos($source,$item,$cursor);if($position===false)throw new RuntimeException('Navito item missing or out of order in '.$group.': '.$item);$cursor=$position+strlen($item);}};
+$assertOrdered(substr($page,$primaryStart,$dispatchStart-$primaryStart),["'inbox'=>['کارتابل'","'actions'=>['در دست اقدام'","'followup'=>['پیگیری'"],'the inbox group');
+$assertOrdered(substr($page,$dispatchStart,$historyStart-$dispatchStart),["\$navGroups[1]['links']['new']=['ایجاد نامه'","\$navGroups[1]['links']['new_message']=['ارسال پیغام'","'drafts'=>['پیش نویس'","'sent'=>['نامه های ارسالی'"],'the create and sent group');
+$assertOrdered(substr($page,$archiveStart,$extraStart-$archiveStart),["'search'=>['جستجو'","'archive'=>['بایگانی'","'trash'=>['نامه های حذف شده'","'attachment_templates'=>['الگوهای پیوست'","\$navGroups[2]['links']['login_history']"],'the archive and history group');
+if(!str_contains($page,"foreach(\$navGroups as \$group){\$label=(string)(\$group['label']??'')"))throw new RuntimeException('Reference menu group labels are not rendered.');
 foreach([
     'function correspondence_attachment_templates_render(string $scope):void',
     'function correspondence_login_history_render(string $scope):void',

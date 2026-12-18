@@ -111,26 +111,36 @@ function render_correspondence():void {
     echo '</section>';
     $navTab=(string)($_GET['tab']??'types');
     if(!in_array($navTab,['types','templates','created'],true))$navTab='types';
-    $navGroups=[''=>[
-        'inbox'=>['کارتابل','?page=correspondence'],
-        'actions'=>['در دست اقدام','?page=correspondence&amp;box=actions'],
-        'followup'=>['پیگیری','?page=correspondence&amp;box=followup'],
-    ]];
-    if(can('automation.create')&&$parityReady)$navGroups['']['new']=['ایجاد نامه','?page=correspondence&amp;box=new'];
-    if(can('automation.send_internal')&&$parityReady)$navGroups['']['new_message']=['ارسال پیغام','?page=correspondence&amp;box=new_message'];
-    $navGroups['']+=['drafts'=>['پیش‌نویس','?page=correspondence&amp;box=drafts'],'sent'=>['نامه‌های ارسالی','?page=correspondence&amp;box=sent'],'search'=>['جست‌وجو','?page=correspondence&amp;box=search'],'archive'=>['بایگانی','?page=correspondence&amp;box=archive'],'trash'=>['نامه‌های حذف‌شده','?page=correspondence&amp;box=trash'],'attachment_templates'=>['الگوهای پیوست','?page=correspondence&amp;box=attachment_templates']];
-    if(can('activity.view'))$navGroups['']['login_history']=['تاریخچه ورود','?page=correspondence&amp;box=login_history'];
-    $navGroups['سایر پوشه‌ها']=['unread'=>['خوانده‌نشده','?page=correspondence&amp;box=unread'],'pending'=>['در انتظار تأیید','?page=correspondence&amp;box=pending'],'overdue'=>['اقدامات معوق','?page=correspondence&amp;box=overdue'],'urgent'=>['فوری','?page=correspondence&amp;box=urgent'],'starred'=>['ستاره‌دار','?page=correspondence&amp;box=starred'],'notifications'=>['اعلان‌ها','?page=correspondence&amp;box=notifications']];
-    if(can('automation.create')&&$parityReady)$navGroups['سایر پوشه‌ها']['letter_templates']=['الگوهای نامه','?page=correspondence&amp;box=new&amp;tab=templates'];
-    $navGroups['بایگانی سازمانی']=['organization_archive'=>['بایگانی سازمانی','?page=correspondence&amp;box=organization_archive']];
-    $navGroups['گزارش و تنظیمات']=['dashboard'=>['داشبورد','?page=correspondence&amp;box=dashboard'],'verify'=>['استعلام اصالت','?page=correspondence&amp;box=verify']];
-    if($parityReady)$navGroups['ارتباطات داخلی']=['messages'=>['صندوق پیام','?page=correspondence&amp;box=messages'],'sent_messages'=>['پیام‌های ارسالی','?page=correspondence&amp;box=sent_messages']];
-    if(can('automation.manage_registry'))$navGroups['گزارش و تنظیمات']['registry']=['تنظیمات دبیرخانه','?page=correspondence&amp;box=registry'];
-    if(can('automation.manage_organization'))$navGroups['گزارش و تنظیمات']['organization']=['ساختار سازمانی','?page=correspondence&amp;box=organization'];
+    $navGroups=[
+        ['label'=>'کارتابل','links'=>[
+            'inbox'=>['کارتابل','?page=correspondence'],
+            'actions'=>['در دست اقدام','?page=correspondence&amp;box=actions'],
+            'followup'=>['پیگیری','?page=correspondence&amp;box=followup'],
+        ]],
+        ['label'=>'','links'=>[]],
+        ['label'=>'','links'=>[
+            'search'=>['جستجو','?page=correspondence&amp;box=search'],
+            'archive'=>['بایگانی','?page=correspondence&amp;box=archive'],
+            'trash'=>['نامه های حذف شده','?page=correspondence&amp;box=trash'],
+            'attachment_templates'=>['الگوهای پیوست','?page=correspondence&amp;box=attachment_templates'],
+        ]],
+    ];
+    if(can('automation.create')&&$parityReady)$navGroups[1]['links']['new']=['ایجاد نامه','?page=correspondence&amp;box=new'];
+    if(can('automation.send_internal')&&$parityReady)$navGroups[1]['links']['new_message']=['ارسال پیغام','?page=correspondence&amp;box=new_message'];
+    $navGroups[1]['links']+=['drafts'=>['پیش نویس','?page=correspondence&amp;box=drafts'],'sent'=>['نامه های ارسالی','?page=correspondence&amp;box=sent']];
+    if(can('activity.view'))$navGroups[2]['links']['login_history']=['تاریخچه ورود','?page=correspondence&amp;box=login_history'];
+    $navGroups[]=['label'=>'سایر پوشه‌ها','links'=>['unread'=>['خوانده‌نشده','?page=correspondence&amp;box=unread'],'pending'=>['در انتظار تأیید','?page=correspondence&amp;box=pending'],'overdue'=>['اقدامات معوق','?page=correspondence&amp;box=overdue'],'urgent'=>['فوری','?page=correspondence&amp;box=urgent'],'starred'=>['ستاره‌دار','?page=correspondence&amp;box=starred'],'notifications'=>['اعلان‌ها','?page=correspondence&amp;box=notifications']]];
+    if(can('automation.create')&&$parityReady)$navGroups[3]['links']['letter_templates']=['الگوهای نامه','?page=correspondence&amp;box=new&amp;tab=templates'];
+    $navGroups[]=['label'=>'بایگانی سازمانی','links'=>['organization_archive'=>['بایگانی سازمانی','?page=correspondence&amp;box=organization_archive']]];
+    $navGroups[]=['label'=>'گزارش و تنظیمات','links'=>['dashboard'=>['داشبورد','?page=correspondence&amp;box=dashboard'],'verify'=>['استعلام اصالت','?page=correspondence&amp;box=verify']]];
+    $settingsGroup=count($navGroups)-1;
+    if($parityReady)$navGroups[]=['label'=>'ارتباطات داخلی','links'=>['messages'=>['صندوق پیام','?page=correspondence&amp;box=messages'],'sent_messages'=>['پیام‌های ارسالی','?page=correspondence&amp;box=sent_messages']]];
+    if(can('automation.manage_registry'))$navGroups[$settingsGroup]['links']['registry']=['تنظیمات دبیرخانه','?page=correspondence&amp;box=registry'];
+    if(can('automation.manage_organization'))$navGroups[$settingsGroup]['links']['organization']=['ساختار سازمانی','?page=correspondence&amp;box=organization'];
     $navBadges=['messages'=>(int)($summary['message_unread']??0),'unread'=>(int)($summary['unread']??0),'pending'=>(int)($summary['pending']??0)+(int)($summary['approved']??0),'drafts'=>(int)($summary['drafts']??0),'actions'=>(int)($summary['open_count']??0),'overdue'=>(int)($summary['overdue']??0),'urgent'=>(int)($summary['urgent']??0)];
     $navIconGlyphs=['inbox'=>'⌂','actions'=>'✓','followup'=>'↻','new'=>'＋','new_message'=>'✉','drafts'=>'▤','sent'=>'↗','search'=>'⌕','archive'=>'▱','trash'=>'⌫','attachment_templates'=>'▧','login_history'=>'◷','letter_templates'=>'▤','unread'=>'●','pending'=>'◷','overdue'=>'◷','urgent'=>'!','starred'=>'★','notifications'=>'◉','organization_archive'=>'▣','dashboard'=>'▦','verify'=>'✓','registry'=>'⚙','organization'=>'♧','messages'=>'✉','sent_messages'=>'↗'];
     echo '<nav class="card correspondence-nav" aria-label="بخش‌های اتوماسیون">';
-    foreach($navGroups as $group=>$links){echo '<div class="correspondence-nav__group">'.($group!==''?'<span class="correspondence-nav__label">'.e($group).'</span>':'').'<div class="correspondence-nav__links">';foreach($links as $key=>[$label,$href]){$badge=$navBadges[$key]??0;$current=($view===$key&&!($key==='new'&&$navTab==='templates'))||($key==='letter_templates'&&$view==='new'&&$navTab==='templates');echo '<a class="correspondence-nav__link" href="'.$href.'"'.($current?' aria-current="page"':'').' aria-label="'.e($label.($badge>0?'، '.$badge.' مورد':'')).'"><span class="correspondence-nav__icon" aria-hidden="true">'.e($navIconGlyphs[$key]??'•').'</span><span class="correspondence-nav__text">'.e($label).'</span>'.($badge>0?'<span class="correspondence-nav__badge">'.e(fa_digits($badge)).'</span>':'').'</a>';}echo '</div></div>';}
+    foreach($navGroups as $group){$label=(string)($group['label']??'');$links=(array)($group['links']??[]);echo '<div class="correspondence-nav__group">'.($label!==''?'<span class="correspondence-nav__label">'.e($label).'</span>':'').'<div class="correspondence-nav__links">';foreach($links as $key=>[$label,$href]){$badge=$navBadges[$key]??0;$current=($view===$key&&!($key==='new'&&$navTab==='templates'))||($key==='letter_templates'&&$view==='new'&&$navTab==='templates');echo '<a class="correspondence-nav__link" href="'.$href.'"'.($current?' aria-current="page"':'').' aria-label="'.e($label.($badge>0?'، '.$badge.' مورد':'')).'"><span class="correspondence-nav__icon" aria-hidden="true">'.e($navIconGlyphs[$key]??'•').'</span><span class="correspondence-nav__text">'.e($label).'</span>'.($badge>0?'<span class="correspondence-nav__badge">'.e(fa_digits($badge)).'</span>':'').'</a>';}echo '</div></div>';}
     echo '</nav>';
     if($view==='attachment_templates'){correspondence_attachment_templates_render($scope);return;}
     if($view==='login_history'){correspondence_login_history_render($scope);return;}
