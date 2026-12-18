@@ -68,13 +68,15 @@ function correspondence_summary(string $scope,int $uid):array {
     $p=[$scope,$uid,can('automation.view_confidential')?1:0];
     $r=query("SELECT COUNT(*) total, COALESCE(SUM(m.access_kind='sender' AND d.status='issued' AND m.archived_at IS NULL),0) sent, COALESCE(SUM(m.access_kind='sender' AND d.status='draft' AND m.archived_at IS NULL),0) drafts, COALESCE(SUM(m.access_kind<>'sender' AND m.archived_at IS NULL),0) received, COALESCE(SUM(m.read_at IS NULL AND m.access_kind<>'sender' AND m.archived_at IS NULL),0) unread, COALESCE(SUM(d.priority='urgent' AND m.archived_at IS NULL),0) urgent, COALESCE(SUM(d.status='pending' AND m.archived_at IS NULL),0) pending, COALESCE(SUM(d.status='approved' AND m.archived_at IS NULL),0) approved FROM correspondences d JOIN correspondence_mailbox m ON m.correspondence_id=d.id WHERE ".correspondence_access_sql().' AND m.deleted_at IS NULL',$p)->fetch();
     $actions=query("SELECT COUNT(*) total,COALESCE(SUM(r.completed_at IS NULL),0) open_count,COALESCE(SUM(r.completed_at IS NULL AND r.due_at<?),0) overdue,COALESCE(SUM(r.completed_at IS NOT NULL),0) completed FROM correspondence_referrals r JOIN correspondences d ON d.id=r.correspondence_id JOIN correspondence_mailbox m ON m.correspondence_id=d.id WHERE ".correspondence_access_sql().' AND r.scope_key=m.scope_key AND r.to_user=m.user_id AND m.deleted_at IS NULL AND m.archived_at IS NULL',[$today,...$p])->fetch();
-    return $r+$actions;
+    $messages=['total'=>0,'unread'=>0];
+    if(correspondence_parity_ready())$messages=query('SELECT COUNT(*) total,COALESCE(SUM(read_at IS NULL),0) unread FROM correspondence_message_recipients WHERE scope_key=? AND recipient_id=?',[$scope,$uid])->fetch();
+    return $r+$actions+['messages'=>(int)$messages['total'],'message_unread'=>(int)$messages['unread']];
 }
 function correspondence_render_summary(string $scope,int $uid,?array $summary=null):void {
     $r=$summary??correspondence_summary($scope,$uid);
     echo '<section class="card correspondence-dashboard"><div class="correspondence-section-heading"><div><span class="correspondence-eyebrow">نمای کلی</span><h2>وضعیت کارتابل شما</h2></div><p class="muted">برای باز کردن فهرست هر مورد، روی کارت مربوط بزنید.</p></div><div class="stats correspondence-stats">';
-    $links=['sent'=>'sent','received'=>'inbox','drafts'=>'drafts','unread'=>'unread','urgent'=>'urgent','pending'=>'pending','approved'=>'pending','open_count'=>'actions','overdue'=>'overdue'];
-    foreach(['sent'=>'صادره','received'=>'دریافتی','drafts'=>'پیش‌نویس','unread'=>'خوانده‌نشده','urgent'=>'فوری','pending'=>'در انتظار تأیید','approved'=>'آماده صدور','open_count'=>'اقدامات باز','overdue'=>'اقدامات معوق','completed'=>'اقدامات تکمیل‌شده'] as $k=>$label){
+    $links=['sent'=>'sent','received'=>'inbox','drafts'=>'drafts','unread'=>'unread','urgent'=>'urgent','pending'=>'pending','approved'=>'pending','open_count'=>'actions','overdue'=>'overdue','messages'=>'messages','message_unread'=>'messages'];
+    foreach(['sent'=>'صادره','received'=>'دریافتی','drafts'=>'پیش‌نویس','messages'=>'پیام‌های دریافتی','message_unread'=>'پیام‌های خوانده‌نشده','unread'=>'خوانده‌نشده','urgent'=>'فوری','pending'=>'در انتظار تأیید','approved'=>'آماده صدور','open_count'=>'اقدامات باز','overdue'=>'اقدامات معوق','completed'=>'اقدامات تکمیل‌شده'] as $k=>$label){
         $content='<span>'.e($label).'</span><b>'.e(fa_digits((int)($r[$k]??0))).'</b>';
         if(isset($links[$k]))echo '<a class="stat correspondence-stat" href="?page=correspondence&amp;box='.e($links[$k]).'">'.$content.'<small>مشاهده فهرست</small></a>';
         else echo '<article class="stat correspondence-stat">'.$content.'</article>';

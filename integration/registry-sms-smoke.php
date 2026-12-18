@@ -28,7 +28,7 @@ function smoke_login(int $company,int $actor):void{
     $_SESSION['user']=['id'=>$actor,'company_id'=>$company,'role'=>'company_admin','full_name'=>'CI'];
     $_SESSION['auth_version']=1;$_SESSION['last_activity']=time();$_SESSION['regenerated_at']=time();
 }
-foreach([38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53] as $version){
+foreach([38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54] as $version){
     $path=glob(dirname(__DIR__).'/database/migrations/'.sprintf('%03d',$version).'_*.sql')[0];
     $raw=preg_replace('/^\s*--[^\n]*(?:\n|$)/m','',(string)file_get_contents($path));
     for($pass=0;$pass<2;$pass++)foreach(explode(';',$raw) as $sql){$sql=trim($sql);if($sql!==''){$statement=db()->query($sql);$statement->closeCursor();}}
@@ -164,6 +164,25 @@ correspondence_registry_save('c:'.$b,$ub,['desk_user_id'=>$ub,'prefix'=>'CIB']);
 smoke_login($a,$ua);
 correspondence_registry_save('c:'.$a,$ua,['desk_user_id'=>$ua,'prefix'=>'CIA']);
 $letter=correspondence_save('c:'.$a,$ua,['subject'=>'Tenant test','body'=>'Official text','to'=>['s:c:'.$b]]);
+$internalUser=smoke_insert('INSERT INTO users(company_id,username,password_hash,full_name,role) VALUES(?,?,?,?,?)',[$a,'correspondence-internal-'.$tag,$pass,'CI Internal','company_admin']);
+$internalLetter=correspondence_save('c:'.$a,$ua,['letter_kind'=>'internal','composition_mode'=>'typed','subject'=>'Internal memo','body'=>'Internal text','to'=>['u:'.$internalUser]]);
+correspondence_transition('c:'.$a,$ua,$internalLetter,'submit',[]);correspondence_transition('c:'.$a,$ua,$internalLetter,'issue',[]);
+$internalIssued=correspondence_get($internalLetter,'c:'.$a,$ua);
+smoke_assert($internalIssued['status']==='issued'&&$internalIssued['number']===null&&$internalIssued['letter_kind']==='internal','Internal memo received an official number or failed to issue');
+$internalExport=correspondence_export_metadata($internalIssued);
+smoke_assert(str_contains(implode("\n",$internalExport['lines']),'نامه داخلی بدون شماره دبیرخانه')&&!str_contains(implode("\n",$internalExport['lines']),'شناسه اصالت:'),'Internal export claimed formal registration');
+$templateId=correspondence_template_save('c:'.$a,$ua,['template_title'=>'CI personal template','template_description'=>'Personal template test','subject'=>'Template subject','body'=>'Template body','body_html'=>'<p>Template body<script>alert(1)</script></p>']);
+smoke_assert((int)query('SELECT COUNT(*) FROM correspondence_templates WHERE id=? AND scope_key=? AND user_id=?',[$templateId,'c:'.$a,$ua])->fetchColumn()===1,'Personal template did not save under its owner');
+smoke_login($b,$ub);smoke_reject(fn()=>correspondence_template_delete('c:'.$a,$ub,$templateId));
+smoke_login($a,$ua);correspondence_template_delete('c:'.$a,$ua,$templateId);
+smoke_assert(!query('SELECT 1 FROM correspondence_templates WHERE id=?',[$templateId])->fetchColumn(),'Owned template deletion failed');
+$messageId=correspondence_message_send('c:'.$a,$ua,['to'=>[(string)$internalUser],'subject'=>'CI private message','body'=>'Scoped message']);
+smoke_assert((int)query('SELECT COUNT(*) FROM correspondence_message_recipients WHERE message_id=? AND scope_key=? AND recipient_id=?',[$messageId,'c:'.$a,$internalUser])->fetchColumn()===1,'Scoped message recipient missing');
+smoke_reject(fn()=>correspondence_message_send('c:'.$a,$ua,['to'=>[(string)$ub],'subject'=>'Cross-tenant message','body'=>'Must reject']));
+smoke_login($a,$internalUser);smoke_assert((int)correspondence_summary('c:'.$a,$internalUser)['message_unread']===1,'Unread message count was not scoped to the recipient');
+query('UPDATE correspondence_message_recipients SET read_at=NOW() WHERE message_id=? AND scope_key=? AND recipient_id=?',[$messageId,'c:'.$a,$internalUser]);
+smoke_assert((int)correspondence_summary('c:'.$a,$internalUser)['message_unread']===0,'Read message still counted unread');
+smoke_login($a,$ua);
 smoke_reject(fn()=>correspondence_get($letter,'c:'.$b,$ub));
 correspondence_transition('c:'.$a,$ua,$letter,'submit',[]);
 correspondence_transition('c:'.$a,$ua,$letter,'issue',[]);
