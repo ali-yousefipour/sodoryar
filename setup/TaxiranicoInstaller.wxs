@@ -1,13 +1,12 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
-  <Package Name="صدوریار برای سامانه تاکسیرانی"
-           Manufacturer="صدوریار"
+  <Package Name="Sodoryar Taxiranico Chrome Extension"
+           Manufacturer="Sodoryar"
            Version="$(var.ExtensionVersion)"
            UpgradeCode="6E8C2BD6-69B5-4678-84CF-93D18BBF6309"
-           Codepage="1256"
            Scope="perUser">
-    <MajorUpgrade DowngradeErrorMessage="نسخهٔ جدیدتری از افزونهٔ صدوریار نصب شده است." />
+    <MajorUpgrade DowngradeErrorMessage="A newer Sodoryar extension version is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
     <StandardDirectory Id="LocalAppDataFolder">
@@ -28,7 +27,7 @@
       <ComponentRef Id="InstallerGuideComponent" />
     </Feature>
 
-    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="پس از نصب، راهنمای جایگزینی افزونه را نمایش بده" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open the Persian update guide when setup finishes" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
     <Property Id="WixShellExecTarget" Value="[#SetupGuideHtml]" />
     <CustomAction Id="LaunchInstallerGuide"

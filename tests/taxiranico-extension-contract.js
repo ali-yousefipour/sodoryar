@@ -171,7 +171,8 @@ test('Windows installer copies an unpacked extension to a stable per-user folder
   const release=fs.readFileSync(path.join(__dirname,'..','.github','workflows','taxiranico-extension-release.yml'),'utf8');
   const build=fs.readFileSync(path.join(setup,'build-installer.ps1'),'utf8');
   assert.match(wix,/Scope="perUser"/);
-  assert.match(wix,/Codepage="1256"/);
+  assert.match(wix,/Name="Sodoryar Taxiranico Chrome Extension"/);
+  assert.match(wix,/Open the Persian update guide when setup finishes/);
   assert.match(wix,/LocalAppDataFolder/);
   assert.match(wix,/Name="TaxiranicoChromeExtension"/);
   assert.match(wix,/<Files Include="\$\(var\.ExtensionRoot\)\\\*\*"\s*\/>/);
