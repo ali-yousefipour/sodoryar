@@ -17,6 +17,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: write
   pull-requests: write
 
@@ -31,12 +32,37 @@ jobs:
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 65
     steps:
-      - name: Queue extension pull request for squash auto-merge
+      - name: Wait for extension and repository CI, then request squash merge
         env:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
-        run: gh pr merge "$PR_URL" --auto --squash
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          required_workflows=("PHP syntax check" "Taxiranico MSI checks" "Deploy Sodoryar to shared Linux host")
+          for attempt in $(seq 1 240); do
+            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100")"
+            waiting=false
+            for workflow in "${required_workflows[@]}"; do
+              run="$(jq -r --arg name "$workflow" --arg sha "$HEAD_SHA" '[.workflow_runs[] | select(.name == $name and .head_sha == $sha)] | sort_by(.created_at) | last // empty | [.status, .conclusion] | @tsv' <<< "$runs")"
+              if [[ -z "$run" ]]; then waiting=true; break; fi
+              IFS=$'\t' read -r state conclusion <<< "$run"
+              if [[ "$state" != 'completed' ]]; then waiting=true; break; fi
+              if [[ "$conclusion" != 'success' ]]; then
+                echo "::error::$workflow finished with $conclusion; pull request will not be merged."
+                exit 1
+              fi
+            done
+            if [[ "$waiting" == false ]]; then
+              gh pr merge "$PR_URL" --squash
+              exit 0
+            fi
+            sleep 15
+          done
+          echo '::error::Timed out waiting for required GitHub Actions checks.'
+          exit 1
 
   release:
     if: github.event_name != 'pull_request_target' && github.actor != 'github-actions[bot]'
