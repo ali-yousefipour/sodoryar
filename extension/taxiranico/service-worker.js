@@ -6,6 +6,7 @@ const TOKEN_KEY='extension-access-token';
 const TOKEN_TTL_MS=30*60*1000;
 const TAXI_ORIGIN='https://taxirani.mashhad.ir';
 const API='https://taxiranico.ir/?page=extension_api&op=';
+const API_ORIGIN='https://taxiranico.ir/*';
 const API_METHODS={challenge:'GET',login:'POST',logout:'POST',bootstrap:'GET',lookup:'POST',preview:'POST',create:'POST'};
 chrome.storage.session.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
 
@@ -41,10 +42,13 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
     const token=String(message.token||'');
     if(op!=='challenge'&&op!=='login'&&!/^[a-f0-9]{64}$/.test(token)){sendResponse({networkError:false,status:401,data:{error:'نشست افزونه منقضی است؛ دوباره وارد شوید.'}});return;}
     const headers={Accept:'application/json'};if(message.body!==null&&message.body!==undefined)headers['Content-Type']='application/json';if(token)headers.Authorization='Bearer '+token;
-    fetch(API+encodeURIComponent(op),{method,headers,body:message.body==null?undefined:JSON.stringify(message.body),credentials:'omit',cache:'no-store',redirect:'error'})
-      .then(async response=>{let data;try{data=await response.json();}catch{return {networkError:false,status:response.status,data:null};}return {networkError:false,status:response.status,data};})
-      .then(sendResponse)
-      .catch(()=>sendResponse({networkError:true,status:0,data:null}));
+    chrome.permissions.contains({origins:[API_ORIGIN]}).then(allowed=>{
+      if(!allowed){sendResponse({permissionMissing:true,networkError:false,status:0,data:null});return;}
+      fetch(API+encodeURIComponent(op),{method,headers,body:message.body==null?undefined:JSON.stringify(message.body),credentials:'omit',cache:'no-store',redirect:'error'})
+        .then(async response=>{let data;try{data=await response.json();}catch{return {networkError:false,status:response.status,data:null};}return {networkError:false,status:response.status,data};})
+        .then(sendResponse)
+        .catch(()=>sendResponse({networkError:true,status:0,data:null}));
+    }).catch(()=>sendResponse({networkError:true,status:0,data:null}));
     return true;
   }
   if(message?.type==='START_INVOICE_FROM_TAXI'){

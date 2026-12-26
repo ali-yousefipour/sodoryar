@@ -6,6 +6,7 @@ let challengeId='';
 let challengeDifficulty=0;
 let proofWorker=null;
 let challengeLoadId=0;
+let apiPermissionRetry=null;
 
 function showStatus(message,error=false,success=false){status.textContent=message||'';status.dataset.error=error?'true':'false';status.dataset.success=success?'true':'false';status.setAttribute('role',error?'alert':'status');status.setAttribute('aria-live',error?'assertive':'polite');}
 function showLoginStatus(message,error=false){const el=$('loginStatus');el.textContent=message||'';el.dataset.error=error?'true':'false';el.setAttribute('role',error?'alert':'status');el.setAttribute('aria-live',error?'assertive':'polite');}
@@ -26,6 +27,7 @@ async function request(op,{method='GET',body=null,token=state.token}={}){
   let result;try{result=await chrome.runtime.sendMessage({type:'SODORYAR_API_REQUEST',op,method,body,token});}catch{result=null;}
   const action={challenge:'دریافت بررسی امنیتی',login:'ورود',logout:'خروج',bootstrap:'دریافت خدمات و شعب',lookup:'بررسی راننده',preview:'ساخت پیش‌نمایش',create:'ثبت فاکتور'}[op]||'ارسال درخواست';
   if(!result||result.networkError)throw new Error(`ارتباط امن با سرور صدوریار هنگام «${action}» برقرار نشد. وضعیت اتصال اینترنت و در دسترس بودن taxiranico.ir را بررسی کنید؛ اگر افزونه را تازه بارگذاری کرده‌اید، آن را در chrome://extensions تازه‌سازی و سپس صفحهٔ تاکسیرانی و پنل را دوباره باز کنید.`);
+  if(result.permissionMissing){const error=new Error('دسترسی افزونه به taxiranico.ir در Chrome فعال نیست. برای ادامه، اجازهٔ اتصال به دامنهٔ صدوریار را بدهید.');error.permissionRequired=true;throw error;}
   const data=result.data;
   if(!data){if(result.status===404)throw new Error('API افزونه هنوز روی صدوریار منتشر نشده است؛ مدیر سامانه باید نسخهٔ سرور و مهاجرت ۰۵۹ را نصب کند.');throw new Error(`پاسخ صدوریار قابل خواندن نیست (HTTP ${result.status})؛ نسخهٔ سرور را بررسی کنید.`);}
   if(result.status===401&&op!=='login'&&op!=='challenge'){await clearToken();showLogin('نشست منقضی شد؛ دوباره وارد صدوریار شوید.');throw new Error('نشست افزونه منقضی شده است.');}
@@ -44,7 +46,7 @@ async function loadChallenge(){
     if(!/^[a-f0-9]{64}$/.test(c.challenge)||!Number.isInteger(c.difficulty)||c.difficulty<18||c.difficulty>22)throw new Error('پاسخ امنیتی سرور معتبر نیست؛ نسخهٔ افزونه و صدوریار را هماهنگ کنید.');
     if(loadId!==challengeLoadId)return;
     challengeId=c.challenge;challengeDifficulty=c.difficulty;showChallengeStatus('آمادهٔ ورود؛ پاسخ دستی لازم نیست.');
-  }catch(error){if(loadId===challengeLoadId)showChallengeStatus(error.message||'بررسی امنیتی دریافت نشد؛ دوباره تلاش کنید.',true);}
+  }catch(error){if(loadId===challengeLoadId){showChallengeStatus(error.message||'بررسی امنیتی دریافت نشد؛ دوباره تلاش کنید.',true);if(error.permissionRequired)showApiPermissionPrompt(loadChallenge);}}
   finally{if(loadId===challengeLoadId){box.setAttribute('aria-busy','false');refresh.disabled=false;loginButton.disabled=!challengeId;}}
 }
 function solveProof(challenge,difficulty){
@@ -65,6 +67,7 @@ function solveProof(challenge,difficulty){
 function showLogin(message=''){
   loginView.hidden=false;invoiceView.hidden=true;showLoginStatus(message,!!message);$('username').focus();loadChallenge();
 }
+function showApiPermissionPrompt(retry){apiPermissionRetry=retry;$('grantApiAccess').hidden=false;}
 function renderBranches(){
   const list=state.business.branches||[];$('branchWrap').hidden=!state.business.branchRequired;
   if(state.business.branchRequired){$('branch').replaceChildren(new Option('انتخاب شعبه',''));for(const b of list)$('branch').add(new Option(b.name,String(b.id)));if(list.length===1)$('branch').value=String(list[0].id);}
@@ -113,7 +116,7 @@ async function lookupDriver(){
     }
     $('driverStatus').textContent=state.driverFound?'راننده در صدوریار شناسایی شد.':'راننده پیدا نشد؛ اطلاعات تکمیلی لازم است.';$('driverStatus').dataset.error='false';$('driverStatus').dataset.success=state.driverFound?'true':'false';
     return true;
-  }catch(error){$('driverStatus').textContent=error.message;$('driverStatus').dataset.error='true';showStatus('');return false;}finally{$('lookupButton').disabled=false;$('driverStatus').setAttribute('aria-busy','false');}
+  }catch(error){$('driverStatus').textContent=error.message;$('driverStatus').dataset.error='true';showStatus('');if(error.permissionRequired)showApiPermissionPrompt(lookupDriver);return false;}finally{$('lookupButton').disabled=false;$('driverStatus').setAttribute('aria-busy','false');}
 }
 function updateStep(){
   state.stage=Math.max(0,Math.min(3,state.stage));
@@ -154,7 +157,7 @@ async function loadInvoiceView(tokenData){
     const fields=state.review?.fields||{};$('nationalCode').value=fields.nationalCode||'';$('driverName').value=fields.driverName||'';
     $('newDriverFields').hidden=true;updateStep();
     if(fields.nationalCode)await lookupDriver();else showStatus('راننده را از صفحهٔ تاکسیرانی انتقال دهید یا اطلاعات را وارد کنید.');
-  }catch(error){showStatus(error.message,true);}
+  }catch(error){showStatus(error.message,true);if(error.permissionRequired)showApiPermissionPrompt(()=>loadInvoiceView(tokenData));}
 }
 async function initialize(){
   state.review=await chrome.runtime.sendMessage({type:'GET_DRIVER_REVIEW'});
@@ -175,6 +178,15 @@ loginForm.addEventListener('submit',async event=>{
   finally{loginForm.setAttribute('aria-busy','false');$('challenge').setAttribute('aria-busy','false');if(!loginView.hidden){$('loginButton').disabled=!challengeId;$('refreshChallenge').disabled=false;}}
 });
 $('refreshChallenge').addEventListener('click',loadChallenge);
+$('grantApiAccess').addEventListener('click',async()=>{
+  const button=$('grantApiAccess');button.disabled=true;
+  try{
+    const granted=await chrome.permissions.request({origins:['https://taxiranico.ir/*']});
+    if(!granted){showStatus('اجازهٔ اتصال داده نشد؛ دسترسی taxiranico.ir را برای افزونه فعال کنید.',true);return;}
+    button.hidden=true;showStatus('دسترسی به دامنهٔ صدوریار فعال شد.',false,true);const retry=apiPermissionRetry;apiPermissionRetry=null;if(retry)await retry();
+  }catch{showStatus('Chrome نتوانست اجازهٔ اتصال به صدوریار را دریافت کند. تنظیم دسترسی افزونه را در chrome://extensions بررسی کنید.',true);}
+  finally{button.disabled=false;}
+});
 $('calendarToggle').addEventListener('click',()=>{const open=$('jalaliCalendar').hidden;if(open){const input=$('invoiceDateText').value;try{const iso=SodoryarJalali.parse(input);setInvoiceDate(iso);}catch{}renderCalendar();$('jalaliCalendar').hidden=false;$('calendarToggle').setAttribute('aria-expanded','true');$('calendarPrev').focus();}else closeCalendar();});
 $('calendarPrev').addEventListener('click',()=>moveCalendar(-1));$('calendarNext').addEventListener('click',()=>moveCalendar(1));
 $('calendarToday').addEventListener('click',()=>{if(state.business?.today){setInvoiceDate(state.business.today);renderCalendar();closeCalendar();$('invoiceDateText').focus();}});
