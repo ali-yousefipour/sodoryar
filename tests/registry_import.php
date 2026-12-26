@@ -6,7 +6,7 @@ function code(string $prefix):string{$s=0;for($i=0;$i<9;$i++)$s+=(int)$prefix[$i
 $a=code('001234567');$b=code('002345678');
 $h=['کد ملی','نام','نام خانوادگی','شماره تلفن همراه','خط'];
 $r1=[$a,'علی','آزمایشی','۰۹۱۲۳۴۵۶۷۸۹','خط ۱'];$r2=[$b,'رضا','آزمایشی','',''];
-check(registry_import_row_limit()===20000,'Default registry import limit must support large central reports');
+check(registry_import_row_limit()===50000,'Default registry import limit must include central reports over 20,000 rows');
 $p=registry_import_parse([$h,$r1,$r2,['0000000000','الف','ب','','']]);
 $q=registry_import_parse([$h,$r2,$r1]);
 check($p['content_hash']===$q['content_hash'],'Content fingerprint must ignore order and invalid rows');
