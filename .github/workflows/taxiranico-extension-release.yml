@@ -79,7 +79,7 @@ jobs:
           exit 1
 
   release:
-    if: github.event_name != 'pull_request_target' && github.actor != 'github-actions[bot]'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.actor != 'github-actions[bot]'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

@@ -213,6 +213,7 @@ test('Windows installer copies an unpacked extension to a stable per-user folder
   assert.match(release,/gh pr merge "\$pr_url" --squash/);
   assert.match(release,/actions: read/);
   assert.match(release,/branches: \[main\]/);
+  assert.match(release,/release:\s*\n\s+if:\s*\(github\.event_name == 'push' \|\| github\.event_name == 'workflow_dispatch'\) && github\.actor != 'github-actions\[bot\]'/);
   assert.match(release,/github\.actor != 'github-actions\[bot\]'/);
   assert.match(release,/releaseVersion = \[version\]::new/);
   assert.match(release,/git push origin HEAD:main/);
