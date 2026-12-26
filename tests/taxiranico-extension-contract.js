@@ -209,6 +209,11 @@ test('Windows installer copies an unpacked extension to a stable per-user folder
   assert.match(release,/workflow_run:/);
   assert.match(release,/github\.event\.workflow_run\.event == 'pull_request'/);
   assert.match(release,/github\.event\.workflow_run\.conclusion == 'success'/);
+  assert.match(release,/--json state,isDraft,headRefOid,baseRefName/);
+  assert.match(release,/Pull request does not target main/);
+  assert.match(release,/pulls\/\$PR_NUMBER\/files\?per_page=100/);
+  assert.match(release,/extension\/taxiranico\/\|setup\/\|\\\.github\/workflows\/taxiranico-extension-release/);
+  assert.match(release,/Pull request does not change the extension, installer, or extension documentation/);
   assert.match(release,/required_workflows=\("PHP syntax check" "Taxiranico MSI checks" "Deploy Sodoryar to shared Linux host"\)/);
   assert.match(release,/gh pr merge "\$pr_url" --squash/);
   assert.match(release,/actions: read/);
