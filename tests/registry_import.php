@@ -6,6 +6,7 @@ function code(string $prefix):string{$s=0;for($i=0;$i<9;$i++)$s+=(int)$prefix[$i
 $a=code('001234567');$b=code('002345678');
 $h=['کد ملی','نام','نام خانوادگی','شماره تلفن همراه','خط'];
 $r1=[$a,'علی','آزمایشی','۰۹۱۲۳۴۵۶۷۸۹','خط ۱'];$r2=[$b,'رضا','آزمایشی','',''];
+check(registry_import_row_limit()===20000,'Default registry import limit must support large central reports');
 $p=registry_import_parse([$h,$r1,$r2,['0000000000','الف','ب','','']]);
 $q=registry_import_parse([$h,$r2,$r1]);
 check($p['content_hash']===$q['content_hash'],'Content fingerprint must ignore order and invalid rows');
@@ -56,3 +57,21 @@ try{
     $z->addFromString('xl/worksheets/sheet1.xml','<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="2"><c r="A2" t="inlineStr"><is><t>Header</t></is></c></row><row r="5"><c r="A5"><v>5</v></c></row></sheetData></worksheet>');$z->close();
     check(iterator_to_array(registry_import_xlsx($sparse))===[[],['Header'],[],[],[5]],'Sparse XLSX row coordinates');
 }finally{@unlink($sparse);}
+
+putenv('REGISTRY_IMPORT_MAX_ROWS=5000');
+$overLimit=tempnam(sys_get_temp_dir(),'registry-row-limit-');
+try{
+    $z=new ZipArchive();check($z->open($overLimit,ZipArchive::OVERWRITE)===true,'Row limit XLSX fixture');
+    $z->addFromString('xl/worksheets/sheet1.xml','<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>Header</v></c></row><row r="5002"><c r="A5002"><v>Value</v></c></row></sheetData></worksheet>');$z->close();
+    try{iterator_to_array(registry_import_xlsx($overLimit));throw new LogicException('Over-limit XLSX row was accepted.');}
+    catch(RuntimeException $e){check(str_contains($e->getMessage(),'سقف فعلی')&&!str_contains($e->getMessage(),'تکراری'),'XLSX row limit should be reported separately from row order errors.');}
+}finally{@unlink($overLimit);putenv('REGISTRY_IMPORT_MAX_ROWS');}
+
+$outOfOrder=tempnam(sys_get_temp_dir(),'registry-row-order-');
+try{
+    $z=new ZipArchive();check($z->open($outOfOrder,ZipArchive::OVERWRITE)===true,'Row order XLSX fixture');
+    $z->addFromString('xl/worksheets/sheet1.xml','<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="2"><c r="A2"><v>Header</v></c></row><row r="1"><c r="A1"><v>Value</v></c></row></sheetData></worksheet>');$z->close();
+    try{iterator_to_array(registry_import_xlsx($outOfOrder));throw new LogicException('Out-of-order XLSX rows were accepted.');}
+    catch(RuntimeException $e){check(str_contains($e->getMessage(),'تکراری یا نامرتب'),'Out-of-order XLSX row should have a distinct diagnostic.');}
+}finally{@unlink($outOfOrder);}
+
