@@ -11,7 +11,7 @@ const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 
 test('MV3 extension is limited to the approved taxi source and SodorYar origins',()=>{
   assert.equal(manifest.manifest_version,3);
-  assert.equal(manifest.version,'0.4.0');
+  assert.equal(manifest.version,'0.4.1');
   assert.deepEqual(manifest.host_permissions,['https://taxiranico.ir/*','https://taxirani.mashhad.ir/*']);
   assert.deepEqual(manifest.content_scripts[0].matches,['https://taxirani.mashhad.ir/*']);
   assert.deepEqual([...manifest.permissions].sort(),['activeTab','scripting','sidePanel','storage']);
@@ -97,6 +97,20 @@ test('login uses proof of work instead of a trivially solvable arithmetic answer
   assert.ok(solved);
   const digest=require('node:crypto').createHash('sha256').update(`${'a'.repeat(64)}:${solved.counter}`).digest('hex');
   assert.match(digest,/^0{4}[0-3]/,'the solved counter must meet the server difficulty');
+});
+
+test('side panel explains automatic challenge state and exposes accessible form feedback',()=>{
+  const html=read('panel.html');const panel=read('panel.js');const css=read('panel.css');
+  assert.match(html,/autocomplete="username"/);
+  assert.match(html,/autocomplete="current-password"/);
+  assert.match(html,/نیازی به واردکردن پاسخ نیست/);
+  assert.match(panel,/بررسی راننده/);
+  assert.match(panel,/showChallengeStatus\(message,error=false\)/);
+  assert.match(panel,/aria-busy/);
+  assert.match(panel,/showStatus\(''\);return false;/,'driver lookup errors should remain beside the lookup control instead of repeating below the wizard');
+  assert.match(css,/position:\s*sticky/);
+  assert.match(css,/min-height:\s*44px/);
+  assert.match(css,/prefers-reduced-motion:\s*reduce/);
 });
 
 test('side panel does not submit without the explicit final registration click',()=>{

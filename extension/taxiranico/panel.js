@@ -6,13 +6,15 @@ const state={token:null,review:null,business:null,stage:0,driverFound:false,requ
 let challengeId='';
 let challengeDifficulty=0;
 let proofWorker=null;
+let challengeLoadId=0;
 
-function showStatus(message,error=false,success=false){status.textContent=message||'';status.dataset.error=error?'true':'false';status.dataset.success=success?'true':'false';}
-function showLoginStatus(message,error=false){$('loginStatus').textContent=message||'';$('loginStatus').dataset.error=error?'true':'false';}
+function showStatus(message,error=false,success=false){status.textContent=message||'';status.dataset.error=error?'true':'false';status.dataset.success=success?'true':'false';status.setAttribute('role',error?'alert':'status');status.setAttribute('aria-live',error?'assertive':'polite');}
+function showLoginStatus(message,error=false){const el=$('loginStatus');el.textContent=message||'';el.dataset.error=error?'true':'false';el.setAttribute('role',error?'alert':'status');el.setAttribute('aria-live',error?'assertive':'polite');}
+function showChallengeStatus(message,error=false){const el=$('challengeText');el.textContent=message;el.setAttribute('role',error?'alert':'status');el.setAttribute('aria-live',error?'assertive':'polite');}
 function numberText(value){return new Intl.NumberFormat('fa-IR').format(Number(value||0));}
 async function request(op,{method='GET',body=null,token=state.token}={}){
   const headers={'Accept':'application/json'};if(body!==null)headers['Content-Type']='application/json';if(token)headers.Authorization='Bearer '+token;
-  let response;try{response=await fetch(API+encodeURIComponent(op),{method,headers,body:body===null?undefined:JSON.stringify(body),credentials:'omit',cache:'no-store',redirect:'error'});}catch{throw new Error('ارتباط با صدوریار برقرار نشد. اینترنت و آدرس سامانه را بررسی کنید.');}
+  let response;try{response=await fetch(API+encodeURIComponent(op),{method,headers,body:body===null?undefined:JSON.stringify(body),credentials:'omit',cache:'no-store',redirect:'error'});}catch{const action={challenge:'دریافت بررسی امنیتی',login:'ورود',logout:'خروج',bootstrap:'دریافت خدمات و شعب',lookup:'بررسی راننده',preview:'ساخت پیش‌نمایش',create:'ثبت فاکتور'}[op]||'ارسال درخواست';throw new Error(`ارتباط هنگام «${action}» برقرار نشد. اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.`);}
   let data;try{data=await response.json();}catch{
     if(response.status===404)throw new Error('API افزونه هنوز روی صدوریار منتشر نشده است؛ مدیر سامانه باید نسخهٔ سرور و مهاجرت ۰۵۹ را نصب کند.');
     throw new Error(`پاسخ صدوریار قابل خواندن نیست (HTTP ${response.status})؛ نسخهٔ سرور را بررسی کنید.`);
@@ -24,12 +26,17 @@ async function request(op,{method='GET',body=null,token=state.token}={}){
 async function clearToken(){await chrome.runtime.sendMessage({type:'CLEAR_EXTENSION_TOKEN'});state.token=null;}
 function cancelProof(){if(proofWorker){proofWorker.terminate();proofWorker=null;}}
 async function loadChallenge(){
-  cancelProof();challengeId='';challengeDifficulty=0;$('challengeText').textContent='در حال آماده‌سازی بررسی امنیتی…';
+  const loadId=++challengeLoadId;cancelProof();challengeId='';challengeDifficulty=0;
+  const box=$('challenge'),refresh=$('refreshChallenge'),loginButton=$('loginButton');
+  box.setAttribute('aria-busy','true');refresh.disabled=true;loginButton.disabled=true;
+  showChallengeStatus('در حال آماده‌سازی بررسی امنیتی…');
   try{
     const c=await request('challenge',{token:null});
     if(!/^[a-f0-9]{64}$/.test(c.challenge)||!Number.isInteger(c.difficulty)||c.difficulty<18||c.difficulty>22)throw new Error('پاسخ امنیتی سرور معتبر نیست؛ نسخهٔ افزونه و صدوریار را هماهنگ کنید.');
-    challengeId=c.challenge;challengeDifficulty=c.difficulty;$('challengeText').textContent='بررسی امنیتی خودکار آماده است.';
-  }catch(error){$('challengeText').textContent=error.message||'بررسی امنیتی دریافت نشد؛ دوباره تلاش کنید.';}
+    if(loadId!==challengeLoadId)return;
+    challengeId=c.challenge;challengeDifficulty=c.difficulty;showChallengeStatus('آمادهٔ ورود؛ پاسخ دستی لازم نیست.');
+  }catch(error){if(loadId===challengeLoadId)showChallengeStatus(error.message||'بررسی امنیتی دریافت نشد؛ دوباره تلاش کنید.',true);}
+  finally{if(loadId===challengeLoadId){box.setAttribute('aria-busy','false');refresh.disabled=false;loginButton.disabled=!challengeId;}}
 }
 function solveProof(challenge,difficulty){
   cancelProof();return new Promise((resolve,reject)=>{
@@ -38,7 +45,7 @@ function solveProof(challenge,difficulty){
     timer=setTimeout(()=>finish(reject,new Error('بررسی امنیتی طول کشید؛ دوباره تلاش کنید.')),60000);
     worker.onmessage=event=>{
       const message=event.data||{};if(message.jobId!==jobId)return;
-      if(message.type==='progress'){$('challengeText').textContent='در حال انجام بررسی امنیتی…';return;}
+      if(message.type==='progress'){showChallengeStatus('در حال انجام بررسی امنیتی…');return;}
       if(message.type==='solved'&&/^(0|[1-9][0-9]{0,15})$/.test(String(message.counter))){finish(resolve,String(message.counter));return;}
       if(message.type==='error')finish(reject,new Error(message.message||'بررسی امنیتی انجام نشد.'));
     };
@@ -85,20 +92,19 @@ function collectInput(){
 }
 async function lookupDriver(){
   const code=SodoryarSourceParser.asciiDigits($('nationalCode').value).trim();
-  if(!SodoryarSourceParser.validIranianNationalCode(code)){showStatus('کد ملی ده‌رقمی معتبر وارد کنید.',true);$('nationalCode').focus();return false;}
-  $('lookupButton').disabled=true;showStatus('در حال بررسی کد ملی در صدوریار…');
+  if(!SodoryarSourceParser.validIranianNationalCode(code)){$('driverStatus').textContent='کد ملی ده‌رقمی معتبر وارد کنید.';$('driverStatus').dataset.error='true';showStatus('');$('nationalCode').focus();return false;}
+  $('lookupButton').disabled=true;$('driverStatus').setAttribute('aria-busy','true');$('driverStatus').textContent='در حال بررسی کد ملی در صدوریار…';$('driverStatus').dataset.error='false';showStatus('');
   try{
     const result=await request('lookup',{method:'POST',body:{nationalCode:code}});state.driverFound=result.found;
     $('newDriverFields').hidden=state.driverFound;
-    if(result.found){$('driverName').value=`${result.driver.first_name} ${result.driver.last_name}`.trim();showStatus('راننده در بانک صدوریار پیدا شد؛ نام را بازبینی کنید.',false,true);}
+    if(result.found){$('driverName').value=`${result.driver.first_name} ${result.driver.last_name}`.trim();}
     else{
       const source=state.review?.fields||{};if(!$('firstName').value)$('firstName').value=source.firstName||'';if(!$('lastName').value)$('lastName').value=source.lastName||'';
       if(!$('firstName').value||!$('lastName').value){const parts=$('driverName').value.trim().split(/\s+/);if(parts.length>1){$('firstName').value||=parts.slice(0,-1).join(' ');$('lastName').value||=parts.at(-1);}}
-      showStatus('راننده پیدا نشد؛ نام، نام خانوادگی و همراه را تکمیل کنید.',false);
     }
-    $('driverStatus').textContent=state.driverFound?'راننده در صدوریار شناسایی شد.':'راننده پیدا نشد؛ اطلاعات تکمیلی لازم است.';
+    $('driverStatus').textContent=state.driverFound?'راننده در صدوریار شناسایی شد.':'راننده پیدا نشد؛ اطلاعات تکمیلی لازم است.';$('driverStatus').dataset.error='false';$('driverStatus').dataset.success=state.driverFound?'true':'false';
     return true;
-  }catch(error){$('driverStatus').textContent=error.message;showStatus(error.message,true);return false;}finally{$('lookupButton').disabled=false;}
+  }catch(error){$('driverStatus').textContent=error.message;$('driverStatus').dataset.error='true';showStatus('');return false;}finally{$('lookupButton').disabled=false;$('driverStatus').setAttribute('aria-busy','false');}
 }
 function updateStep(){
   state.stage=Math.max(0,Math.min(3,state.stage));
@@ -127,9 +133,9 @@ function previewRows(preview){
   for(const [label,value] of rows){const row=document.createElement('div');row.className='preview-row'+(label==='جمع فاکتور'?' total':'');const a=document.createElement('span');a.textContent=label;const b=document.createElement('strong');b.textContent=value||'—';row.append(a,b);box.append(row);}
 }
 async function doPreview(){
-  const input=collectInput();$('nextButton').disabled=true;form.classList.add('loading');showStatus('در حال اعتبارسنجی اطلاعات و قیمت روز در صدوریار…');
+  const input=collectInput();$('nextButton').disabled=true;form.classList.add('loading');form.setAttribute('aria-busy','true');showStatus('در حال اعتبارسنجی اطلاعات و قیمت روز در صدوریار…');
   try{const result=await request('preview',{method:'POST',body:input});state.preview=result.preview;state.requestKey=crypto.randomUUID().replaceAll('-','');previewRows(state.preview);state.stage=3;updateStep();showStatus('پیش‌نمایش آماده است. همهٔ موارد را بررسی کنید.',false,true);}
-  catch(error){showStatus(error.message,true);}finally{$('nextButton').disabled=false;form.classList.remove('loading');}
+  catch(error){showStatus(error.message,true);}finally{$('nextButton').disabled=false;form.classList.remove('loading');form.setAttribute('aria-busy','false');}
 }
 async function loadInvoiceView(tokenData){
   state.token=tokenData.token;loginView.hidden=true;invoiceView.hidden=false;$('accountLabel').textContent=tokenData.user?.name?`ورود: ${tokenData.user.name}`:'حساب صدوریار';showStatus('در حال دریافت خدمات و شعب مجاز…');
@@ -148,19 +154,19 @@ async function initialize(){
 
 loginForm.addEventListener('submit',async event=>{
   event.preventDefault();if(!challengeId){showLoginStatus('بررسی امنیتی آماده نیست؛ ابتدا تازه‌سازی کنید.',true);return;}
-  $('loginButton').disabled=true;showLoginStatus('در حال ورود به صدوریار…');
+  $('loginButton').disabled=true;$('refreshChallenge').disabled=true;loginForm.setAttribute('aria-busy','true');showLoginStatus('در حال ورود به صدوریار…');
   try{
-    showLoginStatus('در حال انجام بررسی امنیتی…');const proof=await solveProof(challengeId,challengeDifficulty);
+    showLoginStatus('در حال انجام بررسی امنیتی…');showChallengeStatus('در حال انجام بررسی امنیتی…');$('challenge').setAttribute('aria-busy','true');const proof=await solveProof(challengeId,challengeDifficulty);
     const data=await request('login',{method:'POST',token:null,body:{username:$('username').value.trim(),password:$('password').value,challenge:challengeId,proof}});
     $('password').value='';const saved=await chrome.runtime.sendMessage({type:'SET_EXTENSION_TOKEN',token:data.token,expiresIn:data.expiresIn,user:data.user});
     if(!saved?.saved)throw new Error('ذخیرهٔ نشست موقت افزونه ناموفق بود.');
     state.review=await chrome.runtime.sendMessage({type:'GET_DRIVER_REVIEW'});await loadInvoiceView({token:data.token,expiresAt:Date.now()+data.expiresIn*1000,user:data.user});
   }catch(error){cancelProof();$('password').value='';showLoginStatus(error.message,true);await loadChallenge();}
-  finally{$('loginButton').disabled=false;}
+  finally{loginForm.setAttribute('aria-busy','false');$('challenge').setAttribute('aria-busy','false');if(!loginView.hidden){$('loginButton').disabled=!challengeId;$('refreshChallenge').disabled=false;}}
 });
 $('refreshChallenge').addEventListener('click',loadChallenge);
 $('lookupButton').addEventListener('click',lookupDriver);
-$('nationalCode').addEventListener('input',()=>{state.driverFound=false;state.preview=null;state.requestKey='';$('newDriverFields').hidden=true;});
+$('nationalCode').addEventListener('input',()=>{state.driverFound=false;state.preview=null;state.requestKey='';$('newDriverFields').hidden=true;$('driverStatus').textContent='';$('driverStatus').dataset.error='false';$('driverStatus').dataset.success='false';showStatus('');});
 $('invoiceForm').addEventListener('submit',event=>event.preventDefault());
 $('branch').addEventListener('change',renderTerminals);
 $('paymentAmount').addEventListener('input',()=>{$('paymentAmount').dataset.edited='1';});
@@ -177,12 +183,12 @@ $('nextButton').addEventListener('click',async()=>{
 $('backButton').addEventListener('click',()=>{state.requestKey='';state.preview=null;state.stage=Math.max(0,state.stage-1);updateStep();showStatus('');});
 $('createButton').addEventListener('click',async()=>{
   if(!state.preview||!state.requestKey)return;
-  $('createButton').disabled=true;form.classList.add('loading');showStatus('در حال ثبت فاکتور… لطفاً این پنجره را نبندید.');
+  $('createButton').disabled=true;form.classList.add('loading');form.setAttribute('aria-busy','true');showStatus('در حال ثبت فاکتور… لطفاً این پنجره را نبندید.');
   try{
     const result=await request('create',{method:'POST',body:{...collectInput(),requestKey:state.requestKey,quoteDigest:state.preview.quoteDigest}});
     showStatus(`فاکتور ${result.invoiceNumber||'با موفقیت'} در صدوریار ثبت شد.`,false,true);state.invoiceSaved=true;$('createButton').hidden=true;$('cancelButton').textContent='صدور فاکتور بعدی';
     await chrome.runtime.sendMessage({type:'CLEAR_DRIVER_REVIEW'});
-  }catch(error){showStatus(error.message,true);}finally{$('createButton').disabled=false;form.classList.remove('loading');}
+  }catch(error){showStatus(error.message,true);}finally{$('createButton').disabled=false;form.classList.remove('loading');form.setAttribute('aria-busy','false');}
 });
 $('cancelButton').addEventListener('click',async()=>{
   if(state.invoiceSaved){
