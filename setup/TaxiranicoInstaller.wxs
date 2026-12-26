@@ -21,13 +21,13 @@
           </Directory>
           <Directory Id="FONTSDIR" Name="fonts">
             <Component Id="ExtensionFontRegular" Guid="{CE3FF71D-B21E-4CE0-8634-CDAE7527627D}">
-              <File Id="VazirmatnRegular" Source="$(var.ExtensionRoot)\fonts\Vazirmatn-Regular.ttf" />
+              <File Id="VazirmatnRegular" Source="$(var.ExtensionRoot)\fonts\Vazirmatn-Regular.ttf" Language="1065" />
               <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="font-regular" Type="integer" Value="1" KeyPath="yes" />
               <RemoveFolder Id="RemoveFontsDirectory" Directory="FONTSDIR" On="uninstall" />
             </Component>
           </Directory>
           <Component Id="ExtensionFontBold" Guid="{8DAF15FA-5DD2-4F41-8A50-18567006874A}">
-            <File Id="VazirmatnBold" Source="$(var.ExtensionRoot)\fonts\Vazirmatn-Bold.ttf" />
+            <File Id="VazirmatnBold" Source="$(var.ExtensionRoot)\fonts\Vazirmatn-Bold.ttf" Language="1065" />
             <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="font-bold" Type="integer" Value="1" KeyPath="yes" />
           </Component>
           <Component Id="ExtensionManifest" Guid="{6E73AEDB-795C-411E-8661-8E92FF397DA9}">

@@ -187,6 +187,7 @@ test('Windows installer copies an unpacked extension to a stable per-user folder
   assert.match(guide,/Load unpacked/);
   assert.match(guide,/%LOCALAPPDATA%\\Sodoryar\\TaxiranicoChromeExtension/);
   assert.match(build,/dotnet build/);
+  assert.match(build,/bin\\x64\\\$Configuration\\taxiranico-extension-installer\.msi/);
   assert.match(release,/runs-on: windows-latest/);
   assert.match(release,/taxiranico-extension-latest\.msi/);
   assert.doesNotMatch(release,/\.zip/);
