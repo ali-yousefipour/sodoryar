@@ -11,7 +11,7 @@ const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 
 test('MV3 extension is limited to the approved taxi source and SodorYar origins',()=>{
   assert.equal(manifest.manifest_version,3);
-  assert.equal(manifest.version,'0.4.6');
+  assert.equal(manifest.version,'0.4.7');
   assert.deepEqual(manifest.host_permissions,['https://taxirani.mashhad.ir/*']);
   assert.deepEqual(manifest.optional_host_permissions,['https://taxiranico.ir/*']);
   assert.deepEqual(manifest.content_scripts[0].matches,['https://taxirani.mashhad.ir/*']);
@@ -141,7 +141,7 @@ test('side panel explains automatic challenge state and exposes accessible form 
   assert.match(read('panel.html'),/تقویم شمسی/);
   assert.match(read('panel.html'),/id="grantApiAccess"/);
   assert.doesNotMatch(read('panel.html'),/id="invoiceDate" type="date"/);
-  assert.match(read('panel.html'),/releases\/latest\/download\/taxiranico-extension-0\.4\.6\.zip/);
+  assert.match(read('panel.html'),/releases\/latest\/download\/taxiranico-extension-0\.4\.7\.zip/);
   assert.match(read('panel.html'),/دانلود مستقیم افزونه/);
   assert.match(css,/position:\s*sticky/);
   assert.match(css,/min-height:\s*44px/);
