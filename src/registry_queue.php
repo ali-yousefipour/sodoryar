@@ -23,7 +23,6 @@ function registry_queue_submit(string $kind,array $p):int {
     $v=query('SELECT auth_version FROM users WHERE id=?',[$ctx['actor']])->fetchColumn();
     if(!$v)throw new RuntimeException('کاربر معتبر نیست.');
     $payload=json_encode($p,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
-    if(strlen($payload)>8388608)throw new RuntimeException('حجم پیش‌نمایش بیش از ظرفیت صف است.');
     $db=db();$db->beginTransaction();
     try{
         query('SELECT dataset FROM registry_import_state WHERE dataset=? FOR UPDATE',[$kind])->fetch();
@@ -66,6 +65,7 @@ function registry_queue_process_one():bool {
             };
             $p['expires']=time()+60;
             if($r['dataset']==='drivers')registry_import_apply_context($p,$ctx,$finish,$progress);
+            elseif($r['dataset']==='vehicles'&&isset($p['bundle']))registry_reference_apply_vehicle_bundle($p,$ctx,$finish,$progress);
             else registry_reference_apply_context($p,$ctx,$finish,$progress);
         }catch(Throwable $e){
             if(db()->inTransaction())db()->rollBack();

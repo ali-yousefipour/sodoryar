@@ -4,8 +4,6 @@ import importlib.util
 import hashlib
 import pathlib
 import re
-from datetime import datetime
-from zoneinfo import ZoneInfo
 from playwright.sync_api import expect, sync_playwright
 
 spec=importlib.util.spec_from_file_location("financial_e2e",pathlib.Path(__file__).with_name("browser-financial-e2e.py"))
@@ -87,7 +85,9 @@ def main():
         # No account or worker is configured for the disposable financial fixture.
         open_page(a,"page=registry_reference&kind=insurance")
         form=a.locator("form").filter(has=a.locator('input[name="action"][value="preview"]'))
-        form.locator('input[name="reference_date"]').fill(datetime.now(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d"))
+        date_display=form.locator('.sy-import-reference input')
+        assert date_display.get_attribute("readonly") is not None,"Import reference date must be automatic and read-only"
+        assert re.fullmatch(r"[۰-۹]{4}/[۰-۹]{2}/[۰-۹]{2}",date_display.input_value()),"Import reference date must show today's Jalali date"
         prefix="001234567"
         checksum=sum(int(x)*(10-i) for i,x in enumerate(prefix))%11
         code=prefix+str(checksum if checksum<2 else 11-checksum)

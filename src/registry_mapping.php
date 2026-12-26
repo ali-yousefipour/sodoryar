@@ -3,7 +3,7 @@ declare(strict_types=1);
 function registry_mapping_fields(string $kind):array {
     if($kind==='drivers')return ['national_code'=>'کد ملی','first_name'=>'نام','last_name'=>'نام خانوادگی','mobile'=>'شماره همراه','line_area'=>'خط','line_code'=>'کد خط','vehicle_plate'=>'پلاک خودرو'];
     registry_reference_kind($kind);
-    if($kind==='vehicles')return ['national_code'=>'کد ملی','vin'=>'VIN','chassis'=>'شماره شاسی','plate'=>'پلاک خودرو','vehicle_model'=>'مدل خودرو'];
+    if($kind==='vehicles')return ['national_code'=>'کد ملی بهره‌بردار','vin'=>'VIN','chassis'=>'شماره شاسی','plate'=>'پلاک خودرو','vehicle_model'=>'مدل خودرو','insurance_number'=>'شماره بیمه','insurance_expiry'=>'اعتبار بیمه‌نامه','inspection_number'=>'شماره معاینه فنی','inspection_expiry'=>'اعتبار معاینه فنی'];
     return ['national_code'=>'کد ملی']+($kind==='taxi_license'?[]:['vin'=>'VIN','plate'=>'پلاک خودرو','vehicle_model'=>'مدل خودرو'])+['document_number'=>'شماره مدرک','issue_date'=>'تاریخ صدور','expiry_date'=>'تاریخ انقضا'];
 }
 function registry_mapping_required(string $kind):array{
@@ -23,15 +23,20 @@ function registry_mapping_suggest(string $kind,array $header):array{
         default=>['تاریخ اعتبار','تاریخ پایان اعتبار']
     };
     $map=[];$aliases=[
-        'national_code'=>['کدملی','national_id','owner_national_id','کد ملی مالک','کد ملی تاکسیران'],
+        'national_code'=>['کدملی','national_id','owner_national_id','کد/شناسه ملی مالک','کد ملی بهره‌بردار','کد ملی بهره بردار','کد ملی تاکسیران'],
         'last_name'=>['نام‌خانوادگی'],
         'mobile'=>['موبایل','شماره تلفن همراه','تلفن همراه'],
         'line_area'=>['نام خط','محدوده خط'],
         'line_code'=>['کد تاکسیران در خط'],
         'vehicle_plate'=>['شماره پلاک','پلاک'],
         'plate'=>['vehicle_plate','شماره پلاک','پلاک'],
+        'chassis'=>['شماره بدنه','شماره شاسی خودرو'],
         'vin'=>['شناسه خودرو','شماره VIN','شماره وین','شماره وین خودرو'],
         'vehicle_model'=>['نوع خودرو','مدل خودرو'],
+        'insurance_number'=>['شماره بیمه‌نامه','شماره بیمه نامه'],
+        'insurance_expiry'=>['اعتبار بیمه نامه','اعتبار بیمه‌نامه','تاریخ اعتبار بیمه'],
+        'inspection_number'=>['شماره معاینه فنی'],
+        'inspection_expiry'=>['اعتبار معاینه فنی','تاریخ اعتبار معاینه فنی'],
         'document_number'=>['شماره پروانه','operating_code',...$documentAliases],
         'issue_date'=>['تاریخ شروع','تاریخ آغاز','تاریخ سند'],
         'expiry_date'=>[...$expiryAliases,match($kind){'taxi_license'=>'taxi_lic_expire','operation_license'=>'op_lic_expire','insurance'=>'insurance_expire','inspection'=>'tech_inspection_expire',default=>'expiry_date'}]
@@ -40,6 +45,7 @@ function registry_mapping_suggest(string $kind,array $header):array{
         $candidates=array_map(fn($x)=>mb_strtolower(registry_import_text($x)),[$field,$label,...($aliases[$field]??[])]);
         foreach($header as $i=>$name)if(in_array(mb_strtolower(registry_import_text(ltrim((string)$name,"\xEF\xBB\xBF"))),$candidates,true)){$map[$field]=$i;break;}
     }
+    if($kind==='vehicles')foreach($header as $i=>$name)if(in_array(mb_strtolower(registry_import_text(ltrim((string)$name,"\xEF\xBB\xBF"))),['کد ملی بهره‌بردار','کد ملی بهره بردار'],true)){$map['national_code']=$i;break;}
     return $map;
 }
 function registry_mapping_stage(string $kind,array $upload,string $reference):void{
@@ -48,17 +54,17 @@ function registry_mapping_stage(string $kind,array $upload,string $reference):vo
     $prior=$_SESSION['registry_mapping_stage']??null;
     if(is_array($prior)&&is_string($prior['stage_token']??null))query('DELETE FROM registry_import_staging WHERE stage_token=? AND actor_id=? AND company_id<=>?',[$prior['stage_token'],(int)user()['id'],registry_import_context()['company']]);
     unset($_SESSION['registry_mapping_stage']);
-    if(($upload['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK||!is_uploaded_file((string)($upload['tmp_name']??'')))throw new RuntimeException('بارگذاری فایل ناموفق است.');
+    if(($upload['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK)throw new RuntimeException(registry_import_upload_error($upload));
+    if(!is_uploaded_file((string)($upload['tmp_name']??'')))throw new RuntimeException('فایل بارگذاری‌شده معتبر نیست.');
     $path=$upload['tmp_name'];$size=filesize($path);
-    if(!$size||$size>REGISTRY_IMPORT_MAX_BYTES)throw new RuntimeException('حداکثر حجم فایل ۵ مگابایت است.');
+    if(!$size)throw new RuntimeException('فایل بارگذاری‌شده خالی است.');
     $ext=strtolower(pathinfo((string)$upload['name'],PATHINFO_EXTENSION));
     if(!in_array($ext,['csv','xlsx'],true))throw new RuntimeException('فقط XLSX یا CSV مجاز است.');
-    $date=registry_import_reference($reference);
-    $header=null;$headerLine=0;$line=0;$dataRows=0;$expandedBytes=0;
+    $date=registry_import_today();
+    $header=null;$headerLine=0;$line=0;$dataRows=0;
     foreach($ext==='csv'?registry_import_csv($path):registry_import_xlsx($path) as $row){
         if(++$line>registry_import_row_limit()+1||count($row)>100)throw new RuntimeException('تعداد ردیف یا ستون بیش از حد مجاز است.');
-        foreach($row as $v){$v=(string)$v;if(!preg_match('//u',$v)||strlen($v)>10000)throw new RuntimeException('محتوای سلول نامعتبر یا طولانی است.');$expandedBytes+=strlen($v)+16;}
-        if($expandedBytes>8388608)throw new RuntimeException('حجم داده بازشده بیش از ظرفیت پیش‌نمایش است.');
+        foreach($row as $v){$v=(string)$v;if(!preg_match('//u',$v)||strlen($v)>10000)throw new RuntimeException('محتوای سلول نامعتبر یا طولانی است.');}
         if(!array_filter($row,fn($v)=>trim((string)$v)!=='')){if($header!==null&&$line>$headerLine)$dataRows++;continue;}
         if($header===null){$header=array_map(static fn($v)=>registry_import_text(ltrim((string)$v,"\xEF\xBB\xBF")),$row);$headerLine=$line;continue;}
         if($line>$headerLine)$dataRows++;
@@ -110,17 +116,15 @@ function registry_mapping_rows(string $kind,array $stage,array $map):Generator {
         return;
     }
     $bytes=query('SELECT source_file FROM registry_import_staging WHERE stage_token=? AND dataset=? AND company_id<=>? AND actor_id=? AND status=\'mapping\' AND expires_at>NOW()',[$stage['stage_token'],$kind,$stage['context']['company'],$stage['context']['actor']])->fetchColumn();
-    if(!is_string($bytes)||$bytes===''||strlen($bytes)>REGISTRY_IMPORT_MAX_BYTES)throw new RuntimeException('فایل موقت ایمپورت یافت نشد یا منقضی شده است.');
+    if(!is_string($bytes)||$bytes==='')throw new RuntimeException('فایل موقت ایمپورت یافت نشد یا منقضی شده است.');
     $path=tempnam(sys_get_temp_dir(),'sy-stage-');if($path===false)throw new RuntimeException('فضای موقت ایمپورت در دسترس نیست.');
     @chmod($path,0600);if(file_put_contents($path,$bytes,LOCK_EX)!==strlen($bytes)){@unlink($path);throw new RuntimeException('خواندن فایل موقت ایمپورت ناموفق بود.');}
     try{
         $input=$stage['file_extension']==='xlsx'?registry_import_xlsx($path):registry_import_csv($path);$line=0;$headerLine=(int)$stage['header_line'];
-        $bytesRead=0;
         foreach($input as $r){$line++;if($line<$headerLine){yield [];continue;}if($line===$headerLine){yield array_keys($indices);continue;}
             if(count($r)>100)throw new RuntimeException('تعداد ستون فایل بیش از حد مجاز است.');
             if(!array_filter($r,static fn($v)=>trim((string)$v)!=='')){yield [];continue;}
-            foreach($r as $v){$v=(string)$v;if(strlen($v)>10000||!preg_match('//u',$v))throw new RuntimeException('محتوای سلول نامعتبر یا طولانی است.');$bytesRead+=strlen($v)+16;}
-            if($bytesRead>8388608)throw new RuntimeException('حجم داده بازشده بیش از ظرفیت پیش‌نمایش است.');
+            foreach($r as $v){$v=(string)$v;if(strlen($v)>10000||!preg_match('//u',$v))throw new RuntimeException('محتوای سلول نامعتبر یا طولانی است.');}
             $out=[];foreach($indices as $i)$out[]=$r[$i]??'';yield $out;
         }
     }finally{@unlink($path);}
@@ -129,9 +133,8 @@ function registry_mapping_confirm(string $kind,array $input):array{
     require_permission('imports.execute');$s=registry_mapping_current($kind);
     if(!$s||!hash_equals($s['token'],(string)($input['mapping_token']??''))||!is_array($input['mapping']??null))throw new RuntimeException('مرحله تطبیق معتبر نیست.');
     $rows=registry_mapping_rows($kind,$s,$input['mapping']);
-    $p=$kind==='drivers'?registry_import_preview_rows($rows,$s['reference'],$s['file_hash']):registry_reference_preview_rows($kind,$rows,$s['reference'],$s['file_hash']);
+    $p=match($kind){'drivers'=>registry_import_preview_rows($rows,$s['reference'],$s['file_hash']),'vehicles'=>registry_reference_vehicle_bundle_preview($rows,$s['reference'],$s['file_hash']),default=>registry_reference_preview_rows($kind,$rows,$s['reference'],$s['file_hash'])};
     $p['kind']=$kind;$json=json_encode($p,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
-    if(strlen($json)>8388608)throw new RuntimeException('پیش‌نمایش بیش از ظرفیت مجاز است؛ فایل را به چند بخش تقسیم کنید.');
     if(!query('UPDATE registry_import_staging SET preview_data=?,source_file=NULL,status=\'preview\',expires_at=DATE_ADD(NOW(),INTERVAL 15 MINUTE) WHERE stage_token=? AND dataset=? AND actor_id=? AND company_id<=>? AND status=\'mapping\'',[$json,$s['stage_token'],$kind,$s['context']['actor'],$s['context']['company']])->rowCount())throw new RuntimeException('مرحله تطبیق منقضی شده است.');
     unset($_SESSION['registry_mapping_stage']);
     return ['stage_token'=>$s['stage_token'],'kind'=>$kind,'token'=>$p['token'],'context'=>$p['context'],'expires'=>$p['expires']];
@@ -141,7 +144,7 @@ function registry_mapping_preview_current(?array $ref,string $kind):?array{
     $ctx=registry_import_context();if(($ref['context']??null)!==$ctx)return null;
     $r=query('SELECT preview_data,actor_auth_version FROM registry_import_staging WHERE stage_token=? AND dataset=? AND actor_id=? AND company_id<=>? AND status=\'preview\' AND expires_at>NOW()',[$ref['stage_token'],$kind,$ctx['actor'],$ctx['company']])->fetch();
     $version=(int)query('SELECT auth_version FROM users WHERE id=?',[$ctx['actor']])->fetchColumn();
-    if(!$r||(int)$r['actor_auth_version']!==$version||!is_string($r['preview_data'])||strlen($r['preview_data'])>8388608)return null;
+    if(!$r||(int)$r['actor_auth_version']!==$version||!is_string($r['preview_data']))return null;
     try{$p=json_decode($r['preview_data'],true,64,JSON_THROW_ON_ERROR);}catch(Throwable){return null;}
     if(!is_array($p)||!isset($p['token'],$p['context'],$p['expires'])||!hash_equals((string)$p['token'],$ref['token'])||$p['context']!==$ctx||$p['expires']<time())return null;
     $p['stage_token']=$ref['stage_token'];return $p;
@@ -158,7 +161,8 @@ function registry_mapping_cancel_current():void{
 function registry_mapping_panel(string $kind):bool{
     $s=registry_mapping_current($kind);if(!$s)return false;
     $suggest=registry_mapping_suggest($kind,$s['header']);$required=registry_mapping_required($kind);
-    echo '<section class="card sy-import-mapping"><div class="sy-import-mapping__summary"><span class="sy-import-mapping__icon" aria-hidden="true">✓</span><div><h2>۲. تطبیق ستون‌های فایل</h2><p>'.e(fa_digits($s['source_rows']??count($s['rows']??[]))).' ردیف شناسایی شد. ستون‌های ستاره‌دار الزامی‌اند؛ نگاشت خودکار را مرور کنید.</p></div></div><form method="post" class="form-grid" data-import-count="'.(int)($s['source_rows']??count($s['rows']??[])).'" data-import-action="mapping">'.csrf_field().'<input type="hidden" name="action" value="map_columns"><input type="hidden" name="kind" value="'.e($kind).'"><input type="hidden" name="mapping_token" value="'.e($s['token']).'">';
+    $hint=$kind==='vehicles'?'برای خودرو، بیمه و معاینه فنی همین نگاشت مشترک استفاده می‌شود؛ مقصد جداگانه‌ای انتخاب نمی‌کنید.':'ستون‌های ستاره‌دار الزامی‌اند؛ نگاشت خودکار را مرور کنید.';
+    echo '<section class="card sy-import-mapping"><div class="sy-import-mapping__summary"><span class="sy-import-mapping__icon" aria-hidden="true">✓</span><div><h2>۲. تطبیق ستون‌های فایل</h2><p>'.e(fa_digits($s['source_rows']??count($s['rows']??[]))).' ردیف شناسایی شد. '.$hint.'</p></div></div><form method="post" class="form-grid" data-import-count="'.(int)($s['source_rows']??count($s['rows']??[])).'" data-import-action="mapping">'.csrf_field().'<input type="hidden" name="action" value="map_columns"><input type="hidden" name="kind" value="'.e($kind).'"><input type="hidden" name="mapping_token" value="'.e($s['token']).'">';
     foreach(registry_mapping_fields($kind) as $field=>$label){
         $must=in_array($field,$required,true);echo '<label>'.e($label).($must?' *':'').'<select name="mapping['.e($field).']" '.($must?'required':'').'><option value="">انتخاب نشده</option>';
         foreach($s['header'] as $i=>$h)echo '<option value="'.(int)$i.'" '.(isset($suggest[$field])&&$suggest[$field]===$i?'selected':'').'>'.e(fa_digits($i+1).' — '.mb_substr((string)$h,0,100)).'</option>';

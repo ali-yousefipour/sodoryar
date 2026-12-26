@@ -73,7 +73,7 @@ function sms_audience_manual(string $numbers):array {
 function sms_audience_excel(array $upload):array {
     if(($upload['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK||!is_uploaded_file((string)($upload['tmp_name']??'')))throw new RuntimeException('بارگذاری فایل ناموفق است.');
     $path=$upload['tmp_name'];$size=filesize($path);
-    if(!$size||$size>REGISTRY_IMPORT_MAX_BYTES)throw new RuntimeException('فایل حداکثر ۵ مگابایت باشد.');
+    if(!$size||$size>SMS_AUDIENCE_MAX_BYTES)throw new RuntimeException('فایل حداکثر ۵ مگابایت باشد.');
     $ext=strtolower(pathinfo((string)$upload['name'],PATHINFO_EXTENSION));
     if(!in_array($ext,['xlsx','csv'],true))throw new RuntimeException('فرمت فایل نامعتبر است.');
     $input=$ext==='xlsx'?registry_import_xlsx($path):registry_import_csv($path);

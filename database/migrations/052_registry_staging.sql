@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS registry_import_staging (
  source_rows INT UNSIGNED NOT NULL DEFAULT 0,
  header_json MEDIUMTEXT NOT NULL,
  source_file MEDIUMBLOB NULL,
- preview_data MEDIUMTEXT NULL,
+ preview_data LONGTEXT NULL,
  status ENUM('mapping','preview','queued') NOT NULL DEFAULT 'mapping',
  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
  expires_at DATETIME NOT NULL,
