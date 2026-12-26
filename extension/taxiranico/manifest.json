@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "minimum_chrome_version": "116",
   "name": "صدوریار برای سامانه تاکسیرانی",
-  "version": "0.6.4",
+  "version": "0.6.6",
   "description": "صدور فاکتور از سامانه تاکسیرانی و دریافت اعلان نسخه‌های تازهٔ افزونهٔ صدوریار",
   "permissions": [
     "activeTab",
