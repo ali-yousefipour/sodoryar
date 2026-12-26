@@ -173,6 +173,7 @@ test('Windows installer copies an unpacked extension to a stable per-user folder
   assert.match(wix,/Scope="perUser"/);
   assert.match(wix,/Name="Sodoryar Taxiranico Chrome Extension"/);
   assert.match(wix,/Open the Persian update guide when setup finishes/);
+  assert.doesNotMatch(wix,/[\u0080-\uFFFF]/,'MSI database strings must remain representable in its ANSI code page');
   assert.match(wix,/LocalAppDataFolder/);
   assert.match(wix,/Name="TaxiranicoChromeExtension"/);
   assert.match(wix,/<Files Include="\$\(var\.ExtensionRoot\)\\\*\*"\s*\/>/);

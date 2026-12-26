@@ -22,7 +22,7 @@
       <Files Include="$(var.ExtensionRoot)\**" />
     </ComponentGroup>
 
-    <Feature Id="MainFeature" Title="افزونهٔ صدوریار برای تاکسیرانی" Level="1">
+    <Feature Id="MainFeature" Title="Taxiranico Chrome Extension" Level="1">
       <ComponentGroupRef Id="ExtensionPayload" />
       <ComponentRef Id="InstallerGuideComponent" />
     </Feature>
