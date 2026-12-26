@@ -1,0 +1,3 @@
+[data-sodoryar-invoice-button]{margin-inline-start:8px;white-space:nowrap;cursor:pointer}
+[data-sodoryar-invoice-button]:focus-visible{outline:3px solid #d6aa00;outline-offset:3px}
+[data-sodoryar-invoice-button]:disabled{opacity:.65;cursor:wait}

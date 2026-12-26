@@ -670,7 +670,8 @@ document.addEventListener('DOMContentLoaded',()=>{
       timer=setTimeout(async()=>{
         controller=new AbortController();
         try{
-          const response=await fetch('?page=driver_lookup&national_code='+encodeURIComponent(normalized(input.value)),{credentials:'same-origin',signal:controller.signal,headers:{Accept:'application/json'}});
+          const body=new URLSearchParams({csrf:document.querySelector('meta[name="csrf-token"]')?.content||'',national_code:normalized(input.value)});
+          const response=await fetch('?page=driver_lookup',{method:'POST',body,credentials:'same-origin',signal:controller.signal,headers:{Accept:'application/json','Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'}});
           const data=await response.json();
           if(response.ok){
             result.textContent=`✓ ${data.driver.first_name} ${data.driver.last_name} — ${data.driver.line_area||'خط نامشخص'}`;
@@ -831,8 +832,10 @@ document.addEventListener('DOMContentLoaded',()=>{
         // Exact lookup avoids the autocomplete-prefix limit: a 10-digit code
         // must be resolved against the shared global register directly.
         const parameter=code.length===10?'national_code':'prefix';
-        const response=await fetch('?page=driver_lookup&'+parameter+'='+encodeURIComponent(code),{
-          credentials:'same-origin',signal:controller.signal,headers:{Accept:'application/json'}
+        const body=new URLSearchParams({csrf:document.querySelector('meta[name="csrf-token"]')?.content||'', [parameter]:code});
+        const response=await fetch('?page=driver_lookup',{
+          method:'POST',body,credentials:'same-origin',signal:controller.signal,
+          headers:{Accept:'application/json','Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'}
         });
         const data=await response.json();
         if(serial!==requestNumber||toAscii(invoiceDriverInput.value)!==code)return;

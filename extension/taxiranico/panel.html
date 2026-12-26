@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>صدور فاکتور | صدوریار</title><link rel="stylesheet" href="panel.css"><script src="source-parser.js" defer></script><script src="panel.js" defer></script></head>
+<body>
+<main>
+  <header class="top"><div><p class="eyebrow">افزونهٔ رسمی صدوریار</p><h1>صدور فاکتور</h1></div><button id="openSodoryar" class="quiet" type="button">ورود به صدوریار</button></header>
+  <section id="loginView" aria-labelledby="loginTitle" hidden>
+    <h2 id="loginTitle">ورود به حساب صدوریار</h2><p class="muted">اطلاعات ورود فقط برای احراز هویت به صدوریار فرستاده می‌شود و در افزونه ذخیره نمی‌شود.</p>
+    <form id="loginForm" autocomplete="off">
+      <label for="username">نام کاربری</label><input id="username" name="username" autocomplete="off" maxlength="100" required>
+      <label for="password">رمز عبور</label><input id="password" name="password" type="password" autocomplete="off" maxlength="4096" required>
+      <div class="challenge"><span id="challengeText" role="status" aria-live="polite">در حال آماده‌سازی بررسی امنیتی…</span><button id="refreshChallenge" class="quiet" type="button">تازه‌سازی</button></div>
+      <button id="loginButton" type="submit">ورود</button>
+      <p id="loginStatus" class="status" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+  <section id="invoiceView" hidden>
+    <div class="session"><span id="accountLabel"></span><button id="logoutButton" class="quiet" type="button">خروج از افزونه</button></div>
+    <p class="notice">اطلاعات راننده از صفحهٔ تاکسیرانی فقط پس از کلیک روی «صدور فاکتور» خوانده شده است. پیش از ثبت، مشخصات، خدمات، مبلغ، شعبه و پرداخت را بازبینی کنید.</p>
+    <nav id="steps" aria-label="مراحل صدور فاکتور"><span aria-current="step">۱ راننده</span><span>۲ خدمات</span><span>۳ پرداخت</span><span>۴ بازبینی</span></nav>
+    <form id="invoiceForm" autocomplete="off">
+      <section class="stage" data-stage="0" aria-labelledby="driverHeading">
+        <h2 id="driverHeading">راننده و مشخصات فاکتور</h2>
+        <label for="nationalCode">کد ملی راننده</label><div class="inline"><input id="nationalCode" inputmode="numeric" dir="ltr" maxlength="10" pattern="[0-9۰-۹٠-٩]{10}" required><button id="lookupButton" class="secondary" type="button">بررسی کد ملی</button></div>
+        <p id="driverStatus" class="status" role="status" aria-live="polite"></p>
+        <label for="driverName">نام و نام خانوادگی</label><input id="driverName" maxlength="180" required>
+        <div id="newDriverFields" class="grid" hidden>
+          <label for="firstName">نام<input id="firstName" maxlength="100" autocomplete="off"></label>
+          <label for="lastName">نام خانوادگی<input id="lastName" maxlength="100" autocomplete="off"></label>
+          <label for="mobile">شماره همراه<input id="mobile" type="tel" inputmode="tel" maxlength="15" autocomplete="off"></label>
+        </div>
+        <div id="branchWrap" hidden><label for="branch">شعبهٔ صدور</label><select id="branch" required></select></div>
+        <label for="invoiceDate">تاریخ فاکتور</label><input id="invoiceDate" type="date" required>
+      </section>
+      <section class="stage" data-stage="1" hidden aria-labelledby="serviceHeading">
+        <h2 id="serviceHeading">انتخاب خدمات</h2><p class="muted">تعرفه‌های جاری از صدوریار دریافت شده و هنگام ثبت دوباره بررسی می‌شوند.</p>
+        <div id="serviceList" class="service-list"></div>
+        <details><summary>افزودن خدمت موردی</summary><div class="grid"><label for="extraTitle">عنوان خدمت<input id="extraTitle" maxlength="200"></label><label for="extraPrice">مبلغ به تومان<input id="extraPrice" inputmode="numeric"></label></div></details>
+      </section>
+      <section class="stage" data-stage="2" hidden aria-labelledby="paymentHeading">
+        <h2 id="paymentHeading">نحوهٔ پرداخت</h2>
+        <label for="paymentMethod">روش پرداخت</label><select id="paymentMethod"><option value="cash">نقدی</option><option value="pos">کارتخوان</option></select>
+        <label for="paymentAmount">مبلغ دریافت‌شده (تومان)</label><input id="paymentAmount" inputmode="numeric" required>
+        <label for="terminal" id="terminalLabel" hidden>کارتخوان</label><select id="terminal" hidden></select>
+        <label for="tracking" id="trackingLabel" hidden>شماره پیگیری کارتخوان</label><input id="tracking" inputmode="numeric" maxlength="120" hidden>
+        <label class="check"><input id="allowPartial" type="checkbox"> ثبت فاکتور با ماندهٔ بدهی (پرداخت جزئی)</label>
+        <label class="check"><input id="noPayment" type="checkbox"> هنگام صدور دریافتی ثبت نمی‌شود</label>
+        <p class="muted">پرداخت واقعی یا تراکنش بانکی انجام نمی‌شود؛ اطلاعات پرداخت انتخاب‌شده در فاکتور ثبت خواهد شد.</p>
+      </section>
+      <section class="stage" data-stage="3" hidden aria-labelledby="reviewHeading">
+        <h2 id="reviewHeading">بازبینی نهایی</h2><div id="preview" class="preview" aria-live="polite"></div>
+        <p class="confirm-note">با زدن دکمهٔ زیر، فاکتور در صدوریار ثبت می‌شود. ثبت فقط یک بار انجام خواهد شد.</p>
+      </section>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+      <div class="actions"><button id="cancelButton" class="secondary" type="button">لغو</button><button id="backButton" class="secondary" type="button" hidden>مرحلهٔ قبل</button><button id="nextButton" type="button">ادامه</button><button id="createButton" type="button" hidden>تأیید و ثبت فاکتور</button></div>
+    </form>
+  </section>
+</main>
+</body></html>

@@ -1,0 +1,63 @@
+'use strict';
+importScripts('source-parser.js');
+
+const REVIEW_KEY='pending-driver-review';
+const TOKEN_KEY='extension-access-token';
+const TOKEN_TTL_MS=30*60*1000;
+const TAXI_ORIGIN='https://taxirani.mashhad.ir';
+chrome.storage.session.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
+
+function extensionPage(sender){return sender.id===chrome.runtime.id&&typeof sender.url==='string'&&sender.url.startsWith(chrome.runtime.getURL('/'));}
+function validReview(value){
+  const nationalCode=SodoryarSourceParser.asciiDigits(value?.nationalCode||'').trim();
+  const firstName=String(value?.firstName||'').trim().slice(0,100);
+  const lastName=String(value?.lastName||'').trim().slice(0,100);
+  const driverName=String(value?.driverName||[firstName,lastName].filter(Boolean).join(' ')).trim().slice(0,180);
+  return {nationalCode:SodoryarSourceParser.validIranianNationalCode(nationalCode)?nationalCode:'',firstName,lastName,driverName};
+}
+async function startReview(fields,panelOpen){
+  const clean=validReview(fields);
+  await chrome.storage.session.set({[REVIEW_KEY]:{fields:clean,createdAt:Date.now()}});
+  await panelOpen;
+}
+
+chrome.action.onClicked.addListener(async tab=>{
+  let trusted=false;try{trusted=!!tab.url&&new URL(tab.url).origin===TAXI_ORIGIN;}catch{}
+  if(!Number.isInteger(tab.id)||!trusted)return;
+  const read=chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},func:()=>String(window.getSelection()?.toString()||'').slice(0,4000)}).catch(()=>null);
+  const panel=chrome.sidePanel.open({tabId:tab.id}).catch(()=>undefined);
+  const result=await read;
+  const parsed=result?SodoryarSourceParser.parseVisibleSelection(result[0]?.result||''):{nationalCode:'',driverName:''};
+  await chrome.storage.session.set({[REVIEW_KEY]:{fields:validReview(parsed),createdAt:Date.now(),readError:result?'':'این صفحه در دسترس نبود؛ اطلاعات را دستی وارد کنید.'}});
+  await panel;
+});
+
+chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
+  if(message?.type==='START_INVOICE_FROM_TAXI'){
+    let trusted=false;try{trusted=new URL(sender.url||'').origin===TAXI_ORIGIN;}catch{}
+    if(!trusted||!Number.isInteger(sender.tab?.id)){sendResponse({ok:false});return;}
+    const panelOpen=chrome.sidePanel.open({tabId:sender.tab.id}).catch(()=>undefined);
+    startReview(message.fields,panelOpen).then(()=>sendResponse({ok:true})).catch(()=>sendResponse({ok:false}));return true;
+  }
+  if(message?.type==='GET_DRIVER_REVIEW'&&extensionPage(sender)){
+    chrome.storage.session.get(REVIEW_KEY).then(stored=>{
+      const review=stored[REVIEW_KEY];sendResponse(review&&Date.now()-review.createdAt<=TOKEN_TTL_MS?review:null);
+    }).catch(()=>sendResponse(null));return true;
+  }
+  if(message?.type==='CLEAR_DRIVER_REVIEW'&&extensionPage(sender)){
+    chrome.storage.session.remove(REVIEW_KEY).then(()=>sendResponse({cleared:true}));return true;
+  }
+  if(message?.type==='GET_EXTENSION_TOKEN'&&extensionPage(sender)){
+    chrome.storage.session.get(TOKEN_KEY).then(stored=>{
+      const token=stored[TOKEN_KEY];if(!token||Date.now()>=token.expiresAt){chrome.storage.session.remove(TOKEN_KEY);sendResponse(null);return;}sendResponse(token);
+    }).catch(()=>sendResponse(null));return true;
+  }
+  if(message?.type==='SET_EXTENSION_TOKEN'&&extensionPage(sender)){
+    const token=String(message.token||'');const expiresIn=Math.max(0,Math.min(1800,Number(message.expiresIn)||0));
+    if(!/^[a-f0-9]{64}$/.test(token)||!expiresIn){sendResponse({saved:false});return;}
+    chrome.storage.session.set({[TOKEN_KEY]:{token,expiresAt:Date.now()+expiresIn*1000,user:message.user||null}}).then(()=>sendResponse({saved:true}));return true;
+  }
+  if(message?.type==='CLEAR_EXTENSION_TOKEN'&&extensionPage(sender)){
+    chrome.storage.session.remove(TOKEN_KEY).then(()=>sendResponse({cleared:true}));return true;
+  }
+});
