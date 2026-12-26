@@ -5,6 +5,7 @@
            Manufacturer="صدوریار"
            Version="$(var.ExtensionVersion)"
            UpgradeCode="6E8C2BD6-69B5-4678-84CF-93D18BBF6309"
+           Codepage="1256"
            Scope="perUser">
     <MajorUpgrade DowngradeErrorMessage="نسخهٔ جدیدتری از افزونهٔ صدوریار نصب شده است." />
     <MediaTemplate EmbedCab="yes" />
