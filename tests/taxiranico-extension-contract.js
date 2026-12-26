@@ -11,7 +11,7 @@ const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 
 test('MV3 extension is limited to the approved taxi source and SodorYar origins',()=>{
   assert.equal(manifest.manifest_version,3);
-  assert.equal(manifest.version,'0.4.5');
+  assert.equal(manifest.version,'0.4.6');
   assert.deepEqual(manifest.host_permissions,['https://taxirani.mashhad.ir/*']);
   assert.deepEqual(manifest.optional_host_permissions,['https://taxiranico.ir/*']);
   assert.deepEqual(manifest.content_scripts[0].matches,['https://taxirani.mashhad.ir/*']);
@@ -76,7 +76,9 @@ test('extension keeps auth and temporary driver data in session memory and never
   assert.match(panel,/در حال آزمون ارتباط امن با صدوریار/);
   assert.match(panel,/networkCode/);
   assert.match(worker,/API_METHODS/);
-  assert.match(worker,/headers\.Authorization='Bearer '/);
+  assert.match(worker,/headers\['Content-Type'\]='text\/plain;charset=UTF-8'/);
+  assert.match(worker,/body\.extensionToken=token/);
+  assert.doesNotMatch(worker,/headers\.Authorization/);
   assert.doesNotMatch(panel,/storage\.(local|sync)|chrome\.cookies/);
   assert.match(panel,/addEventListener\('click',async\(\)=>\{/);
   assert.match(panel,/request\('create'/,'invoice creation is initiated by the final user confirmation button');
@@ -85,6 +87,8 @@ test('extension keeps auth and temporary driver data in session memory and never
 test('invoice API enforces login, tenant, permission, current tariff, branch and idempotent final creation',()=>{
   const api=fs.readFileSync(path.join(__dirname,'..','src','extension_invoice_api.php'),'utf8');
   assert.match(api,/password_verify\(\$password/);
+  assert.match(api,/\$input\['extensionToken'\]/);
+  assert.match(api,/function extension_api_bootstrap\(\): never \{[\s\S]*?REQUEST_METHOD[\s\S]*?'POST'/);
   assert.match(api,/extension_api_pow_valid/);
   assert.match(api,/difficulty/);
   assert.match(api,/login_is_limited/);
@@ -137,7 +141,7 @@ test('side panel explains automatic challenge state and exposes accessible form 
   assert.match(read('panel.html'),/تقویم شمسی/);
   assert.match(read('panel.html'),/id="grantApiAccess"/);
   assert.doesNotMatch(read('panel.html'),/id="invoiceDate" type="date"/);
-  assert.match(read('panel.html'),/releases\/latest\/download\/taxiranico-extension-0\.4\.5\.zip/);
+  assert.match(read('panel.html'),/releases\/latest\/download\/taxiranico-extension-0\.4\.6\.zip/);
   assert.match(read('panel.html'),/دانلود مستقیم افزونه/);
   assert.match(css,/position:\s*sticky/);
   assert.match(css,/min-height:\s*44px/);
@@ -153,6 +157,8 @@ test('Jalali calendar converts Persian dates to the ISO Gregorian dates required
   assert.equal(jalali.parse('۱۴۰۴/۰۱/۰۱'),'2025-03-21');
   assert.equal(jalali.parse('1405/01/01'),'2026-03-21');
   assert.equal(jalali.todayIso(new Date('2024-03-20T20:30:00Z')),'2024-03-21','today should follow the Tehran timezone');
+  assert.equal(jalali.todayIso(new Date('2026-12-26T16:11:48Z')),'2026-12-26','today must reflect the current Tehran date');
+  assert.equal(jalali.formatIso(jalali.todayIso(new Date('2026-12-26T16:11:48Z'))),'۱۴۰۵/۱۰/۰۵');
   assert.equal(jalali.monthLength(1403,12),30);
   assert.throws(()=>jalali.parse('۱۴۰۳/۱۳/۰۱'));
   assert.throws(()=>jalali.parse('۱۴۰۳/۱۲/۳۰۱'));
@@ -166,7 +172,7 @@ test('service worker limits API proxy calls to extension pages and distinguishes
   const sender={id:'test-extension',url:'chrome-extension://test-extension/panel.html'};
   const invoke=(message,from=sender)=>new Promise(resolve=>{assert.equal(onMessage(message,from,resolve),true);});
   const http=await invoke({type:'SODORYAR_API_REQUEST',op:'lookup',method:'POST',body:{nationalCode:'0000000000'},token:'a'.repeat(64)});
-  assert.equal(http.status,401);assert.equal(http.networkError,false);assert.equal(lastFetch.options.credentials,'omit');assert.match(lastFetch.options.headers.Authorization,/^Bearer /);
+  assert.equal(http.status,401);assert.equal(http.networkError,false);assert.equal(lastFetch.options.credentials,'omit');assert.equal(lastFetch.options.headers['Content-Type'],'text/plain;charset=UTF-8');assert.equal(JSON.parse(lastFetch.options.body).extensionToken,'a'.repeat(64));
   fetchMode='network';const network=await invoke({type:'SODORYAR_API_REQUEST',op:'lookup',method:'POST',body:{},token:'a'.repeat(64)});
   assert.equal(network.networkError,true);assert.equal(network.status,0);
   apiPermission=false;const permission=await invoke({type:'SODORYAR_API_REQUEST',op:'challenge',method:'GET',body:null,token:null});

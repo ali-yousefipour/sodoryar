@@ -18,7 +18,7 @@ function closeCalendar(){ $('jalaliCalendar').hidden=true;$('calendarToggle').se
 function renderCalendar(){
   $('calendarTitle').textContent=SodoryarJalali.monthTitle(calendarYear,calendarMonth);const grid=$('calendarGrid');grid.replaceChildren();
   for(const name of SodoryarJalali.weekdays){const cell=document.createElement('span');cell.className='weekday';cell.setAttribute('role','columnheader');cell.textContent=name.slice(0,1);cell.title=name;grid.append(cell);}
-  const first=SodoryarJalali.toIso(calendarYear,calendarMonth,1),offset=SodoryarJalali.weekdayOffset(first),length=SodoryarJalali.monthLength(calendarYear,calendarMonth),today=state.business?.today||SodoryarJalali.todayIso();
+  const first=SodoryarJalali.toIso(calendarYear,calendarMonth,1),offset=SodoryarJalali.weekdayOffset(first),length=SodoryarJalali.monthLength(calendarYear,calendarMonth),today=SodoryarJalali.todayIso();
   for(let i=0;i<offset;i++){const blank=document.createElement('span');blank.className='calendar-blank';blank.setAttribute('aria-hidden','true');grid.append(blank);}
   for(let day=1;day<=length;day++){const iso=SodoryarJalali.toIso(calendarYear,calendarMonth,day),button=document.createElement('button');button.type='button';button.className='calendar-day';button.setAttribute('role','gridcell');button.textContent=new Intl.NumberFormat('fa-IR').format(day);button.setAttribute('aria-label',`${SodoryarJalali.monthTitle(calendarYear,calendarMonth)} ${new Intl.NumberFormat('fa-IR').format(day)}`);if(iso===$('invoiceDate').value)button.setAttribute('aria-pressed','true');if(iso===today)button.classList.add('is-today');if(today&&iso>today)button.disabled=true;button.addEventListener('click',()=>{setInvoiceDate(iso);closeCalendar();$('invoiceDateText').focus();});grid.append(button);}
 }
@@ -153,7 +153,7 @@ async function doPreview(){
 async function loadInvoiceView(tokenData){
   state.token=tokenData.token;loginView.hidden=true;invoiceView.hidden=false;$('accountLabel').textContent=tokenData.user?.name?`ورود: ${tokenData.user.name}`:'حساب صدوریار';showStatus('در حال دریافت خدمات و شعب مجاز…');
   try{
-    state.business=await request('bootstrap');renderBranches();renderServices();renderTerminals();setInvoiceDate(state.business.today);
+    state.business=await request('bootstrap',{method:'POST'});renderBranches();renderServices();renderTerminals();setInvoiceDate(SodoryarJalali.todayIso());
     const fields=state.review?.fields||{};$('nationalCode').value=fields.nationalCode||'';$('driverName').value=fields.driverName||'';
     $('newDriverFields').hidden=true;updateStep();
     if(fields.nationalCode)await lookupDriver();else showStatus('راننده را از صفحهٔ تاکسیرانی انتقال دهید یا اطلاعات را وارد کنید.');
@@ -196,7 +196,7 @@ $('grantApiAccess').addEventListener('click',async()=>{
 });
 $('calendarToggle').addEventListener('click',()=>{const open=$('jalaliCalendar').hidden;if(open){const input=$('invoiceDateText').value;try{const iso=SodoryarJalali.parse(input);setInvoiceDate(iso);}catch{}renderCalendar();$('jalaliCalendar').hidden=false;$('calendarToggle').setAttribute('aria-expanded','true');$('calendarPrev').focus();}else closeCalendar();});
 $('calendarPrev').addEventListener('click',()=>moveCalendar(-1));$('calendarNext').addEventListener('click',()=>moveCalendar(1));
-$('calendarToday').addEventListener('click',()=>{setInvoiceDate(state.business?.today||SodoryarJalali.todayIso());renderCalendar();closeCalendar();$('invoiceDateText').focus();});
+$('calendarToday').addEventListener('click',()=>{setInvoiceDate(SodoryarJalali.todayIso());renderCalendar();closeCalendar();$('invoiceDateText').focus();});
 $('invoiceDateText').addEventListener('change',()=>{try{setInvoiceDate(SodoryarJalali.parse($('invoiceDateText').value));$('invoiceDateText').setCustomValidity('');}catch(error){$('invoiceDateText').setCustomValidity(error.message);$('invoiceDateText').reportValidity();}});
 $('invoiceDateText').addEventListener('blur',()=>{try{setInvoiceDate(SodoryarJalali.parse($('invoiceDateText').value));$('invoiceDateText').setCustomValidity('');}catch{}});
 $('jalaliCalendar').addEventListener('keydown',event=>{if(event.key==='Escape'){closeCalendar();$('calendarToggle').focus();}});

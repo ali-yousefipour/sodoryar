@@ -7,7 +7,7 @@ const TOKEN_TTL_MS=30*60*1000;
 const TAXI_ORIGIN='https://taxirani.mashhad.ir';
 const API='https://taxiranico.ir/?page=extension_api&op=';
 const API_ORIGIN='https://taxiranico.ir/*';
-const API_METHODS={challenge:'GET',login:'POST',logout:'POST',bootstrap:'GET',lookup:'POST',preview:'POST',create:'POST'};
+const API_METHODS={challenge:'GET',login:'POST',logout:'POST',bootstrap:'POST',lookup:'POST',preview:'POST',create:'POST'};
 chrome.storage.session.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
 
 function extensionPage(sender){return sender.id===chrome.runtime.id&&typeof sender.url==='string'&&sender.url.startsWith(chrome.runtime.getURL('/'));}
@@ -41,10 +41,15 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
     if(!method||method!==message.method){sendResponse({networkError:false,status:400,data:{error:'درخواست افزونه معتبر نیست.'}});return;}
     const token=String(message.token||'');
     if(op!=='challenge'&&op!=='login'&&!/^[a-f0-9]{64}$/.test(token)){sendResponse({networkError:false,status:401,data:{error:'نشست افزونه منقضی است؛ دوباره وارد شوید.'}});return;}
-    const headers={Accept:'application/json'};if(message.body!==null&&message.body!==undefined)headers['Content-Type']='application/json';if(token)headers.Authorization='Bearer '+token;
+    const headers={Accept:'application/json'};let body=message.body;
+    if(method==='POST'){
+      body=body&&typeof body==='object'?{...body}:{};
+      if(token)body.extensionToken=token;
+      headers['Content-Type']='text/plain;charset=UTF-8';
+    }
     chrome.permissions.contains({origins:[API_ORIGIN]}).then(allowed=>{
       if(!allowed){sendResponse({permissionMissing:true,networkError:false,status:0,data:null});return;}
-      fetch(API+encodeURIComponent(op),{method,headers,body:message.body==null?undefined:JSON.stringify(message.body),credentials:'omit',cache:'no-store',redirect:'error'})
+      fetch(API+encodeURIComponent(op),{method,headers,body:method==='POST'?JSON.stringify(body):undefined,credentials:'omit',cache:'no-store',redirect:'error'})
         .then(async response=>{let data;try{data=await response.json();}catch{return {networkError:false,status:response.status,data:null};}return {networkError:false,status:response.status,data};})
         .then(sendResponse)
         .catch(error=>sendResponse({networkError:true,networkCode:String(error?.name||'NetworkError'),status:0,data:null}));
