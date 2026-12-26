@@ -179,6 +179,7 @@ test('Windows installer copies an unpacked extension to a stable per-user folder
   assert.match(wix,/<RegistryValue Root="HKCU"[^>]+KeyPath="yes"/);
   assert.match(wix,/<RemoveFolder Id="RemoveExtensionDirectory" Directory="INSTALLFOLDER" On="uninstall"\s*\/>/);
   assert.doesNotMatch(wix,/<Files Include=/,'per-user components need explicit HKCU registry key paths');
+  assert.doesNotMatch(wix,/<Component Id="[^"]+" Guid="\*"/,'per-user registry-keyed components require stable explicit GUIDs');
   assert.match(wix,/WixShellExec/);
   assert.match(wix,/WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT/);
   assert.match(guide,/chrome:\/\/extensions/);
