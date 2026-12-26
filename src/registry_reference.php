@@ -257,7 +257,7 @@ function registry_reference_post(string $action):never {
     }elseif($action==='preview'){
         unset($_SESSION['registry_reference_preview']);
         registry_mapping_stage($kind,$_FILES['registry_file']??[],(string)($_POST['reference_date']??''));
-        $_SESSION['registry_reference_preview']=registry_mapping_auto_confirm($kind);
+        if(in_array($kind,['vehicles','taxi_license','operation_license'],true))$_SESSION['registry_reference_preview']=registry_mapping_auto_confirm($kind);
     }
     elseif($action==='map_columns')$_SESSION['registry_reference_preview']=in_array($kind,['vehicles','taxi_license','operation_license'],true)?registry_mapping_auto_confirm($kind):registry_mapping_confirm($kind,$_POST);
     elseif($action==='cancel')registry_mapping_cancel_current();
