@@ -75,18 +75,21 @@ function registry_queue_process_one():bool {
     }finally{query('SELECT RELEASE_LOCK(?)',[$lock]);}
 }
 function registry_queue_panel(string $kind):void {
-    if(!registry_queue_ready()||!can('imports.history.view'))return;
+    if(!registry_queue_ready()||(!can('imports.history.view')&&!can('imports.execute')))return;
     $ctx=registry_import_context();$params=[$kind];$where='';
-    if(!is_super()){$where=' AND company_id=? AND actor_id=?';array_push($params,$ctx['company'],$ctx['actor']);}
+    if(!can('imports.history.view')||!is_super()){$where=' AND company_id<=>? AND actor_id=?';array_push($params,$ctx['company'],$ctx['actor']);}
     $rows=query('SELECT id,company_id,actor_id,status,processed_count,total_count,job_id,error_message,created_at FROM registry_import_queue WHERE dataset=?'.$where.' ORDER BY id DESC LIMIT 30',$params)->fetchAll();
     if(!$rows)return;
-    echo '<section class="card"><h2>صف پردازش ایمپورت</h2><p><a href="?page='.($kind==='drivers'?'registry_import':'registry_reference&kind='.e($kind)).'">تازه‌سازی وضعیت</a></p><div class="table-wrap"><table><thead><tr><th>شناسه</th><th>زمان</th><th>پیشرفت</th><th>درصد</th><th>وضعیت واقعی</th><th>نتیجه</th></tr></thead><tbody>';
+    $active=false;
+    echo '<section class="card sy-import-queue"><h2>صف پردازش ایمپورت</h2><p>تعداد نمایش‌داده‌شده، تعداد ردیف‌هایی است که worker واقعاً ثبت کرده است. <a href="?page='.($kind==='drivers'?'registry_import':'registry_reference&kind='.e($kind)).'">تازه‌سازی وضعیت</a></p><div class="table-wrap"><table><thead><tr><th>شناسه</th><th>زمان</th><th>ردیف‌های ثبت‌شده</th><th>پیشرفت</th><th>وضعیت واقعی</th><th>نتیجه</th></tr></thead><tbody>';
     $labels=['queued'=>'در انتظار','processing'=>'در حال پردازش','completed'=>'ثبت موفق','failed'=>'ناموفق','cancelled'=>'لغو'];
     foreach($rows as $r){
         $total=(int)$r['total_count'];$done=min($total,(int)$r['processed_count']);$percent=$total>0?(int)floor(100*$done/$total):($r['status']==='completed'?100:0);
-        echo '<tr><td>'.e(fa_digits($r['id'])).'</td><td>'.e(jalali_datetime($r['created_at'])).'</td><td>'.e(fa_digits($done).' / '.fa_digits($total)).'</td><td>'.e(fa_digits($percent)).'٪</td><td>'.e($labels[$r['status']]).'</td><td>'.e($r['error_message']??($r['job_id']?'عملیات '.fa_digits($r['job_id']):'—'));
+        if(in_array($r['status'],['queued','processing'],true))$active=true;
+        echo '<tr><td>'.e(fa_digits($r['id'])).'</td><td>'.e(jalali_datetime($r['created_at'])).'</td><td>'.e(fa_digits($done).' از '.fa_digits($total)).'</td><td><div class="sy-import-queue-progress"><progress max="100" value="'.(int)$percent.'" aria-label="پیشرفت ایمپورت '.e(fa_digits($percent)).' درصد"></progress><span>'.e(fa_digits($percent)).'٪</span></div></td><td>'.e($labels[$r['status']]).'</td><td>'.e($r['error_message']??($r['job_id']?'عملیات '.fa_digits($r['job_id']):'—'));
         if($r['status']==='queued'&&(int)$r['actor_id']===$ctx['actor']&&can('imports.execute'))echo '<form method="post">'.csrf_field().'<input type="hidden" name="kind" value="'.e($kind).'"><input type="hidden" name="queue_id" value="'.(int)$r['id'].'"><button name="action" value="cancel_queue">لغو</button></form>';
         echo '</td></tr>';
     }
-    echo '</tbody></table></div></section>';
+    echo '</tbody></table></div>'.($active?'<p class="sy-import-queue__refresh" role="status">وضعیت هر ۳ ثانیه به‌روز می‌شود؛ تعداد پردازش‌شده از پایگاه داده خوانده می‌شود.</p>':'').'</section>';
+    if($active)echo '<span data-import-queue-active="true" hidden></span>';
 }

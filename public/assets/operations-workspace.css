@@ -128,3 +128,44 @@
 }
 @media(prefers-reduced-motion:reduce){.correspondence-nav__link,.sy-sms-nav__link{transition:none}}
 
+/* Three-source registry import workspace */
+.sy-import-source-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
+.sy-import-source-card{min-width:0;padding:16px;border:1px solid var(--sd-border);border-radius:16px;background:linear-gradient(180deg,#fff,#fbfaff)}
+.sy-import-source-card__heading{display:flex;align-items:center;gap:11px;margin-bottom:14px}
+.sy-import-source-card__icon{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:13px;background:#eeeaf8;color:#4c3b82;font-size:20px;font-weight:900}
+.sy-import-source-card__heading h3{margin:0 0 3px;color:var(--sd-deep);font-size:15px}
+.sy-import-source-card__heading p{margin:0;color:var(--sd-muted);font-size:12px;line-height:1.6}
+.app-shell .content .sy-import-source-card .sy-import-row-form{grid-template-columns:minmax(0,1fr);gap:10px;padding:0;border:0;background:transparent}
+.sy-import-source-card .sy-import-row__dataset{min-height:0}
+.sy-import-source-card .sy-import-row__dataset>strong{display:none}
+.sy-import-source-card .sy-import-row__dataset>small{font-size:12px}
+.sy-import-source-card .sy-import-template{display:inline-flex;margin-top:3px}
+.app-shell .content .sy-import-source-card .sy-import-reference{font-size:12px}
+.sy-import-source-card .sy-import-security-note{font-size:12px}
+.sy-import-related{margin-top:13px;padding:12px;border:1px solid #e8e3f2;border-radius:12px;background:#f8f6fc}
+.sy-import-related>strong{color:var(--sd-deep);font-size:13px}
+.sy-import-related p{margin:5px 0 9px;color:var(--sd-muted);font-size:11px;line-height:1.8}
+.sy-import-related nav,.sy-import-other__links{display:flex;flex-wrap:wrap;gap:8px}
+.sy-import-related a,.sy-import-other__links a{display:inline-flex;align-items:center;min-height:36px;padding:6px 10px;border:1px solid #dcd5ec;border-radius:9px;background:#fff;color:#514286;font-size:12px;font-weight:800}
+.sy-import-other{margin-top:15px;padding-top:12px;border-top:1px solid var(--sd-border)}
+.sy-import-other>summary{font-size:13px}
+.sy-import-other .sy-import-list{margin-top:12px}
+.sy-import-loader{display:flex;align-items:center;gap:11px;grid-column:1/-1;margin-top:3px;padding:12px;border:1px solid #dcd5ec;border-radius:12px;background:#f8f6fc;color:var(--sd-deep)}
+.sy-import-loader>div{display:grid;flex:1;gap:4px;min-width:0}
+.sy-import-loader strong{font-size:13px}
+.sy-import-loader small{color:var(--sd-muted);font-size:12px;line-height:1.6}
+.sy-import-loader progress{width:100%;height:7px;margin-top:4px;accent-color:var(--sd-brand)}
+.sy-import-loader__spinner{width:21px;height:21px;flex:none;border:3px solid #ddd7ef;border-top-color:var(--sd-brand);border-radius:50%;animation:sy-import-spin .8s linear infinite}
+@keyframes sy-import-spin{to{transform:rotate(360deg)}}
+.sy-import-mapping__summary{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.sy-import-mapping__icon{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:12px;background:#e8f6f1;color:#176a59;font-weight:900}
+.sy-import-mapping__summary h2{margin:0 0 4px}
+.sy-import-mapping__summary p{margin:0;color:var(--sd-muted);font-size:13px;line-height:1.7}
+.sy-import-queue progress{width:min(190px,100%);height:8px;accent-color:var(--sd-brand)}
+.sy-import-queue-progress{display:flex;align-items:center;gap:8px}
+.sy-import-queue-progress span{min-width:36px;color:var(--sd-deep);font-weight:800}
+.sy-import-queue__refresh{margin:12px 0 0;color:var(--sd-muted);font-size:12px}
+@media(max-width:1050px){.sy-import-source-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.sy-import-source-card:last-child{grid-column:1/-1}}
+@media(max-width:700px){.sy-import-source-grid{grid-template-columns:minmax(0,1fr)}.sy-import-source-card:last-child{grid-column:auto}.sy-import-source-card{padding:13px}.sy-import-queue-progress{min-width:145px}}
+@media(prefers-reduced-motion:reduce){.sy-import-loader__spinner{animation:none}}
+
