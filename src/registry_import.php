@@ -138,6 +138,18 @@ function registry_import_xlsx(string $path): Generator {
             }
         }
         if($zip->locateName('xl/worksheets/sheet1.xml')===false)throw new RuntimeException('برگه اول اکسل موجود نیست.');
+        // The rightmost formula-bearing column is an export/calculation column, not import data.
+        // Discover it before streaming rows so its header and values are all consistently omitted.
+        $ignoredFormulaColumn=0;
+        foreach(registry_import_xml_elements($zip,'xl/worksheets/sheet1.xml','row') as $formulaRow){
+            foreach($formulaRow->query('/*[local-name()="row"]/*[local-name()="c"]') as $formulaCell){
+                if($formulaRow->query('./*[local-name()="f"]',$formulaCell)->length===0)continue;
+                if(!preg_match('/^([A-Z]{1,3})[0-9]+$/D',$formulaCell->getAttribute('r'),$formulaAddress))throw new RuntimeException('آدرس سلول اکسل نامعتبر است.');
+                $formulaColumn=0;foreach(str_split($formulaAddress[1]) as $ch)$formulaColumn=$formulaColumn*26+ord($ch)-64;
+                if($formulaColumn>100)throw new RuntimeException('ستون تکراری یا بیش از حد مجاز.');
+                $ignoredFormulaColumn=max($ignoredFormulaColumn,$formulaColumn);
+            }
+        }
         $line=0;
         foreach(registry_import_xml_elements($zip,'xl/worksheets/sheet1.xml','row') as $xp){
             $rowNode=$xp->query('/*[local-name()="row"]')->item(0);
@@ -149,11 +161,13 @@ function registry_import_xlsx(string $path): Generator {
             $maxRow=registry_import_row_limit()+1;
             if($target>$maxRow)throw new RuntimeException('فایل تا ردیف '.$physical.' ادامه دارد؛ سقف فعلی '.registry_import_display_number(registry_import_row_limit()).' ردیف داده است. ردیف‌های خالی انتهای فایل را حذف کنید یا سقف REGISTRY_IMPORT_MAX_ROWS را تنظیم کنید.');
             while(++$line<$target)yield [];
-            $row=[];
+            $row=[];$seenColumns=[];
             foreach($xp->query('/*[local-name()="row"]/*[local-name()="c"]') as $c){
                 if(!preg_match('/^([A-Z]{1,3})[0-9]+$/D',$c->getAttribute('r'),$m))throw new RuntimeException('آدرس سلول اکسل نامعتبر است.');
                 $col=0;foreach(str_split($m[1]) as $ch)$col=$col*26+ord($ch)-64;
-                if($col>100||isset($row[$col-1]))throw new RuntimeException('ستون تکراری یا بیش از حد مجاز.');
+                if($col>100||isset($seenColumns[$col]))throw new RuntimeException('ستون تکراری یا بیش از حد مجاز.');
+                $seenColumns[$col]=true;
+                if($col===$ignoredFormulaColumn)continue;
                 $hasFormula=$xp->query('./*[local-name()="f"]',$c)->length>0;
                 if($hasFormula&&$xp->query('./*[local-name()="v"]',$c)->length===0)throw new RuntimeException('مقدار ذخیره‌شده برای فرمول سلول '.$c->getAttribute('r').' وجود ندارد؛ فایل را در اکسل محاسبه و ذخیره کنید.');
                 $v=$xp->evaluate('string(./*[local-name()="v"])',$c);$type=$c->getAttribute('t');
