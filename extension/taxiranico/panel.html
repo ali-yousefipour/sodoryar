@@ -6,12 +6,13 @@
   <header class="top"><div><p class="eyebrow">افزونهٔ رسمی صدوریار</p><h1>صدور فاکتور</h1></div><button id="openSodoryar" class="quiet" type="button">ورود به صدوریار</button></header>
   <section id="loginView" aria-labelledby="loginTitle" hidden>
     <h2 id="loginTitle">ورود به حساب صدوریار</h2><p class="muted">اطلاعات ورود فقط برای احراز هویت به صدوریار فرستاده می‌شود و در افزونه ذخیره نمی‌شود.</p>
-    <form id="loginForm" autocomplete="off">
-      <label for="username">نام کاربری</label><input id="username" name="username" autocomplete="off" maxlength="100" required>
-      <label for="password">رمز عبور</label><input id="password" name="password" type="password" autocomplete="off" maxlength="4096" required>
-      <div class="challenge"><span id="challengeText" role="status" aria-live="polite">در حال آماده‌سازی بررسی امنیتی…</span><button id="refreshChallenge" class="quiet" type="button">تازه‌سازی</button></div>
-      <button id="loginButton" type="submit">ورود</button>
-      <p id="loginStatus" class="status" role="status" aria-live="polite"></p>
+    <form id="loginForm" autocomplete="on" aria-busy="false">
+      <label for="username">نام کاربری</label><input id="username" name="username" autocomplete="username" maxlength="100" required>
+      <label for="password">رمز عبور</label><input id="password" name="password" type="password" autocomplete="current-password" maxlength="4096" required>
+      <div id="challenge" class="challenge" aria-busy="true"><span id="challengeText" role="status" aria-live="polite" aria-atomic="true">در حال آماده‌سازی بررسی امنیتی…</span><button id="refreshChallenge" class="quiet" type="button">تازه‌سازی</button></div>
+      <p class="hint">نیازی به واردکردن پاسخ نیست؛ بررسی امنیتی هنگام ورود خودکار انجام می‌شود.</p>
+      <button id="loginButton" type="submit" disabled>ورود</button>
+      <p id="loginStatus" class="status" role="status" aria-live="polite" aria-atomic="true"></p>
     </form>
   </section>
   <section id="invoiceView" hidden>
@@ -22,7 +23,7 @@
       <section class="stage" data-stage="0" aria-labelledby="driverHeading">
         <h2 id="driverHeading">راننده و مشخصات فاکتور</h2>
         <label for="nationalCode">کد ملی راننده</label><div class="inline"><input id="nationalCode" inputmode="numeric" dir="ltr" maxlength="10" pattern="[0-9۰-۹٠-٩]{10}" required><button id="lookupButton" class="secondary" type="button">بررسی کد ملی</button></div>
-        <p id="driverStatus" class="status" role="status" aria-live="polite"></p>
+        <p id="driverStatus" class="status" role="status" aria-live="polite" aria-atomic="true"></p>
         <label for="driverName">نام و نام خانوادگی</label><input id="driverName" maxlength="180" required>
         <div id="newDriverFields" class="grid" hidden>
           <label for="firstName">نام<input id="firstName" maxlength="100" autocomplete="off"></label>
@@ -51,7 +52,7 @@
         <h2 id="reviewHeading">بازبینی نهایی</h2><div id="preview" class="preview" aria-live="polite"></div>
         <p class="confirm-note">با زدن دکمهٔ زیر، فاکتور در صدوریار ثبت می‌شود. ثبت فقط یک بار انجام خواهد شد.</p>
       </section>
-      <p id="status" class="status" role="status" aria-live="polite"></p>
+      <p id="status" class="status" role="status" aria-live="polite" aria-atomic="true"></p>
       <div class="actions"><button id="cancelButton" class="secondary" type="button">لغو</button><button id="backButton" class="secondary" type="button" hidden>مرحلهٔ قبل</button><button id="nextButton" type="button">ادامه</button><button id="createButton" type="button" hidden>تأیید و ثبت فاکتور</button></div>
     </form>
   </section>
