@@ -11,7 +11,7 @@ const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 
 test('MV3 extension is limited to the approved taxi source and SodorYar origins',()=>{
   assert.equal(manifest.manifest_version,3);
-  assert.equal(manifest.version,'0.3.0');
+  assert.equal(manifest.version,'0.4.0');
   assert.deepEqual(manifest.host_permissions,['https://taxiranico.ir/*','https://taxirani.mashhad.ir/*']);
   assert.deepEqual(manifest.content_scripts[0].matches,['https://taxirani.mashhad.ir/*']);
   assert.deepEqual([...manifest.permissions].sort(),['activeTab','scripting','sidePanel','storage']);
@@ -61,6 +61,8 @@ test('extension keeps auth and temporary driver data in session memory and never
 test('invoice API enforces login, tenant, permission, current tariff, branch and idempotent final creation',()=>{
   const api=fs.readFileSync(path.join(__dirname,'..','src','extension_invoice_api.php'),'utf8');
   assert.match(api,/password_verify\(\$password/);
+  assert.match(api,/extension_api_pow_valid/);
+  assert.match(api,/difficulty/);
   assert.match(api,/login_is_limited/);
   assert.match(api,/expires_at>NOW\(\)/);
   assert.match(api,/auth_version/);
@@ -75,6 +77,26 @@ test('invoice API enforces login, tenant, permission, current tariff, branch and
   assert.match(api,/audit\('invoice\.create\.extension'/);
   assert.doesNotMatch(api,/\$_COOKIE|HTTP_COOKIE|error_log\([^\n]*(nationalCode|password|token)/i);
   assert.match(fs.readFileSync(path.join(__dirname,'..','src','modules.php'),'utf8'),/audit\('global_driver\.create','source=invoice'\)/);
+});
+
+test('login uses proof of work instead of a trivially solvable arithmetic answer',async()=>{
+  const worker=read('pow-worker.js');const panel=read('panel.js');const html=read('panel.html');
+  assert.match(panel,/solveProof\(challengeId,challengeDifficulty\)/);
+  assert.match(panel,/proof\}\}\)/);
+  assert.doesNotMatch(panel,/challengeAnswer|c\.first|c\.second/);
+  assert.doesNotMatch(html,/challengeAnswer|پاسخ امنیتی/);
+  const context={self:{postMessage(message){if(message.type==='solved')solved=message;}},TextEncoder,DataView,Uint8Array,setTimeout,clearTimeout};
+  let solved=null;
+  vm.runInNewContext(`${worker}\nglobalThis.__sha256=sha256;`,context);
+  assert.equal(context.__sha256('abc'),'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+  await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(new Error('Proof-of-work solver timed out.')),5000);
+    context.self.postMessage=message=>{if(message.type==='solved'){solved=message;clearTimeout(timer);resolve();}};
+    context.self.onmessage({data:{type:'solve',jobId:'test',challenge:'a'.repeat(64),difficulty:18}});
+  });
+  assert.ok(solved);
+  const digest=require('node:crypto').createHash('sha256').update(`${'a'.repeat(64)}:${solved.counter}`).digest('hex');
+  assert.match(digest,/^0{4}[0-3]/,'the solved counter must meet the server difficulty');
 });
 
 test('side panel does not submit without the explicit final registration click',()=>{

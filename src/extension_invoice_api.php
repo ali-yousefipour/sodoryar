@@ -23,11 +23,19 @@ function extension_api_challenge(): never {
     $ip=extension_api_ip_key();
     if((int)query('SELECT COUNT(*) FROM extension_login_challenges WHERE ip_key=? AND created_at>=NOW()-INTERVAL 1 MINUTE',[$ip])->fetchColumn()>=20)
         extension_api_reply(['error'=>'درخواست پرسش امنیتی زیاد است؛ یک دقیقه دیگر تلاش کنید.'],429);
-    $a=random_int(1,9);$b=random_int(1,9);$challenge=bin2hex(random_bytes(32));
+    $challenge=bin2hex(random_bytes(32));
+    $failures=(int)query('SELECT COUNT(*) FROM login_attempts WHERE attempt_key=? AND created_at>=NOW()-INTERVAL 15 MINUTE',[$ip])->fetchColumn();
+    $difficulty=min(22,18+intdiv($failures,2));
     query('DELETE FROM extension_login_challenges WHERE expires_at<NOW() OR attempts>=5');
-    query('INSERT INTO extension_login_challenges(challenge_hash,answer_hash,ip_key,expires_at) VALUES(?,?,?,DATE_ADD(NOW(),INTERVAL 5 MINUTE))',
-        [hash('sha256',$challenge),password_hash((string)($a+$b),PASSWORD_DEFAULT),$ip]);
-    extension_api_reply(['challenge'=>$challenge,'first'=>$a,'second'=>$b]);
+    query('INSERT INTO extension_login_challenges(challenge_hash,difficulty,ip_key,expires_at) VALUES(?,?,?,DATE_ADD(NOW(),INTERVAL 3 MINUTE))',
+        [hash('sha256',$challenge),$difficulty,$ip]);
+    extension_api_reply(['challenge'=>$challenge,'difficulty'=>$difficulty,'expiresIn'=>180]);
+}
+function extension_api_pow_valid(string $challenge,string $counter,int $difficulty): bool {
+    if(!preg_match('/^[a-f0-9]{64}$/D',$challenge)||!preg_match('/^(0|[1-9][0-9]{0,15})$/D',$counter)||$difficulty<18||$difficulty>22)return false;
+    $digest=hash('sha256',$challenge.':'.$counter);$whole=intdiv($difficulty,4);$remaining=$difficulty%4;
+    if($whole>0&&substr($digest,0,$whole)!==str_repeat('0',$whole))return false;
+    return $remaining===0||hexdec($digest[$whole])<(1<<(4-$remaining));
 }
 function extension_api_ephemeral_actor(array $row): void {
     $_SESSION['user']=['id'=>(int)$row['id'],'full_name'=>(string)$row['full_name'],'role'=>(string)$row['role'],'company_id'=>(int)$row['company_id']];
@@ -40,16 +48,16 @@ function extension_api_login(array $input): never {
     if(($_SERVER['REQUEST_METHOD']??'')!=='POST')extension_api_reply(['error'=>'روش درخواست مجاز نیست.'],405);
     if(!auth_version_ready())extension_api_reply(['error'=>'مهاجرت نشست امن ۰۱۴ برای ورود افزونه لازم است.'],503);
     $login=trim((string)($input['username']??''));$password=(string)($input['password']??'');
-    $challenge=(string)($input['challenge']??'');$answer=ascii_digits(trim((string)($input['answer']??'')));
-    if($login===''||strlen($login)>100||$password===''||strlen($password)>4096||!preg_match('/^[a-f0-9]{64}$/D',$challenge)||!preg_match('/^[0-9]{1,2}$/D',$answer))
-        extension_api_reply(['error'=>'نام کاربری، رمز و پاسخ امنیتی را بررسی کنید.'],422);
+    $challenge=(string)($input['challenge']??'');$proof=(string)($input['proof']??'');
+    if($login===''||strlen($login)>100||$password===''||strlen($password)>4096||!preg_match('/^[a-f0-9]{64}$/D',$challenge)||!preg_match('/^(0|[1-9][0-9]{0,15})$/D',$proof))
+        extension_api_reply(['error'=>'ورودی ورود یا بررسی امنیتی معتبر نیست.'],422);
     $attempt=login_attempt_key($login);$ip=login_ip_key();
     if(login_is_limited($attempt)||login_is_limited($ip,20))extension_api_reply(['error'=>'تعداد تلاش‌های ناموفق زیاد است. ۱۵ دقیقه دیگر دوباره تلاش کنید.'],429);
     $challengeHash=hash('sha256',$challenge);
     db()->beginTransaction();
     try{
-        $challengeRow=query('SELECT answer_hash,ip_key FROM extension_login_challenges WHERE challenge_hash=? AND expires_at>NOW() AND attempts<5 FOR UPDATE',[$challengeHash])->fetch();
-        if(!$challengeRow||!hash_equals((string)$challengeRow['ip_key'],$ip)||!password_verify($answer,(string)$challengeRow['answer_hash'])){
+        $challengeRow=query('SELECT difficulty,ip_key FROM extension_login_challenges WHERE challenge_hash=? AND expires_at>NOW() AND attempts<5 FOR UPDATE',[$challengeHash])->fetch();
+        if(!$challengeRow||!hash_equals((string)$challengeRow['ip_key'],$ip)||!extension_api_pow_valid($challenge,$proof,(int)($challengeRow['difficulty']??0))){
             if($challengeRow)query('UPDATE extension_login_challenges SET attempts=attempts+1 WHERE challenge_hash=?',[$challengeHash]);
             db()->commit();login_failed($attempt);login_failed($ip);
             extension_api_reply(['error'=>'ورود ناموفق بود. اطلاعات را بررسی و چالش تازه‌ای دریافت کنید.'],401);

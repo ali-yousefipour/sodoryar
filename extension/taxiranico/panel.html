@@ -9,8 +9,7 @@
     <form id="loginForm" autocomplete="off">
       <label for="username">نام کاربری</label><input id="username" name="username" autocomplete="off" maxlength="100" required>
       <label for="password">رمز عبور</label><input id="password" name="password" type="password" autocomplete="off" maxlength="4096" required>
-      <div class="challenge"><span id="challengeText" aria-live="polite">در حال دریافت پرسش امنیتی…</span><button id="refreshChallenge" class="quiet" type="button">پرسش تازه</button></div>
-      <label for="challengeAnswer">پاسخ</label><input id="challengeAnswer" inputmode="numeric" autocomplete="off" pattern="[0-9۰-۹٠-٩]{1,2}" maxlength="2" required>
+      <div class="challenge"><span id="challengeText" role="status" aria-live="polite">در حال آماده‌سازی بررسی امنیتی…</span><button id="refreshChallenge" class="quiet" type="button">تازه‌سازی</button></div>
       <button id="loginButton" type="submit">ورود</button>
       <p id="loginStatus" class="status" role="status" aria-live="polite"></p>
     </form>

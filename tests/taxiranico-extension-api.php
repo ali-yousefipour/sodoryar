@@ -39,6 +39,14 @@ function invoice_checked_sum(int $a,int $b): int { return $a+$b; }
 function sum_invoice_line_amounts(array $rows): int { return array_sum(array_map(static fn($r)=>(int)$r['price'],$rows)); }
 require dirname(__DIR__).'/src/extension_invoice_api.php';
 
+$powSeed=str_repeat('a',64);$powCounter='';
+for($counter=0;$counter<2000000;$counter++)if(extension_api_pow_valid($powSeed,(string)$counter,18)){$powCounter=(string)$counter;break;}
+if($powCounter===''||!extension_api_pow_valid($powSeed,$powCounter,18)||extension_api_pow_valid($powSeed,(string)((int)$powCounter+1),24))
+    throw new RuntimeException('Extension proof-of-work validation failed.');
+if(extension_api_pow_valid($powSeed,'-1',18)||extension_api_pow_valid('bad',$powCounter,18)||extension_api_pow_valid($powSeed,$powCounter,17))
+    throw new RuntimeException('Extension proof-of-work accepted malformed inputs.');
+echo "PASS: extension proof-of-work validates difficulty and rejects malformed counters\n";
+
 $input=['nationalCode'=>'۱۰۰۰۰۰۰۰۰۱','driverName'=>'نام مبدأ','date'=>date('Y-m-d'),'branchId'=>7,'serviceIds'=>['3'],'extras'=>[],
     'payments'=>[],'allowPartial'=>true,'newDriver'=>[]];
 $quote=extension_api_quote(11,22,$input);

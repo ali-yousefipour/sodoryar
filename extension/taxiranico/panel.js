@@ -4,6 +4,8 @@ const $=id=>document.getElementById(id);
 const loginView=$('loginView'),invoiceView=$('invoiceView'),loginForm=$('loginForm'),form=$('invoiceForm'),status=$('status');
 const state={token:null,review:null,business:null,stage:0,driverFound:false,requestKey:'',preview:null,invoiceSaved:false};
 let challengeId='';
+let challengeDifficulty=0;
+let proofWorker=null;
 
 function showStatus(message,error=false,success=false){status.textContent=message||'';status.dataset.error=error?'true':'false';status.dataset.success=success?'true':'false';}
 function showLoginStatus(message,error=false){$('loginStatus').textContent=message||'';$('loginStatus').dataset.error=error?'true':'false';}
@@ -11,16 +13,38 @@ function numberText(value){return new Intl.NumberFormat('fa-IR').format(Number(v
 async function request(op,{method='GET',body=null,token=state.token}={}){
   const headers={'Accept':'application/json'};if(body!==null)headers['Content-Type']='application/json';if(token)headers.Authorization='Bearer '+token;
   let response;try{response=await fetch(API+encodeURIComponent(op),{method,headers,body:body===null?undefined:JSON.stringify(body),credentials:'omit',cache:'no-store',redirect:'error'});}catch{throw new Error('ارتباط با صدوریار برقرار نشد. اینترنت و آدرس سامانه را بررسی کنید.');}
-  let data;try{data=await response.json();}catch{throw new Error('پاسخ صدوریار قابل خواندن نیست؛ نسخهٔ سرور را بررسی کنید.');}
+  let data;try{data=await response.json();}catch{
+    if(response.status===404)throw new Error('API افزونه هنوز روی صدوریار منتشر نشده است؛ مدیر سامانه باید نسخهٔ سرور و مهاجرت ۰۵۹ را نصب کند.');
+    throw new Error(`پاسخ صدوریار قابل خواندن نیست (HTTP ${response.status})؛ نسخهٔ سرور را بررسی کنید.`);
+  }
   if(response.status===401&&op!=='login'&&op!=='challenge'){await clearToken();showLogin('نشست منقضی شد؛ دوباره وارد صدوریار شوید.');throw new Error('نشست افزونه منقضی شده است.');}
   if(!response.ok)throw new Error(data.error||'درخواست در صدوریار انجام نشد.');
   return data;
 }
 async function clearToken(){await chrome.runtime.sendMessage({type:'CLEAR_EXTENSION_TOKEN'});state.token=null;}
+function cancelProof(){if(proofWorker){proofWorker.terminate();proofWorker=null;}}
 async function loadChallenge(){
-  $('challengeText').textContent='در حال دریافت پرسش امنیتی…';$('challengeAnswer').value='';
-  try{const c=await request('challenge',{token:null});challengeId=c.challenge;$('challengeText').textContent=`${numberText(c.first)} + ${numberText(c.second)} = ؟`;}
-  catch{$('challengeText').textContent='پرسش امنیتی دریافت نشد؛ اتصال را بررسی و تازه کنید.';challengeId='';}
+  cancelProof();challengeId='';challengeDifficulty=0;$('challengeText').textContent='در حال آماده‌سازی بررسی امنیتی…';
+  try{
+    const c=await request('challenge',{token:null});
+    if(!/^[a-f0-9]{64}$/.test(c.challenge)||!Number.isInteger(c.difficulty)||c.difficulty<18||c.difficulty>22)throw new Error('پاسخ امنیتی سرور معتبر نیست؛ نسخهٔ افزونه و صدوریار را هماهنگ کنید.');
+    challengeId=c.challenge;challengeDifficulty=c.difficulty;$('challengeText').textContent='بررسی امنیتی خودکار آماده است.';
+  }catch(error){$('challengeText').textContent=error.message||'بررسی امنیتی دریافت نشد؛ دوباره تلاش کنید.';}
+}
+function solveProof(challenge,difficulty){
+  cancelProof();return new Promise((resolve,reject)=>{
+    const worker=new Worker('pow-worker.js');proofWorker=worker;const jobId=crypto.randomUUID();let timer;
+    const finish=(callback,value)=>{clearTimeout(timer);worker.terminate();if(proofWorker===worker)proofWorker=null;callback(value);};
+    timer=setTimeout(()=>finish(reject,new Error('بررسی امنیتی طول کشید؛ دوباره تلاش کنید.')),60000);
+    worker.onmessage=event=>{
+      const message=event.data||{};if(message.jobId!==jobId)return;
+      if(message.type==='progress'){$('challengeText').textContent='در حال انجام بررسی امنیتی…';return;}
+      if(message.type==='solved'&&/^(0|[1-9][0-9]{0,15})$/.test(String(message.counter))){finish(resolve,String(message.counter));return;}
+      if(message.type==='error')finish(reject,new Error(message.message||'بررسی امنیتی انجام نشد.'));
+    };
+    worker.onerror=()=>finish(reject,new Error('بررسی امنیتی اجرا نشد؛ پنل افزونه را دوباره باز کنید.'));
+    worker.postMessage({type:'solve',jobId,challenge,difficulty});
+  });
 }
 function showLogin(message=''){
   loginView.hidden=false;invoiceView.hidden=true;showLoginStatus(message,!!message);$('username').focus();loadChallenge();
@@ -123,14 +147,15 @@ async function initialize(){
 }
 
 loginForm.addEventListener('submit',async event=>{
-  event.preventDefault();if(!challengeId){showLoginStatus('پرسش امنیتی تازه دریافت کنید.',true);return;}
+  event.preventDefault();if(!challengeId){showLoginStatus('بررسی امنیتی آماده نیست؛ ابتدا تازه‌سازی کنید.',true);return;}
   $('loginButton').disabled=true;showLoginStatus('در حال ورود به صدوریار…');
   try{
-    const data=await request('login',{method:'POST',token:null,body:{username:$('username').value.trim(),password:$('password').value,challenge:challengeId,answer:SodoryarSourceParser.asciiDigits($('challengeAnswer').value)}});
+    showLoginStatus('در حال انجام بررسی امنیتی…');const proof=await solveProof(challengeId,challengeDifficulty);
+    const data=await request('login',{method:'POST',token:null,body:{username:$('username').value.trim(),password:$('password').value,challenge:challengeId,proof}});
     $('password').value='';const saved=await chrome.runtime.sendMessage({type:'SET_EXTENSION_TOKEN',token:data.token,expiresIn:data.expiresIn,user:data.user});
     if(!saved?.saved)throw new Error('ذخیرهٔ نشست موقت افزونه ناموفق بود.');
     state.review=await chrome.runtime.sendMessage({type:'GET_DRIVER_REVIEW'});await loadInvoiceView({token:data.token,expiresAt:Date.now()+data.expiresIn*1000,user:data.user});
-  }catch(error){$('password').value='';showLoginStatus(error.message,true);await loadChallenge();}
+  }catch(error){cancelProof();$('password').value='';showLoginStatus(error.message,true);await loadChallenge();}
   finally{$('loginButton').disabled=false;}
 });
 $('refreshChallenge').addEventListener('click',loadChallenge);
