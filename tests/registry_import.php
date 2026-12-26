@@ -89,5 +89,10 @@ try{
     try{iterator_to_array(registry_import_xlsx($formulaMissing));throw new LogicException('Formula without a cached value was accepted.');}
     catch(RuntimeException $e){check(str_contains($e->getMessage(),'مقدار ذخیره‌شده'),'Missing cached formula value needs a precise diagnostic.');}
 }finally{@unlink($formulaMissing);}
-
-
+$blankFormattedTail=tempnam(sys_get_temp_dir(),'registry-blank-tail-');
+try{
+    putenv('REGISTRY_IMPORT_MAX_ROWS=5000');
+    $z=new ZipArchive();check($z->open($blankFormattedTail,ZipArchive::OVERWRITE)===true,'Blank trailing XLSX fixture');
+    $z->addFromString('xl/worksheets/sheet1.xml','<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Header</t></is></c></row><row r="20002"><c r="H20002" s="1"/></row></sheetData></worksheet>');$z->close();
+    check(iterator_to_array(registry_import_xlsx($blankFormattedTail))===[['Header']],'Blank styled rows beyond the data cap should not fail import.');
+}finally{@unlink($blankFormattedTail);putenv('REGISTRY_IMPORT_MAX_ROWS');}
