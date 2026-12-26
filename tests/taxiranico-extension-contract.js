@@ -11,7 +11,7 @@ const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 
 test('MV3 extension is limited to the approved taxi source and SodorYar origins',()=>{
   assert.equal(manifest.manifest_version,3);
-  assert.equal(manifest.version,'0.4.2');
+  assert.equal(manifest.version,'0.4.3');
   assert.deepEqual(manifest.host_permissions,['https://taxiranico.ir/*','https://taxirani.mashhad.ir/*']);
   assert.deepEqual(manifest.content_scripts[0].matches,['https://taxirani.mashhad.ir/*']);
   assert.deepEqual([...manifest.permissions].sort(),['activeTab','scripting','sidePanel','storage']);
@@ -68,8 +68,10 @@ test('extension keeps auth and temporary driver data in session memory and never
   assert.match(worker,/sender\.url[\s\S]*TAXI_ORIGIN/);
   assert.match(worker,/chrome\.sidePanel\.open/);
   assert.doesNotMatch(worker,/storage\.(local|sync)|chrome\.cookies/);
-  assert.match(panel,/credentials:'omit'/);
-  assert.match(panel,/Authorization='Bearer '/);
+  assert.match(worker,/SODORYAR_API_REQUEST/);
+  assert.match(worker,/credentials:'omit'/);
+  assert.match(worker,/API_METHODS/);
+  assert.match(worker,/headers\.Authorization='Bearer '/);
   assert.doesNotMatch(panel,/storage\.(local|sync)|chrome\.cookies/);
   assert.match(panel,/addEventListener\('click',async\(\)=>\{/);
   assert.match(panel,/request\('create'/,'invoice creation is initiated by the final user confirmation button');
@@ -125,10 +127,44 @@ test('side panel explains automatic challenge state and exposes accessible form 
   assert.match(panel,/showChallengeStatus\(message,error=false\)/);
   assert.match(panel,/aria-busy/);
   assert.match(panel,/showStatus\(''\);return false;/,'driver lookup errors should remain beside the lookup control instead of repeating below the wizard');
-  assert.match(panel,/صفحهٔ تاکسیرانی را تازه و پنل را دوباره باز کنید/);
+  assert.match(panel,/chrome:\/\/extensions تازه‌سازی و سپس صفحهٔ تاکسیرانی و پنل را دوباره باز کنید/);
+  assert.match(panel,/SodoryarJalali\.parse/);
+  assert.match(read('panel.html'),/تقویم شمسی/);
+  assert.doesNotMatch(read('panel.html'),/id="invoiceDate" type="date"/);
+  assert.match(read('panel.html'),/github\.com\/ali-yousefipour\/sodoryar\/releases/);
   assert.match(css,/position:\s*sticky/);
   assert.match(css,/min-height:\s*44px/);
   assert.match(css,/prefers-reduced-motion:\s*reduce/);
+});
+
+test('Jalali calendar converts Persian dates to the ISO Gregorian dates required by the invoice API',()=>{
+  const context={Intl,Date,globalThis:{}};
+  vm.runInNewContext(read('jalali-calendar.js'),context);
+  const jalali=context.globalThis.SodoryarJalali;
+  assert.equal(jalali.formatIso('2024-03-20'),'۱۴۰۳/۰۱/۰۱');
+  assert.equal(jalali.parse('۱۴۰۳/۰۱/۰۱'),'2024-03-20');
+  assert.equal(jalali.parse('۱۴۰۴/۰۱/۰۱'),'2025-03-21');
+  assert.equal(jalali.parse('1405/01/01'),'2026-03-21');
+  assert.equal(jalali.monthLength(1403,12),30);
+  assert.throws(()=>jalali.parse('۱۴۰۳/۱۳/۰۱'));
+  assert.throws(()=>jalali.parse('۱۴۰۳/۱۲/۳۰۱'));
+});
+
+test('service worker limits API proxy calls to extension pages and distinguishes HTTP from network failures',async()=>{
+  const worker=read('service-worker.js');let onMessage=null,lastFetch=null,fetchMode='http';
+  const chrome={runtime:{id:'test-extension',getURL:path=>`chrome-extension://test-extension${path}`,onMessage:{addListener:fn=>{onMessage=fn;}}},storage:{session:{setAccessLevel:async()=>{}},onChanged:{addListener(){}}},action:{onClicked:{addListener(){}}},sidePanel:{}};
+  const context={chrome,importScripts(){context.SodoryarSourceParser={};},fetch:async(url,options)=>{lastFetch={url,options};if(fetchMode==='network')throw new Error('network');return {status:401,json:async()=>({error:'expired'})};}};
+  vm.runInNewContext(worker,context,{timeout:1000});
+  const sender={id:'test-extension',url:'chrome-extension://test-extension/panel.html'};
+  const invoke=(message,from=sender)=>new Promise(resolve=>{assert.equal(onMessage(message,from,resolve),true);});
+  const http=await invoke({type:'SODORYAR_API_REQUEST',op:'lookup',method:'POST',body:{nationalCode:'0000000000'},token:'a'.repeat(64)});
+  assert.equal(http.status,401);assert.equal(http.networkError,false);assert.equal(lastFetch.options.credentials,'omit');assert.match(lastFetch.options.headers.Authorization,/^Bearer /);
+  fetchMode='network';const network=await invoke({type:'SODORYAR_API_REQUEST',op:'lookup',method:'POST',body:{},token:'a'.repeat(64)});
+  assert.equal(network.networkError,true);assert.equal(network.status,0);
+  const rejected=await invoke({type:'SODORYAR_API_REQUEST',op:'create',method:'GET',body:null,token:'a'.repeat(64)});
+  assert.equal(rejected.status,400);
+  await new Promise(resolve=>{onMessage({type:'SODORYAR_API_REQUEST',op:'challenge',method:'GET',body:null,token:null},{id:'untrusted',url:'https://example.com'},resolve);setTimeout(resolve,10);}).then(()=>{});
+  assert.equal(lastFetch.options.method,'POST','messages from an untrusted page must not start another API request');
 });
 
 test('side panel does not submit without the explicit final registration click',()=>{
