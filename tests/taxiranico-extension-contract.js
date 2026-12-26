@@ -137,7 +137,8 @@ test('side panel explains automatic challenge state and exposes accessible form 
   assert.match(read('panel.html'),/تقویم شمسی/);
   assert.match(read('panel.html'),/id="grantApiAccess"/);
   assert.doesNotMatch(read('panel.html'),/id="invoiceDate" type="date"/);
-  assert.match(read('panel.html'),/github\.com\/ali-yousefipour\/sodoryar\/releases/);
+  assert.match(read('panel.html'),/releases\/latest\/download\/taxiranico-extension-0\.4\.5\.zip/);
+  assert.match(read('panel.html'),/دانلود مستقیم افزونه/);
   assert.match(css,/position:\s*sticky/);
   assert.match(css,/min-height:\s*44px/);
   assert.match(css,/prefers-reduced-motion:\s*reduce/);
