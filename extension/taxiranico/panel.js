@@ -189,6 +189,7 @@ async function loadInvoiceView(tokenData){
   if(fields.nationalCode)await lookupDriver();else if(!usable)showStatus('راننده را از صفحهٔ تاکسیرانی انتقال دهید یا اطلاعات را وارد کنید.');
 }
 async function initialize(){
+  $('extensionVersion').textContent=chrome.runtime.getManifest().version.replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]).replaceAll('.','٫');
   setInvoiceDate(SodoryarJalali.todayIso());
   void loadUpdateNotice();
   state.review=await chrome.runtime.sendMessage({type:'GET_DRIVER_REVIEW'});

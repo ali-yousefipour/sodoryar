@@ -11,7 +11,7 @@ const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 
 test('MV3 extension is limited to the approved taxi source and SodorYar origins',()=>{
   assert.equal(manifest.manifest_version,3);
-  assert.equal(manifest.version,'0.6.0');
+  assert.match(manifest.version,/^\d+\.\d+\.\d+$/);
   assert.deepEqual(manifest.host_permissions,['https://taxirani.mashhad.ir/*','https://api.github.com/*']);
   assert.deepEqual(manifest.optional_host_permissions,['https://taxiranico.ir/*']);
   assert.deepEqual(manifest.content_scripts[0].matches,['https://taxirani.mashhad.ir/*']);
@@ -169,8 +169,10 @@ test('modal invoice window explains automatic challenge state and exposes access
   assert.match(css,/max-width: 380px/);
   assert.match(css,/min-width: 0/);
   assert.match(html,/id="updateBanner"/);
+  assert.match(html,/id="extensionVersion"/);
   assert.match(html,/دانلود و به‌روزرسانی/);
   assert.match(panel,/GET_EXTENSION_UPDATE_STATUS/);
+  assert.match(panel,/getManifest\(\)\.version/);
   assert.match(read('service-worker.js'),/delayInMinutes:1440,periodInMinutes:1440/);
   assert.match(css,/position:\s*sticky/);
   assert.match(css,/min-height:\s*44px/);
@@ -204,6 +206,12 @@ test('Windows installer copies an unpacked extension to a stable per-user folder
   assert.match(build,/bin\\x64\\\$Configuration\\taxiranico-extension-installer\.msi/);
   assert.match(release,/runs-on: windows-latest/);
   assert.match(release,/taxiranico-extension-latest\.msi/);
+  assert.match(release,/pull_request_target:/);
+  assert.match(release,/gh pr merge .*--auto --squash/);
+  assert.match(release,/branches: \[main\]/);
+  assert.match(release,/github\.actor != 'github-actions\[bot\]'/);
+  assert.match(release,/releaseVersion = \[version\]::new/);
+  assert.match(release,/git push origin HEAD:main/);
   assert.doesNotMatch(release,/\.zip/);
 });
 
@@ -231,12 +239,13 @@ test('Jalali calendar converts Persian dates to the ISO Gregorian dates required
 
 test('service worker limits API proxy calls to extension pages and distinguishes HTTP from network failures',async()=>{
   const worker=read('service-worker.js');let onMessage=null,lastFetch=null,fetchMode='http',apiPermission=true;const localStore={};
-  const chrome={runtime:{id:'test-extension',getURL:path=>`chrome-extension://test-extension${path}`,getManifest:()=>({version:'0.6.0'}),onMessage:{addListener:fn=>{onMessage=fn;}},onInstalled:{addListener(){}},onStartup:{addListener(){}}},permissions:{contains:async()=>apiPermission},storage:{session:{setAccessLevel:async()=>{},get:async()=>({}),set:async()=>{}},local:{get:async key=>({[key]:localStore[key]}),set:async value=>Object.assign(localStore,value)},onChanged:{addListener(){}}},alarms:{create(){},onAlarm:{addListener(){}}},windows:{create:async()=>({id:1}),get:async()=>({id:1}),update:async()=>({id:1})},action:{onClicked:{addListener(){}}}};
-  const context={chrome,AbortController,setTimeout,clearTimeout,Date,importScripts(){context.SodoryarSourceParser={};},fetch:async(url,options)=>{lastFetch={url,options};if(url==='https://api.github.com/repos/ali-yousefipour/sodoryar/releases/latest')return {ok:true,json:async()=>({tag_name:'taxiranico-extension-v0.6.1'})};if(fetchMode==='network')throw new Error('network');return {status:401,json:async()=>({error:'expired'})};}};
+  const nextVersion=manifest.version.replace(/^(\d+\.\d+)\.(\d+)$/,(_,base,patch)=>`${base}.${Number(patch)+1}`);
+  const chrome={runtime:{id:'test-extension',getURL:path=>`chrome-extension://test-extension${path}`,getManifest:()=>({version:manifest.version}),onMessage:{addListener:fn=>{onMessage=fn;}},onInstalled:{addListener(){}},onStartup:{addListener(){}}},permissions:{contains:async()=>apiPermission},storage:{session:{setAccessLevel:async()=>{},get:async()=>({}),set:async()=>{}},local:{get:async key=>({[key]:localStore[key]}),set:async value=>Object.assign(localStore,value)},onChanged:{addListener(){}}},alarms:{create(){},onAlarm:{addListener(){}}},windows:{create:async()=>({id:1}),get:async()=>({id:1}),update:async()=>({id:1})},action:{onClicked:{addListener(){}}}};
+  const context={chrome,AbortController,setTimeout,clearTimeout,Date,importScripts(){context.SodoryarSourceParser={};},fetch:async(url,options)=>{lastFetch={url,options};if(url==='https://api.github.com/repos/ali-yousefipour/sodoryar/releases/latest')return {ok:true,json:async()=>({tag_name:`taxiranico-extension-v${nextVersion}`})};if(fetchMode==='network')throw new Error('network');return {status:401,json:async()=>({error:'expired'})};}};
   vm.runInNewContext(worker,context,{timeout:1000});
   const update=await context.checkForExtensionUpdate(true);
-  assert.equal(update.available,true);assert.equal(update.latestVersion,'0.6.1');assert.equal(lastFetch.options.credentials,'omit');
-  const updateCached=await context.checkForExtensionUpdate(false);assert.equal(updateCached.latestVersion,'0.6.1');
+  assert.equal(update.available,true);assert.equal(update.latestVersion,nextVersion);assert.equal(lastFetch.options.credentials,'omit');
+  const updateCached=await context.checkForExtensionUpdate(false);assert.equal(updateCached.latestVersion,nextVersion);
   const sender={id:'test-extension',url:'chrome-extension://test-extension/panel.html'};
   const invoke=(message,from=sender)=>new Promise(resolve=>{assert.equal(onMessage(message,from,resolve),true);});
   const http=await invoke({type:'SODORYAR_API_REQUEST',op:'lookup',method:'POST',body:{nationalCode:'0000000000'},token:'a'.repeat(64)});
