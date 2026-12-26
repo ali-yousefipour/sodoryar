@@ -207,7 +207,9 @@ test('Windows installer copies an unpacked extension to a stable per-user folder
   assert.match(release,/runs-on: windows-latest/);
   assert.match(release,/taxiranico-extension-latest\.msi/);
   assert.match(release,/pull_request_target:/);
-  assert.match(release,/gh pr merge .*--auto --squash/);
+  assert.match(release,/required_workflows=\("PHP syntax check" "Taxiranico MSI checks" "Deploy Sodoryar to shared Linux host"\)/);
+  assert.match(release,/gh pr merge "\$PR_URL" --squash/);
+  assert.match(release,/actions: read/);
   assert.match(release,/branches: \[main\]/);
   assert.match(release,/github\.actor != 'github-actions\[bot\]'/);
   assert.match(release,/releaseVersion = \[version\]::new/);
