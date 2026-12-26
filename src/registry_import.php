@@ -2,9 +2,9 @@
 declare(strict_types=1);
 
 /** Bounded reference-only import; no tenant customer or financial table writes. */
-const REGISTRY_IMPORT_MAX_ROWS = 20000;
+const REGISTRY_IMPORT_MAX_ROWS = 50000;
 const SMS_AUDIENCE_MAX_BYTES = 5242880;
-// Higher limits are explicitly opt-in and remain capped; no unbounded input.
+// Production imports remain capped at 50,000 rows; isolated integration fixtures may use a higher cap.
 function registry_import_row_limit():int {
     $configured=function_exists('config')?config('REGISTRY_IMPORT_MAX_ROWS',(string)REGISTRY_IMPORT_MAX_ROWS):(getenv('REGISTRY_IMPORT_MAX_ROWS')?:(string)REGISTRY_IMPORT_MAX_ROWS);
     $cap=getenv('SODORYAR_INTEGRATION')==='1'?200000:50000;
