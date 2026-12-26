@@ -159,8 +159,8 @@ function registry_import_xlsx(string $path): Generator {
             else $target=(int)$physical;
             if($target<=$line)throw new RuntimeException('شماره ردیف '.$physical.' در فایل اکسل تکراری یا نامرتب است. فایل را در اکسل باز کنید و دوباره ذخیره کنید.');
             $maxRow=registry_import_row_limit()+1;
-            if($target>$maxRow)throw new RuntimeException('فایل تا ردیف '.$physical.' ادامه دارد؛ سقف فعلی '.registry_import_display_number(registry_import_row_limit()).' ردیف داده است. ردیف‌های خالی انتهای فایل را حذف کنید یا سقف REGISTRY_IMPORT_MAX_ROWS را تنظیم کنید.');
-            while(++$line<$target)yield [];
+            $overLimit=$target>$maxRow;
+            while(!$overLimit&&++$line<$target)yield [];
             $row=[];$seenColumns=[];
             foreach($xp->query('/*[local-name()="row"]/*[local-name()="c"]') as $c){
                 if(!preg_match('/^([A-Z]{1,3})[0-9]+$/D',$c->getAttribute('r'),$m))throw new RuntimeException('آدرس سلول اکسل نامعتبر است.');
@@ -181,6 +181,11 @@ function registry_import_xlsx(string $path): Generator {
                 if(strlen((string)$v)>10000)throw new RuntimeException('محتوای سلول بیش از حد مجاز است.');
                 $row[$col-1]=$v;
             }
+            if($overLimit){
+                if(!array_filter($row,static fn($value)=>trim((string)$value)!==''))continue;
+                throw new RuntimeException('فایل تا ردیف '.$physical.' ادامه دارد؛ سقف فعلی '.registry_import_display_number(registry_import_row_limit()).' ردیف داده است. ردیف‌های خالی انتهای فایل نادیده گرفته شدند؛ برای افزایش سقف با مدیر سامانه تماس بگیرید.');
+            }
+            $line=$target;
             if($row){$values=array_fill(0,max(array_keys($row))+1,'');foreach($row as $i=>$v)$values[$i]=$v;yield $values;}else yield [];
         }
     }finally{$zip->close();}
