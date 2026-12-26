@@ -127,11 +127,13 @@ jobs:
             git add $manifestPath
             git commit -m "chore(extension): release v$versionText"
             git push origin HEAD:main
+            if ($LASTEXITCODE -ne 0) { throw 'Could not push the release version commit to main; aborting publication.' }
           }
           $existingTag = git ls-remote --tags origin "refs/tags/$tag"
           if (-not $existingTag) {
             git tag -a $tag -m "Taxiranico Chrome extension v$versionText"
             git push origin "refs/tags/$tag"
+            if ($LASTEXITCODE -ne 0) { throw 'Could not push the release tag; aborting publication.' }
           }
       - name: Build MSI installer
         shell: pwsh
