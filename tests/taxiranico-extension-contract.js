@@ -11,7 +11,7 @@ const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 
 test('MV3 extension is limited to the approved taxi source and SodorYar origins',()=>{
   assert.equal(manifest.manifest_version,3);
-  assert.equal(manifest.version,'0.4.6');
+  assert.equal(manifest.version,'0.4.7');
   assert.deepEqual(manifest.host_permissions,['https://taxirani.mashhad.ir/*']);
   assert.deepEqual(manifest.optional_host_permissions,['https://taxiranico.ir/*']);
   assert.deepEqual(manifest.content_scripts[0].matches,['https://taxirani.mashhad.ir/*']);
@@ -141,7 +141,7 @@ test('side panel explains automatic challenge state and exposes accessible form 
   assert.match(read('panel.html'),/تقویم شمسی/);
   assert.match(read('panel.html'),/id="grantApiAccess"/);
   assert.doesNotMatch(read('panel.html'),/id="invoiceDate" type="date"/);
-  assert.match(read('panel.html'),/releases\/latest\/download\/taxiranico-extension-0\.4\.6\.zip/);
+  assert.match(read('panel.html'),/releases\/latest\/download\/taxiranico-extension-0\.4\.7\.zip/);
   assert.match(read('panel.html'),/دانلود مستقیم افزونه/);
   assert.match(css,/position:\s*sticky/);
   assert.match(css,/min-height:\s*44px/);
@@ -159,6 +159,11 @@ test('Jalali calendar converts Persian dates to the ISO Gregorian dates required
   assert.equal(jalali.todayIso(new Date('2024-03-20T20:30:00Z')),'2024-03-21','today should follow the Tehran timezone');
   assert.equal(jalali.todayIso(new Date('2026-12-26T16:11:48Z')),'2026-12-26','today must reflect the current Tehran date');
   assert.equal(jalali.formatIso(jalali.todayIso(new Date('2026-12-26T16:11:48Z'))),'۱۴۰۵/۱۰/۰۵');
+  const panel=read('panel.js');
+  const loadStart=panel.indexOf('async function loadInvoiceView');
+  const dateSetup=panel.indexOf('setInvoiceDate(SodoryarJalali.todayIso())',loadStart);
+  const bootstrap=panel.indexOf("state.business=await request('bootstrap'",loadStart);
+  assert.ok(dateSetup>loadStart&&dateSetup<bootstrap,'visible Jalali invoice date should be initialized before a network bootstrap can fail');
   assert.equal(jalali.monthLength(1403,12),30);
   assert.throws(()=>jalali.parse('۱۴۰۳/۱۳/۰۱'));
   assert.throws(()=>jalali.parse('۱۴۰۳/۱۲/۳۰۱'));

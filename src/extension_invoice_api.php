@@ -95,7 +95,7 @@ function extension_api_bearer(): array {
     if($plain==='')extension_api_reply(['error'=>'نشست افزونه منقضی است؛ دوباره وارد شوید.'],401);
     $versioned=auth_version_ready();
     $versionSelect=$versioned?',u.auth_version AS current_version':'';
-    $row=query('SELECT t.token_hash,t.user_id,t.company_id,t.auth_version,t.expires_at,u.full_name,u.role,u.is_active,u.company_id AS actual_company'.$versionSelect.',c.is_active AS company_active FROM extension_access_tokens t JOIN users u ON u.id=t.user_id AND u.company_id=t.company_id JOIN companies c ON c.id=t.company_id WHERE t.token_hash=? AND t.revoked_at IS NULL AND t.expires_at>NOW() LIMIT 1',[hash('sha256',$plain)])->fetch();
+    $row=query('SELECT t.token_hash,t.user_id,t.user_id AS id,t.company_id,t.auth_version,t.expires_at,u.full_name,u.role,u.is_active,u.company_id AS actual_company'.$versionSelect.',c.is_active AS company_active FROM extension_access_tokens t JOIN users u ON u.id=t.user_id AND u.company_id=t.company_id JOIN companies c ON c.id=t.company_id WHERE t.token_hash=? AND t.revoked_at IS NULL AND t.expires_at>NOW() LIMIT 1',[hash('sha256',$plain)])->fetch();
     if(!$row||!(int)$row['is_active']||!(int)$row['company_active']||(int)$row['actual_company']!==(int)$row['company_id']||($versioned&&(int)$row['auth_version']!==(int)$row['current_version']))
         extension_api_reply(['error'=>'نشست افزونه منقضی یا لغو شده است؛ دوباره وارد شوید.'],401);
     extension_api_ephemeral_actor($row);

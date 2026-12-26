@@ -151,7 +151,7 @@ async function doPreview(){
   catch(error){showStatus(error.message,true);}finally{$('nextButton').disabled=false;form.classList.remove('loading');form.setAttribute('aria-busy','false');}
 }
 async function loadInvoiceView(tokenData){
-  state.token=tokenData.token;loginView.hidden=true;invoiceView.hidden=false;$('accountLabel').textContent=tokenData.user?.name?`ورود: ${tokenData.user.name}`:'حساب صدوریار';showStatus('در حال دریافت خدمات و شعب مجاز…');
+  state.token=tokenData.token;loginView.hidden=true;invoiceView.hidden=false;$('accountLabel').textContent=tokenData.user?.name?`ورود: ${tokenData.user.name}`:'حساب صدوریار';setInvoiceDate(SodoryarJalali.todayIso());showStatus('در حال دریافت خدمات و شعب مجاز…');
   try{
     state.business=await request('bootstrap',{method:'POST'});renderBranches();renderServices();renderTerminals();setInvoiceDate(SodoryarJalali.todayIso());
     const fields=state.review?.fields||{};$('nationalCode').value=fields.nationalCode||'';$('driverName').value=fields.driverName||'';

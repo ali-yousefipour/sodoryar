@@ -10,8 +10,19 @@ function query(string $sql,array $params=[]): ExtensionApiFakeStatement {
     if(str_contains($sql,'FROM global_drivers WHERE national_code=?')){
         return new ExtensionApiFakeStatement($params[0]==='1000000001'?['national_code'=>'1000000001','first_name'=>'راننده','last_name'=>'آزمایشی','line_area'=>'خط ساختگی','vehicle_plate'=>'آزمایشی']:false);
     }
+    if(str_contains($sql,'FROM extension_access_tokens t JOIN')){
+        if(!str_contains($sql,'t.user_id AS id'))throw new RuntimeException('Extension bearer lookup must select the token user ID as id.');
+        $row=['token_hash'=>hash('sha256',str_repeat('a',64)),'user_id'=>22,'company_id'=>11,'auth_version'=>3,'expires_at'=>'2099-01-01 00:00:00',
+            'full_name'=>'کاربر آزمایشی','role'=>'company_admin','is_active'=>1,'actual_company'=>11,'company_active'=>1,'current_version'=>3];
+        $row['id']=22;
+        return new ExtensionApiFakeStatement($row);
+    }
+    if(str_contains($sql,'UPDATE extension_access_tokens SET last_used_at='))return new ExtensionApiFakeStatement(false);
     throw new RuntimeException('Unexpected fake SQL: '.$sql);
 }
+function auth_version_ready(): bool { return true; }
+function tenant_id(): int { return (int)($_SESSION['user']['company_id']??0); }
+function can(string $permission): bool { return $permission==='invoices.create'; }
 function ascii_digits(string $value): string {
     return strtr($value,['۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4','۵'=>'5','۶'=>'6','۷'=>'7','۸'=>'8','۹'=>'9','٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4','٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9']);
 }
@@ -46,6 +57,13 @@ if($powCounter===''||!extension_api_pow_valid($powSeed,$powCounter,18)||extensio
 if(extension_api_pow_valid($powSeed,'-1',18)||extension_api_pow_valid('bad',$powCounter,18)||extension_api_pow_valid($powSeed,$powCounter,17))
     throw new RuntimeException('Extension proof-of-work accepted malformed inputs.');
 echo "PASS: extension proof-of-work validates difficulty and rejects malformed counters\n";
+
+$_SERVER['HTTP_AUTHORIZATION']='Bearer '.str_repeat('a',64);$_SESSION=[];
+$actor=extension_api_bearer();
+if((int)($_SESSION['user']['id']??0)!==22||(int)($_SESSION['user']['company_id']??0)!==11||(int)$actor['user_id']!==22)
+    throw new RuntimeException('Extension bearer actor was not installed with the selected token user ID.');
+unset($_SERVER['HTTP_AUTHORIZATION']);$_SESSION=[];
+echo "PASS: extension bearer maps the token user ID into the ephemeral permission-check session\n";
 
 $input=['nationalCode'=>'۱۰۰۰۰۰۰۰۰۱','driverName'=>'نام مبدأ','date'=>date('Y-m-d'),'branchId'=>7,'serviceIds'=>['3'],'extras'=>[],
     'payments'=>[],'allowPartial'=>true,'newDriver'=>[]];
