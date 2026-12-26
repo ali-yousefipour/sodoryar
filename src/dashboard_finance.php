@@ -17,9 +17,10 @@ function dashboard_financial_snapshot(int $tenant): array {
         'ledger_ready'=>invoice_payment_ledger_ready()
     ];
     if(!invoice_payment_ledger_ready())return $empty;
-    $scope=document_scope()==='own'?' AND i.user_id='.(int)user()['id']:'';
+    $dashboardOwn=!can('users.manage');
+    $scope=$dashboardOwn?' AND i.user_id='.(int)user()['id']:'';
     $scope.=invoice_listing_branch_sql($tenant,'i.branch_id',$_GET['branch_id']??'');
-    $receiptScope=(document_scope()==='own'?' AND p.created_by='.(int)user()['id']:'').report_branch_sql($tenant,'p.branch_id',$_GET['branch_id']??'');
+    $receiptScope=($dashboardOwn?' AND i.user_id='.(int)user()['id']:'').report_branch_sql($tenant,'p.branch_id',$_GET['branch_id']??'');
     $activeInvoice=database_table_exists('invoice_voids')?
        ' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.invoice_id=i.id AND v.company_id=i.company_id)':'';
     // Monthly window uses the Solar Hijri calendar; collections belong to the
@@ -80,9 +81,10 @@ function dashboard_financial_snapshot(int $tenant): array {
 /** Detail rows use the same tenant, document scope, dates and active-record filters as dashboard totals. */
 function dashboard_detail(int $tenant,string $key,string $today,string $monthStart): array {
     require_permission('reports.view');
-    $scope=document_scope()==='own'?' AND i.user_id='.(int)user()['id']:'';
+    $dashboardOwn=!can('users.manage');
+    $scope=$dashboardOwn?' AND i.user_id='.(int)user()['id']:'';
     $scope.=invoice_listing_branch_sql($tenant,'i.branch_id',$_GET['branch_id']??'');
-    $receiptScope=(document_scope()==='own'?' AND p.created_by='.(int)user()['id']:'').report_branch_sql($tenant,'p.branch_id',$_GET['branch_id']??'');
+    $receiptScope=($dashboardOwn?' AND i.user_id='.(int)user()['id']:'').report_branch_sql($tenant,'p.branch_id',$_GET['branch_id']??'');
     $valid=database_table_exists('invoice_voids')?' AND NOT EXISTS (SELECT 1 FROM invoice_voids v WHERE v.company_id=i.company_id AND v.invoice_id=i.id)':'';
     $invoiceDate='COALESCE(i.invoice_date,DATE(i.created_at))';
     $customer=" LEFT JOIN customers c ON c.id=i.customer_id AND c.company_id=i.company_id ";
