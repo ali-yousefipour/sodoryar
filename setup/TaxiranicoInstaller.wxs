@@ -11,19 +11,89 @@
 
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="SODORYARFOLDER" Name="Sodoryar">
-        <Directory Id="INSTALLFOLDER" Name="TaxiranicoChromeExtension" />
+        <Directory Id="INSTALLFOLDER" Name="TaxiranicoChromeExtension">
+          <Directory Id="ICONSDIR" Name="icons">
+            <Component Id="ExtensionIcon" Guid="*">
+              <File Id="SodoryarPng" Source="$(var.ExtensionRoot)\icons\sodoryar.png" />
+              <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="icon" Type="integer" Value="1" KeyPath="yes" />
+              <RemoveFolder Id="RemoveIconsDirectory" Directory="ICONSDIR" On="uninstall" />
+            </Component>
+          </Directory>
+          <Directory Id="FONTSDIR" Name="fonts">
+            <Component Id="ExtensionFontRegular" Guid="*">
+              <File Id="VazirmatnRegular" Source="$(var.ExtensionRoot)\fonts\Vazirmatn-Regular.ttf" />
+              <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="font-regular" Type="integer" Value="1" KeyPath="yes" />
+              <RemoveFolder Id="RemoveFontsDirectory" Directory="FONTSDIR" On="uninstall" />
+            </Component>
+          </Directory>
+          <Component Id="ExtensionFontBold" Guid="*">
+            <File Id="VazirmatnBold" Source="$(var.ExtensionRoot)\fonts\Vazirmatn-Bold.ttf" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="font-bold" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+          <Component Id="ExtensionManifest" Guid="*">
+            <File Id="ExtensionManifestJson" Source="$(var.ExtensionRoot)\manifest.json" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="manifest" Type="integer" Value="1" KeyPath="yes" />
+            <RemoveFolder Id="RemoveExtensionDirectory" Directory="INSTALLFOLDER" On="uninstall" />
+          </Component>
+          <Component Id="ExtensionInvoiceButtonCss" Guid="*">
+            <File Id="TaxiInvoiceButtonCss" Source="$(var.ExtensionRoot)\taxi-invoice-button.css" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="taxi-invoice-button-css" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+          <Component Id="ExtensionInvoiceButtonJs" Guid="*">
+            <File Id="TaxiInvoiceButtonJs" Source="$(var.ExtensionRoot)\taxi-invoice-button.js" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="taxi-invoice-button-js" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+          <Component Id="ExtensionSourceParser" Guid="*">
+            <File Id="SourceParserJs" Source="$(var.ExtensionRoot)\source-parser.js" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="source-parser" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+          <Component Id="ExtensionServiceWorker" Guid="*">
+            <File Id="ServiceWorkerJs" Source="$(var.ExtensionRoot)\service-worker.js" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="service-worker" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+          <Component Id="ExtensionPowWorker" Guid="*">
+            <File Id="PowWorkerJs" Source="$(var.ExtensionRoot)\pow-worker.js" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="pow-worker" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+          <Component Id="ExtensionPanelJs" Guid="*">
+            <File Id="PanelJs" Source="$(var.ExtensionRoot)\panel.js" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="panel-js" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+          <Component Id="ExtensionPanelHtml" Guid="*">
+            <File Id="PanelHtml" Source="$(var.ExtensionRoot)\panel.html" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="panel-html" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+          <Component Id="ExtensionPanelCss" Guid="*">
+            <File Id="PanelCss" Source="$(var.ExtensionRoot)\panel.css" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="panel-css" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+          <Component Id="ExtensionJalaliCalendar" Guid="*">
+            <File Id="JalaliCalendarJs" Source="$(var.ExtensionRoot)\jalali-calendar.js" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="jalali-calendar" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+        </Directory>
         <Component Id="InstallerGuideComponent" Guid="*">
-          <File Id="SetupGuideHtml" Source="$(var.SetupGuide)" KeyPath="yes" />
+          <File Id="SetupGuideHtml" Source="$(var.SetupGuide)" />
+          <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="guide" Type="integer" Value="1" KeyPath="yes" />
+          <RemoveFolder Id="RemoveSodoryarDirectory" Directory="SODORYARFOLDER" On="uninstall" />
         </Component>
       </Directory>
     </StandardDirectory>
 
-    <ComponentGroup Id="ExtensionPayload" Directory="INSTALLFOLDER">
-      <Files Include="$(var.ExtensionRoot)\**" />
-    </ComponentGroup>
-
     <Feature Id="MainFeature" Title="Taxiranico Chrome Extension" Level="1">
-      <ComponentGroupRef Id="ExtensionPayload" />
+      <ComponentRef Id="ExtensionIcon" />
+      <ComponentRef Id="ExtensionFontRegular" />
+      <ComponentRef Id="ExtensionFontBold" />
+      <ComponentRef Id="ExtensionManifest" />
+      <ComponentRef Id="ExtensionInvoiceButtonCss" />
+      <ComponentRef Id="ExtensionInvoiceButtonJs" />
+      <ComponentRef Id="ExtensionSourceParser" />
+      <ComponentRef Id="ExtensionServiceWorker" />
+      <ComponentRef Id="ExtensionPowWorker" />
+      <ComponentRef Id="ExtensionPanelJs" />
+      <ComponentRef Id="ExtensionPanelHtml" />
+      <ComponentRef Id="ExtensionPanelCss" />
+      <ComponentRef Id="ExtensionJalaliCalendar" />
       <ComponentRef Id="InstallerGuideComponent" />
     </Feature>
 

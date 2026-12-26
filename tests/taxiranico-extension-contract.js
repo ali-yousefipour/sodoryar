@@ -176,7 +176,9 @@ test('Windows installer copies an unpacked extension to a stable per-user folder
   assert.doesNotMatch(wix,/[\u0080-\uFFFF]/,'MSI database strings must remain representable in its ANSI code page');
   assert.match(wix,/LocalAppDataFolder/);
   assert.match(wix,/Name="TaxiranicoChromeExtension"/);
-  assert.match(wix,/<Files Include="\$\(var\.ExtensionRoot\)\\\*\*"\s*\/>/);
+  assert.match(wix,/<RegistryValue Root="HKCU"[^>]+KeyPath="yes"/);
+  assert.match(wix,/<RemoveFolder Id="RemoveExtensionDirectory" Directory="INSTALLFOLDER" On="uninstall"\s*\/>/);
+  assert.doesNotMatch(wix,/<Files Include=/,'per-user components need explicit HKCU registry key paths');
   assert.match(wix,/WixShellExec/);
   assert.match(wix,/WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT/);
   assert.match(guide,/chrome:\/\/extensions/);
