@@ -1,141 +1,63 @@
 'use strict';
 importScripts('source-parser.js');
 
-const REVIEW_KEY = 'pending-driver-review';
-const FLOW_PREFIX = 'invoice-flow:';
-const FLOW_TTL_MS = 30 * 60 * 1000;
-const SODORYAR_ORIGIN = 'https://taxiranico.ir';
+const REVIEW_KEY='pending-driver-review';
+const TOKEN_KEY='extension-access-token';
+const TOKEN_TTL_MS=30*60*1000;
+const TAXI_ORIGIN='https://taxirani.mashhad.ir';
+chrome.storage.session.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
 
-chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
-
-function extensionPage(sender) {
-  return sender.id === chrome.runtime.id &&
-    typeof sender.url === 'string' && sender.url.startsWith(chrome.runtime.getURL('/'));
+function extensionPage(sender){return sender.id===chrome.runtime.id&&typeof sender.url==='string'&&sender.url.startsWith(chrome.runtime.getURL('/'));}
+function validReview(value){
+  const nationalCode=SodoryarSourceParser.asciiDigits(value?.nationalCode||'').trim();
+  const firstName=String(value?.firstName||'').trim().slice(0,100);
+  const lastName=String(value?.lastName||'').trim().slice(0,100);
+  const driverName=String(value?.driverName||[firstName,lastName].filter(Boolean).join(' ')).trim().slice(0,180);
+  return {nationalCode:SodoryarSourceParser.validIranianNationalCode(nationalCode)?nationalCode:'',firstName,lastName,driverName};
 }
-
-function validFields(input) {
-  const nationalCode = SodoryarSourceParser.asciiDigits(input?.nationalCode || '').trim();
-  const driverName = String(input?.driverName || '').trim().slice(0, 180);
-  if (!SodoryarSourceParser.validIranianNationalCode(nationalCode)) return null;
-  return { nationalCode, driverName };
-}
-
-async function getReview() {
-  const stored = await chrome.storage.session.get(REVIEW_KEY);
-  const review = stored[REVIEW_KEY];
-  if (!review || Date.now() - review.createdAt > FLOW_TTL_MS) {
-    await chrome.storage.session.remove(REVIEW_KEY);
-    return null;
-  }
-  return review;
-}
-
-chrome.action.onClicked.addListener(async tab => {
-  if (!Number.isInteger(tab.id)) return;
-  // Start page selection before the panel takes focus, then open the panel in
-  // the same toolbar gesture before awaiting either extension API.
-  const selectionRead = chrome.scripting.executeScript({
-    target: { tabId: tab.id, frameIds: [0] },
-    func: () => String(window.getSelection()?.toString() || '').slice(0, 4000)
-  }).catch(() => null);
-  const panelOpen = chrome.sidePanel.open({ tabId: tab.id }).catch(() => undefined);
-  let fields = { nationalCode: '', driverName: '' };
-  let readError = '';
-  const result = await selectionRead;
-  if (result) {
-    fields = SodoryarSourceParser.parseVisibleSelection(result[0]?.result || '');
-  } else {
-    readError = 'از این صفحه خواندن انتخاب ممکن نیست؛ نام و کد ملی را دستی وارد کنید.';
-  }
-  await chrome.storage.session.set({
-    [REVIEW_KEY]: { fields, readError, createdAt: Date.now() }
-  });
+async function startReview(fields,panelOpen){
+  const clean=validReview(fields);
+  await chrome.storage.session.set({[REVIEW_KEY]:{fields:clean,createdAt:Date.now()}});
   await panelOpen;
+}
+
+chrome.action.onClicked.addListener(async tab=>{
+  let trusted=false;try{trusted=!!tab.url&&new URL(tab.url).origin===TAXI_ORIGIN;}catch{}
+  if(!Number.isInteger(tab.id)||!trusted)return;
+  const read=chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},func:()=>String(window.getSelection()?.toString()||'').slice(0,4000)}).catch(()=>null);
+  const panel=chrome.sidePanel.open({tabId:tab.id}).catch(()=>undefined);
+  const result=await read;
+  const parsed=result?SodoryarSourceParser.parseVisibleSelection(result[0]?.result||''):{nationalCode:'',driverName:''};
+  await chrome.storage.session.set({[REVIEW_KEY]:{fields:validReview(parsed),createdAt:Date.now(),readError:result?'':'این صفحه در دسترس نبود؛ اطلاعات را دستی وارد کنید.'}});
+  await panel;
 });
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message?.type === 'GET_DRIVER_REVIEW' && extensionPage(sender)) {
-    getReview().then(sendResponse).catch(() => sendResponse(null));
-    return true;
+chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
+  if(message?.type==='START_INVOICE_FROM_TAXI'){
+    let trusted=false;try{trusted=new URL(sender.url||'').origin===TAXI_ORIGIN;}catch{}
+    if(!trusted||!Number.isInteger(sender.tab?.id)){sendResponse({ok:false});return;}
+    const panelOpen=chrome.sidePanel.open({tabId:sender.tab.id}).catch(()=>undefined);
+    startReview(message.fields,panelOpen).then(()=>sendResponse({ok:true})).catch(()=>sendResponse({ok:false}));return true;
   }
-  if (message?.type === 'CLEAR_DRIVER_REVIEW' && extensionPage(sender)) {
-    chrome.storage.session.remove(REVIEW_KEY).then(() => sendResponse({ cleared: true }));
-    return true;
+  if(message?.type==='GET_DRIVER_REVIEW'&&extensionPage(sender)){
+    chrome.storage.session.get(REVIEW_KEY).then(stored=>{
+      const review=stored[REVIEW_KEY];sendResponse(review&&Date.now()-review.createdAt<=TOKEN_TTL_MS?review:null);
+    }).catch(()=>sendResponse(null));return true;
   }
-  if (message?.type === 'OPEN_INVOICE_TAB' && extensionPage(sender)) {
-    const fields = validFields(message.fields);
-    if (!fields) {
-      sendResponse({ opened: false, error: 'کد ملی ده‌رقمی معتبر وارد کنید.' });
-      return;
-    }
-    let createdTabId;
-    (async () => {
-      const tab = await chrome.tabs.create({ url: 'about:blank', active: true });
-      createdTabId = tab.id;
-      await chrome.storage.session.set({
-        [FLOW_PREFIX + tab.id]: { fields, createdAt: Date.now() }
-      });
-      await chrome.storage.session.remove(REVIEW_KEY);
-      await chrome.tabs.update(tab.id, { url: SODORYAR_ORIGIN + '/?page=invoices' });
-      sendResponse({ opened: true, tabId: tab.id });
-    })().catch(async () => {
-      if (Number.isInteger(createdTabId)) {
-        await chrome.storage.session.remove(FLOW_PREFIX + createdTabId).catch(() => undefined);
-        await chrome.tabs.remove(createdTabId).catch(() => undefined);
-      }
-      sendResponse({ opened: false, error: 'بازکردن تب صدوریار ناموفق بود. دوباره تلاش کنید.' });
-    });
-    return true;
+  if(message?.type==='CLEAR_DRIVER_REVIEW'&&extensionPage(sender)){
+    chrome.storage.session.remove(REVIEW_KEY).then(()=>sendResponse({cleared:true}));return true;
   }
-  if (message?.type === 'GET_INVOICE_FLOW' && Number.isInteger(sender.tab?.id)) {
-    let allowedPage = false;
-    try {
-      const current = new URL(sender.url || '');
-      allowedPage = current.origin === SODORYAR_ORIGIN && current.searchParams.get('page') === 'invoices';
-    } catch { /* Invalid sender URL: deny. */ }
-    if (!allowedPage) {
-      sendResponse(null);
-      return;
-    }
-    const key = FLOW_PREFIX + sender.tab.id;
-    chrome.storage.session.get(key).then(async stored => {
-      const flow = stored[key];
-      await chrome.storage.session.remove(key);
-      sendResponse(flow && Date.now() - flow.createdAt <= FLOW_TTL_MS ? flow.fields : null);
-    }).catch(() => sendResponse(null));
-    return true;
+  if(message?.type==='GET_EXTENSION_TOKEN'&&extensionPage(sender)){
+    chrome.storage.session.get(TOKEN_KEY).then(stored=>{
+      const token=stored[TOKEN_KEY];if(!token||Date.now()>=token.expiresAt){chrome.storage.session.remove(TOKEN_KEY);sendResponse(null);return;}sendResponse(token);
+    }).catch(()=>sendResponse(null));return true;
   }
-  if (message?.type === 'CANCEL_INVOICE_FLOW' && Number.isInteger(sender.tab?.id)) {
-    chrome.storage.session.remove(FLOW_PREFIX + sender.tab.id).then(() => sendResponse({ cleared: true }));
-    return true;
+  if(message?.type==='SET_EXTENSION_TOKEN'&&extensionPage(sender)){
+    const token=String(message.token||'');const expiresIn=Math.max(0,Math.min(1800,Number(message.expiresIn)||0));
+    if(!/^[a-f0-9]{64}$/.test(token)||!expiresIn){sendResponse({saved:false});return;}
+    chrome.storage.session.set({[TOKEN_KEY]:{token,expiresAt:Date.now()+expiresIn*1000,user:message.user||null}}).then(()=>sendResponse({saved:true}));return true;
   }
-});
-
-chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
-  const key = FLOW_PREFIX + tabId;
-  const stored = await chrome.storage.session.get(key);
-  const flow = stored[key];
-  if (!flow) return;
-  if (Date.now() - flow.createdAt > FLOW_TTL_MS) {
-    await chrome.storage.session.remove(key);
-    return;
+  if(message?.type==='CLEAR_EXTENSION_TOKEN'&&extensionPage(sender)){
+    chrome.storage.session.remove(TOKEN_KEY).then(()=>sendResponse({cleared:true}));return true;
   }
-  const urlText = changeInfo.url || tab.url || '';
-  let current;
-  try { current = new URL(urlText); } catch { return; }
-  if (current.origin !== SODORYAR_ORIGIN) {
-    if (urlText !== 'about:blank') await chrome.storage.session.remove(key);
-    return;
-  }
-  const page = current.searchParams.get('page');
-  if (page === 'login' || page === 'invoices') return;
-  if (page === 'dashboard' || !page) {
-    await chrome.tabs.update(tabId, { url: SODORYAR_ORIGIN + '/?page=invoices' });
-    return;
-  }
-  await chrome.storage.session.remove(key);
-});
-
-chrome.tabs.onRemoved.addListener(tabId => {
-  chrome.storage.session.remove(FLOW_PREFIX + tabId);
 });

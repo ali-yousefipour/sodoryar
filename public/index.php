@@ -36,6 +36,7 @@ require __DIR__ . '/_private/src/modules.php';
 require __DIR__ . '/_private/src/photos.php';
 require __DIR__ . '/_private/src/reporting.php';
 require __DIR__ . '/_private/src/invoice_payments.php';
+require __DIR__ . '/_private/src/extension_invoice_api.php';
 require __DIR__ . '/_private/src/invoice_revisions.php';
 require __DIR__ . '/_private/src/bank_reconciliation.php';
 require __DIR__ . '/_private/src/invoice_numbers.php';
@@ -86,8 +87,9 @@ function archive_ready(string $table): bool {
 }
 
 $page = (string) ($_GET['page'] ?? 'dashboard');
-$valid = ['registry_reference','correspondence','sms_center','sms_reports','sms_settings','registry_import','expense_reports','expense_attachment','expenses','branches','branch_users','bank_accounts','login','logout','dashboard','companies','users','roles','customers','driver_account','payment_receipt','services','service_rate_history','invoices','invoice_manager','cashbox','periods','finance_health','reports','finance_center','receipt','bills','pos','commissions','templates','settings','activity','profile','driver_lookup','global_search','dashboard_detail','service_rate_quotes','user_preferences','user_photo','my_photo','template_logo'];
+$valid = ['extension_api','registry_reference','correspondence','sms_center','sms_reports','sms_settings','registry_import','expense_reports','expense_attachment','expenses','branches','branch_users','bank_accounts','login','logout','dashboard','companies','users','roles','customers','driver_account','payment_receipt','services','service_rate_history','invoices','invoice_manager','cashbox','periods','finance_health','reports','finance_center','receipt','bills','pos','commissions','templates','settings','activity','profile','driver_lookup','global_search','dashboard_detail','service_rate_quotes','user_preferences','user_photo','my_photo','template_logo'];
 if (!in_array($page, $valid, true)) { http_response_code(404); exit('صفحه پیدا نشد'); }
+if ($page==='extension_api') sodoryar_extension_api_handle();
 if ($page==='user_photo') {
     if ($_SERVER['REQUEST_METHOD']!=='GET') { http_response_code(405); exit; }
     serve_profile_photo((int)($_GET['id']??0));
