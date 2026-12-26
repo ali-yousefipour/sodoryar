@@ -8,6 +8,10 @@ const TAXI_ORIGIN='https://taxirani.mashhad.ir';
 const API='https://taxiranico.ir/?page=extension_api&op=';
 const API_ORIGIN='https://taxiranico.ir/*';
 const API_METHODS={challenge:'GET',login:'POST',logout:'POST',bootstrap:'POST',catalog:'POST',lookup:'POST',preview:'POST',create:'POST'};
+const UPDATE_API='https://api.github.com/repos/ali-yousefipour/sodoryar/releases/latest';
+const UPDATE_STATUS_KEY='taxiranico-extension-update-status-v1';
+const UPDATE_ALARM='taxiranico-daily-update-check';
+const UPDATE_INTERVAL_MS=24*60*60*1000;
 chrome.storage.session.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
 
 function extensionPage(sender){return sender.id===chrome.runtime.id&&typeof sender.url==='string'&&sender.url.startsWith(chrome.runtime.getURL('/'));}
@@ -29,9 +33,40 @@ async function openInvoiceWindow(){
   if(Number.isInteger(invoiceWindowId)){
     try{await chrome.windows.get(invoiceWindowId);await chrome.windows.update(invoiceWindowId,{focused:true});return;}catch{}
   }
-  const created=await chrome.windows.create({url:chrome.runtime.getURL('panel.html?surface=modal'),type:'popup',width:620,height:860,focused:true});
+  const created=await chrome.windows.create({url:chrome.runtime.getURL('panel.html?surface=modal'),type:'popup',width:780,height:900,focused:true});
   if(Number.isInteger(created?.id))await chrome.storage.session.set({invoiceWindowId:created.id});
 }
+
+function versionParts(value){
+  const match=String(value||'').trim().match(/^v?(\d+)\.(\d+)\.(\d+)$/i);
+  return match?match.slice(1).map(Number):null;
+}
+function compareVersions(left,right){
+  const a=versionParts(left),b=versionParts(right);if(!a||!b)return null;
+  for(let i=0;i<3;i++){if(a[i]!==b[i])return a[i]>b[i]?1:-1;}
+  return 0;
+}
+async function checkForExtensionUpdate(force=false){
+  const stored=await chrome.storage.local.get(UPDATE_STATUS_KEY),previous=stored[UPDATE_STATUS_KEY];
+  if(!force&&previous&&Number.isFinite(previous.checkedAt)&&Date.now()-previous.checkedAt<UPDATE_INTERVAL_MS)return previous;
+  try{
+    const response=await fetch(UPDATE_API,{headers:{Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},cache:'no-store',credentials:'omit',redirect:'error'});
+    if(!response.ok)throw new Error(`GitHub HTTP ${response.status}`);
+    const release=await response.json(),latestVersion=String(release?.tag_name||'').replace(/^taxiranico-extension-v/i,'');
+    const comparison=compareVersions(latestVersion,chrome.runtime.getManifest().version);
+    if(comparison===null)throw new Error('GitHub release tag is not a stable extension version');
+    const status={checkedAt:Date.now(),currentVersion:chrome.runtime.getManifest().version,latestVersion,available:comparison>0,
+      downloadUrl:'https://github.com/ali-yousefipour/sodoryar/releases/latest/download/taxiranico-extension-latest.msi'};
+    await chrome.storage.local.set({[UPDATE_STATUS_KEY]:status});return status;
+  }catch{
+    const status={...(previous||{}),checkedAt:Date.now(),currentVersion:chrome.runtime.getManifest().version,available:previous?.available===true};
+    await chrome.storage.local.set({[UPDATE_STATUS_KEY]:status});return status;
+  }
+}
+function scheduleUpdateCheck(){chrome.alarms.create(UPDATE_ALARM,{delayInMinutes:1440,periodInMinutes:1440});}
+chrome.runtime.onInstalled.addListener(()=>{scheduleUpdateCheck();void checkForExtensionUpdate(true);});
+chrome.runtime.onStartup.addListener(()=>{scheduleUpdateCheck();void checkForExtensionUpdate(false);});
+chrome.alarms.onAlarm.addListener(alarm=>{if(alarm?.name===UPDATE_ALARM)void checkForExtensionUpdate(true);});
 
 chrome.action.onClicked.addListener(async tab=>{
   let trusted=false;try{trusted=!!tab.url&&new URL(tab.url).origin===TAXI_ORIGIN;}catch{}
@@ -44,6 +79,9 @@ chrome.action.onClicked.addListener(async tab=>{
 });
 
 chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
+  if(message?.type==='GET_EXTENSION_UPDATE_STATUS'&&extensionPage(sender)){
+    checkForExtensionUpdate(false).then(sendResponse).catch(()=>sendResponse(null));return true;
+  }
   if(message?.type==='SODORYAR_API_REQUEST'&&extensionPage(sender)){
     const op=String(message.op||''),method=API_METHODS[op];
     if(!method||method!==message.method){sendResponse({networkError:false,status:400,data:{error:'درخواست افزونه معتبر نیست.'}});return;}

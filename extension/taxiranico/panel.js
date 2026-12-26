@@ -190,10 +190,21 @@ async function loadInvoiceView(tokenData){
 }
 async function initialize(){
   setInvoiceDate(SodoryarJalali.todayIso());
+  void loadUpdateNotice();
   state.review=await chrome.runtime.sendMessage({type:'GET_DRIVER_REVIEW'});
   const tokenData=await chrome.runtime.sendMessage({type:'GET_EXTENSION_TOKEN'});
   if(tokenData)await loadInvoiceView(tokenData);else showLogin('');
 }
+async function loadUpdateNotice(){
+  try{
+    const update=await chrome.runtime.sendMessage({type:'GET_EXTENSION_UPDATE_STATUS'});
+    if(!update?.available||!update.latestVersion)return;
+    $('updateMessage').textContent=`نسخهٔ ${update.latestVersion} منتشر شده است. برای نصب، دریافت‌کننده را دانلود و اجرا کنید؛ سپس راهنمای نصب را دنبال کنید.`;
+    $('updateDownload').href=update.downloadUrl||'https://github.com/ali-yousefipour/sodoryar/releases/latest/download/taxiranico-extension-latest.msi';
+    $('updateBanner').hidden=false;
+  }catch{}
+}
+$('dismissUpdate').addEventListener('click',()=>{$('updateBanner').hidden=true;});
 
 loginForm.addEventListener('submit',async event=>{
   event.preventDefault();if(!challengeId){showLoginStatus('بررسی امنیتی آماده نیست؛ ابتدا تازه‌سازی کنید.',true);return;}

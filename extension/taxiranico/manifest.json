@@ -2,16 +2,18 @@
   "manifest_version": 3,
   "minimum_chrome_version": "116",
   "name": "صدوریار برای سامانه تاکسیرانی",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "صدور فاکتور صدوریار از سامانه جامع تاکسیرانی مشهد",
   "permissions": [
     "activeTab",
     "scripting",
     "windows",
-    "storage"
+    "storage",
+    "alarms"
   ],
   "host_permissions": [
-    "https://taxirani.mashhad.ir/*"
+    "https://taxirani.mashhad.ir/*",
+    "https://api.github.com/*"
   ],
   "optional_host_permissions": [
     "https://taxiranico.ir/*"
