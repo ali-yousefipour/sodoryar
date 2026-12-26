@@ -11,8 +11,9 @@ const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 
 test('MV3 extension is limited to the approved taxi source and SodorYar origins',()=>{
   assert.equal(manifest.manifest_version,3);
-  assert.equal(manifest.version,'0.4.0');
-  assert.deepEqual(manifest.host_permissions,['https://taxiranico.ir/*','https://taxirani.mashhad.ir/*']);
+  assert.equal(manifest.version,'0.4.6');
+  assert.deepEqual(manifest.host_permissions,['https://taxirani.mashhad.ir/*']);
+  assert.deepEqual(manifest.optional_host_permissions,['https://taxiranico.ir/*']);
   assert.deepEqual(manifest.content_scripts[0].matches,['https://taxirani.mashhad.ir/*']);
   assert.deepEqual([...manifest.permissions].sort(),['activeTab','scripting','sidePanel','storage']);
   assert.equal(manifest.minimum_chrome_version,'116');
@@ -32,7 +33,7 @@ test('taxi driver fields are read only in the explicit invoice-button click hand
   const document={documentElement:{},querySelector:()=>null,querySelectorAll:selector=>{
     if(selector.includes('input:')){readCount++;return fields;}
     return [requestButton];
-  },createElement:()=>({className:'',style:{cssText:''},setAttribute(){},addEventListener(type,fn){this.handler=fn;},textContent:'',disabled:false})};
+  },createElement:()=>({className:'',style:{cssText:''},dataset:{},setAttribute(){},addEventListener(type,fn){this.handler=fn;},textContent:'',disabled:false})};
   const context={document,MutationObserver:class{observe(){}},getComputedStyle:()=>({visibility:'visible'}),
     chrome:{runtime:{sendMessage:async message=>{sent=message;return {ok:true};}}}};
   vm.runInNewContext(source,context);
@@ -45,14 +46,39 @@ test('taxi driver fields are read only in the explicit invoice-button click hand
   assert.equal(JSON.stringify(sent).includes('5555555555'),false,'unrelated data must not be transferred');
 });
 
+test('a stale taxi page gives a safe refresh hint after extension context invalidation',async()=>{
+  const source=read('taxi-invoice-button.js');
+  const requestButton={innerText:'درخواست جدید',textContent:'درخواست جدید',className:'action',offsetWidth:30,offsetHeight:20,
+    getClientRects:()=>[{}],getAttribute:()=>null,insertAdjacentElement:(where,node)=>{installed=node;}};
+  let installed=null;
+  const document={documentElement:{},querySelector:()=>null,querySelectorAll:selector=>selector.includes('input:')?[]:[requestButton],
+    createElement:()=>({className:'',style:{cssText:''},dataset:{},attributes:{},setAttribute(name,value){this.attributes[name]=value;},addEventListener(type,fn){this.handler=fn;},textContent:'',disabled:false})};
+  const context={document,MutationObserver:class{observe(){}},getComputedStyle:()=>({visibility:'visible'}),
+    chrome:{runtime:{sendMessage(){throw new Error('Extension context invalidated.');}}}};
+  vm.runInNewContext(source,context);
+  await assert.doesNotReject(installed.handler());
+  assert.equal(installed.textContent,'صفحه را تازه کنید');
+  assert.equal(installed.dataset.contextInvalidated,'true');
+  assert.equal(installed.disabled,true,'stale button should stop sending repeated messages until page refresh');
+  assert.match(installed.attributes['aria-label'],/صفحهٔ تاکسیرانی را تازه کنید/);
+});
+
 test('extension keeps auth and temporary driver data in session memory and never reads browser cookies',()=>{
   const worker=read('service-worker.js');const panel=read('panel.js');
   assert.match(worker,/chrome\.storage\.session/);
   assert.match(worker,/sender\.url[\s\S]*TAXI_ORIGIN/);
   assert.match(worker,/chrome\.sidePanel\.open/);
   assert.doesNotMatch(worker,/storage\.(local|sync)|chrome\.cookies/);
-  assert.match(panel,/credentials:'omit'/);
-  assert.match(panel,/Authorization='Bearer '/);
+  assert.match(worker,/SODORYAR_API_REQUEST/);
+  assert.match(worker,/credentials:'omit'/);
+  assert.match(worker,/chrome\.permissions\.contains/);
+  assert.match(panel,/chrome\.permissions\.request/);
+  assert.match(panel,/در حال آزمون ارتباط امن با صدوریار/);
+  assert.match(panel,/networkCode/);
+  assert.match(worker,/API_METHODS/);
+  assert.match(worker,/headers\['Content-Type'\]='text\/plain;charset=UTF-8'/);
+  assert.match(worker,/body\.extensionToken=token/);
+  assert.doesNotMatch(worker,/headers\.Authorization/);
   assert.doesNotMatch(panel,/storage\.(local|sync)|chrome\.cookies/);
   assert.match(panel,/addEventListener\('click',async\(\)=>\{/);
   assert.match(panel,/request\('create'/,'invoice creation is initiated by the final user confirmation button');
@@ -61,6 +87,8 @@ test('extension keeps auth and temporary driver data in session memory and never
 test('invoice API enforces login, tenant, permission, current tariff, branch and idempotent final creation',()=>{
   const api=fs.readFileSync(path.join(__dirname,'..','src','extension_invoice_api.php'),'utf8');
   assert.match(api,/password_verify\(\$password/);
+  assert.match(api,/\$input\['extensionToken'\]/);
+  assert.match(api,/function extension_api_bootstrap\(\): never \{[\s\S]*?REQUEST_METHOD[\s\S]*?'POST'/);
   assert.match(api,/extension_api_pow_valid/);
   assert.match(api,/difficulty/);
   assert.match(api,/login_is_limited/);
@@ -97,6 +125,63 @@ test('login uses proof of work instead of a trivially solvable arithmetic answer
   assert.ok(solved);
   const digest=require('node:crypto').createHash('sha256').update(`${'a'.repeat(64)}:${solved.counter}`).digest('hex');
   assert.match(digest,/^0{4}[0-3]/,'the solved counter must meet the server difficulty');
+});
+
+test('side panel explains automatic challenge state and exposes accessible form feedback',()=>{
+  const html=read('panel.html');const panel=read('panel.js');const css=read('panel.css');
+  assert.match(html,/autocomplete="username"/);
+  assert.match(html,/autocomplete="current-password"/);
+  assert.match(html,/نیازی به واردکردن پاسخ نیست/);
+  assert.match(panel,/بررسی راننده/);
+  assert.match(panel,/showChallengeStatus\(message,error=false\)/);
+  assert.match(panel,/aria-busy/);
+  assert.match(panel,/driverStatus'\)\.dataset\.error='true';showStatus\(''\);if\(error\.permissionRequired\)/,'driver lookup errors should remain beside the lookup control and expose permission help when needed');
+  assert.match(panel,/پس از Reload افزونه، صفحهٔ تاکسیرانی و پنل را هم تازه کنید/);
+  assert.match(panel,/SodoryarJalali\.parse/);
+  assert.match(read('panel.html'),/تقویم شمسی/);
+  assert.match(read('panel.html'),/id="grantApiAccess"/);
+  assert.doesNotMatch(read('panel.html'),/id="invoiceDate" type="date"/);
+  assert.match(read('panel.html'),/releases\/latest\/download\/taxiranico-extension-0\.4\.6\.zip/);
+  assert.match(read('panel.html'),/دانلود مستقیم افزونه/);
+  assert.match(css,/position:\s*sticky/);
+  assert.match(css,/min-height:\s*44px/);
+  assert.match(css,/prefers-reduced-motion:\s*reduce/);
+});
+
+test('Jalali calendar converts Persian dates to the ISO Gregorian dates required by the invoice API',()=>{
+  const context={Intl,Date,globalThis:{}};
+  vm.runInNewContext(read('jalali-calendar.js'),context);
+  const jalali=context.globalThis.SodoryarJalali;
+  assert.equal(jalali.formatIso('2024-03-20'),'۱۴۰۳/۰۱/۰۱');
+  assert.equal(jalali.parse('۱۴۰۳/۰۱/۰۱'),'2024-03-20');
+  assert.equal(jalali.parse('۱۴۰۴/۰۱/۰۱'),'2025-03-21');
+  assert.equal(jalali.parse('1405/01/01'),'2026-03-21');
+  assert.equal(jalali.todayIso(new Date('2024-03-20T20:30:00Z')),'2024-03-21','today should follow the Tehran timezone');
+  assert.equal(jalali.todayIso(new Date('2026-12-26T16:11:48Z')),'2026-12-26','today must reflect the current Tehran date');
+  assert.equal(jalali.formatIso(jalali.todayIso(new Date('2026-12-26T16:11:48Z'))),'۱۴۰۵/۱۰/۰۵');
+  assert.equal(jalali.monthLength(1403,12),30);
+  assert.throws(()=>jalali.parse('۱۴۰۳/۱۳/۰۱'));
+  assert.throws(()=>jalali.parse('۱۴۰۳/۱۲/۳۰۱'));
+});
+
+test('service worker limits API proxy calls to extension pages and distinguishes HTTP from network failures',async()=>{
+  const worker=read('service-worker.js');let onMessage=null,lastFetch=null,fetchMode='http',apiPermission=true;
+  const chrome={runtime:{id:'test-extension',getURL:path=>`chrome-extension://test-extension${path}`,onMessage:{addListener:fn=>{onMessage=fn;}}},permissions:{contains:async()=>apiPermission},storage:{session:{setAccessLevel:async()=>{}},onChanged:{addListener(){}}},action:{onClicked:{addListener(){}}},sidePanel:{}};
+  const context={chrome,importScripts(){context.SodoryarSourceParser={};},fetch:async(url,options)=>{lastFetch={url,options};if(fetchMode==='network')throw new Error('network');return {status:401,json:async()=>({error:'expired'})};}};
+  vm.runInNewContext(worker,context,{timeout:1000});
+  const sender={id:'test-extension',url:'chrome-extension://test-extension/panel.html'};
+  const invoke=(message,from=sender)=>new Promise(resolve=>{assert.equal(onMessage(message,from,resolve),true);});
+  const http=await invoke({type:'SODORYAR_API_REQUEST',op:'lookup',method:'POST',body:{nationalCode:'0000000000'},token:'a'.repeat(64)});
+  assert.equal(http.status,401);assert.equal(http.networkError,false);assert.equal(lastFetch.options.credentials,'omit');assert.equal(lastFetch.options.headers['Content-Type'],'text/plain;charset=UTF-8');assert.equal(JSON.parse(lastFetch.options.body).extensionToken,'a'.repeat(64));
+  fetchMode='network';const network=await invoke({type:'SODORYAR_API_REQUEST',op:'lookup',method:'POST',body:{},token:'a'.repeat(64)});
+  assert.equal(network.networkError,true);assert.equal(network.status,0);
+  apiPermission=false;const permission=await invoke({type:'SODORYAR_API_REQUEST',op:'challenge',method:'GET',body:null,token:null});
+  assert.equal(permission.permissionMissing,true);assert.equal(lastFetch.options.method,'POST','a withheld host permission must be detected before fetch');
+  apiPermission=true;
+  const rejected=await invoke({type:'SODORYAR_API_REQUEST',op:'create',method:'GET',body:null,token:'a'.repeat(64)});
+  assert.equal(rejected.status,400);
+  await new Promise(resolve=>{onMessage({type:'SODORYAR_API_REQUEST',op:'challenge',method:'GET',body:null,token:null},{id:'untrusted',url:'https://example.com'},resolve);setTimeout(resolve,10);}).then(()=>{});
+  assert.equal(lastFetch.options.method,'POST','messages from an untrusted page must not start another API request');
 });
 
 test('side panel does not submit without the explicit final registration click',()=>{

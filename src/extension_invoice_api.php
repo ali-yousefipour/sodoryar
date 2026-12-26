@@ -11,11 +11,14 @@ function extension_api_reply(array $body,int $status=200): never {
     exit;
 }
 function extension_api_input(): array {
+    static $cached=null;
+    if(is_array($cached))return $cached;
     $raw=file_get_contents('php://input');
     if(!is_string($raw)||strlen($raw)>65536)throw new RuntimeException('درخواست بیش از اندازه بزرگ است.');
     $data=json_decode($raw,true,32,JSON_THROW_ON_ERROR);
     if(!is_array($data))throw new RuntimeException('ساختار درخواست معتبر نیست.');
-    return $data;
+    $cached=$data;
+    return $cached;
 }
 function extension_api_ip_key(): string { return login_ip_key(); }
 function extension_api_challenge(): never {
@@ -82,10 +85,17 @@ function extension_api_login(array $input): never {
 }
 function extension_api_bearer(): array {
     $header=(string)($_SERVER['HTTP_AUTHORIZATION']??'');
-    if(!preg_match('/^Bearer ([a-f0-9]{64})$/D',$header,$m))extension_api_reply(['error'=>'نشست افزونه منقضی است؛ دوباره وارد شوید.'],401);
+    $plain='';
+    if(preg_match('/^Bearer ([a-f0-9]{64})$/D',$header,$m))$plain=$m[1];
+    else {
+        try{$input=extension_api_input();}catch(Throwable){$input=[];}
+        $candidate=$input['extensionToken']??'';
+        if(is_string($candidate)&&preg_match('/^[a-f0-9]{64}$/D',$candidate))$plain=$candidate;
+    }
+    if($plain==='')extension_api_reply(['error'=>'نشست افزونه منقضی است؛ دوباره وارد شوید.'],401);
     $versioned=auth_version_ready();
     $versionSelect=$versioned?',u.auth_version AS current_version':'';
-    $row=query('SELECT t.token_hash,t.user_id,t.company_id,t.auth_version,t.expires_at,u.full_name,u.role,u.is_active,u.company_id AS actual_company'.$versionSelect.',c.is_active AS company_active FROM extension_access_tokens t JOIN users u ON u.id=t.user_id AND u.company_id=t.company_id JOIN companies c ON c.id=t.company_id WHERE t.token_hash=? AND t.revoked_at IS NULL AND t.expires_at>NOW() LIMIT 1',[hash('sha256',$m[1])])->fetch();
+    $row=query('SELECT t.token_hash,t.user_id,t.company_id,t.auth_version,t.expires_at,u.full_name,u.role,u.is_active,u.company_id AS actual_company'.$versionSelect.',c.is_active AS company_active FROM extension_access_tokens t JOIN users u ON u.id=t.user_id AND u.company_id=t.company_id JOIN companies c ON c.id=t.company_id WHERE t.token_hash=? AND t.revoked_at IS NULL AND t.expires_at>NOW() LIMIT 1',[hash('sha256',$plain)])->fetch();
     if(!$row||!(int)$row['is_active']||!(int)$row['company_active']||(int)$row['actual_company']!==(int)$row['company_id']||($versioned&&(int)$row['auth_version']!==(int)$row['current_version']))
         extension_api_reply(['error'=>'نشست افزونه منقضی یا لغو شده است؛ دوباره وارد شوید.'],401);
     extension_api_ephemeral_actor($row);
@@ -103,7 +113,7 @@ function extension_api_limit_driver_lookup(string $tokenHash): void {
         extension_api_reply(['error'=>'تعداد بررسی راننده زیاد است؛ یک دقیقه دیگر تلاش کنید.'],429);
 }
 function extension_api_bootstrap(): never {
-    if(($_SERVER['REQUEST_METHOD']??'GET')!=='GET')extension_api_reply(['error'=>'روش درخواست مجاز نیست.'],405);
+    if(($_SERVER['REQUEST_METHOD']??'')!=='POST')extension_api_reply(['error'=>'روش درخواست مجاز نیست.'],405);
     [$tenant,$actor]=extension_api_context();$date=date('Y-m-d');
     $branches=branches_ready()?branch_choices($tenant,$actor):[];
     $terminals=branches_ready()
@@ -217,8 +227,8 @@ function sodoryar_extension_api_handle(): never {
         if($op==='login')extension_api_login(extension_api_input());
         if($op==='logout'){
             if(($_SERVER['REQUEST_METHOD']??'')!=='POST')extension_api_reply(['error'=>'روش درخواست مجاز نیست.'],405);
-            extension_api_bearer();$header=(string)($_SERVER['HTTP_AUTHORIZATION']??'');preg_match('/^Bearer ([a-f0-9]{64})$/D',$header,$m);
-            query('UPDATE extension_access_tokens SET revoked_at=NOW() WHERE token_hash=?',[hash('sha256',$m[1])]);audit('extension.logout');extension_api_reply(['loggedOut'=>true]);
+            $actor=extension_api_bearer();
+            query('UPDATE extension_access_tokens SET revoked_at=NOW() WHERE token_hash=?',[$actor['token_hash']]);audit('extension.logout');extension_api_reply(['loggedOut'=>true]);
         }
         if($op==='bootstrap')extension_api_bootstrap();
         [$tenant,$actor,$tokenHash]=extension_api_context();
