@@ -487,6 +487,9 @@ function render_report_filters(string $page, array $filter, bool $invoice=true):
     foreach($users as $u) echo '<option value="'.e($u['id']).'"'.($filter['user_id']===(string)$u['id']?' selected':'').'>'.e($u['full_name']).'</option>';
     echo '</select></label>';
     if ($invoice) {
+        if (can('users.manage') && (!function_exists('branches_ready') || !branches_ready())) {
+            echo '<p class="alert wide" role="status">فیلتر شعبه تا اجرای مهاجرت دیتابیس ۰۲۴ فعال نمی‌شود؛ گزارش کل شرکت همچنان در دسترس است.</p>';
+        }
         render_branch_report_select((int)tenant_id(),$filter['branch_id']??'');
         render_payment_resource_filters((int)tenant_id(),$filter);
         echo '<label>نوع پرداخت<select name="payment_type"><option value="">همه</option><option value="cash"'.($filter['payment_type']==='cash'?' selected':'').'>نقدی</option><option value="pos"'.($filter['payment_type']==='pos'?' selected':'').'>کارتخوان</option></select></label>';
