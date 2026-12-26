@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="fa" dir="rtl">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>صدور فاکتور | صدوریار</title><link rel="stylesheet" href="panel.css"><script src="source-parser.js" defer></script><script src="panel.js" defer></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>صدور فاکتور | صدوریار</title><link rel="stylesheet" href="panel.css"><script src="source-parser.js" defer></script><script src="jalali-calendar.js" defer></script><script src="panel.js" defer></script></head>
 <body>
 <main>
-  <header class="top"><div><p class="eyebrow">افزونهٔ رسمی صدوریار</p><h1>صدور فاکتور</h1></div><button id="openSodoryar" class="quiet" type="button">ورود به صدوریار</button></header>
+  <header class="top"><div><p class="eyebrow">افزونهٔ رسمی صدوریار · نسخهٔ ۰٫۴٫۳</p><h1>صدور فاکتور</h1></div><div class="top-actions"><a class="quiet update-link" href="https://github.com/ali-yousefipour/sodoryar/releases" target="_blank" rel="noopener noreferrer">به‌روزرسانی افزونه</a><button id="openSodoryar" class="quiet" type="button">ورود به صدوریار</button></div></header>
   <section id="loginView" aria-labelledby="loginTitle" hidden>
     <h2 id="loginTitle">ورود به حساب صدوریار</h2><p class="muted">اطلاعات ورود فقط برای احراز هویت به صدوریار فرستاده می‌شود و در افزونه ذخیره نمی‌شود.</p>
     <form id="loginForm" autocomplete="on" aria-busy="false">
@@ -31,7 +31,8 @@
           <label for="mobile">شماره همراه<input id="mobile" type="tel" inputmode="tel" maxlength="15" autocomplete="off"></label>
         </div>
         <div id="branchWrap" hidden><label for="branch">شعبهٔ صدور</label><select id="branch" required></select></div>
-        <label for="invoiceDate">تاریخ فاکتور</label><input id="invoiceDate" type="date" required>
+        <label id="invoiceDateLabel">تاریخ فاکتور (شمسی)</label><input id="invoiceDate" type="hidden" required><div class="jalali-date-control"><input id="invoiceDateText" inputmode="numeric" autocomplete="off" placeholder="۱۴۰۵/۰۱/۰۱" aria-labelledby="invoiceDateLabel" aria-describedby="dateHelp" required><button id="calendarToggle" class="secondary" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="jalaliCalendar">تقویم</button></div><small id="dateHelp" class="muted">تاریخ شمسی را وارد کنید یا از تقویم انتخاب کنید.</small>
+        <section id="jalaliCalendar" class="jalali-calendar" role="dialog" aria-label="تقویم شمسی" hidden><div class="calendar-head"><button id="calendarPrev" class="secondary" type="button" aria-label="ماه قبل">‹</button><strong id="calendarTitle"></strong><button id="calendarNext" class="secondary" type="button" aria-label="ماه بعد">›</button></div><div id="calendarGrid" class="calendar-grid" role="grid" aria-label="روزهای ماه"></div><button id="calendarToday" class="quiet calendar-today" type="button">امروز</button></section>
       </section>
       <section class="stage" data-stage="1" hidden aria-labelledby="serviceHeading">
         <h2 id="serviceHeading">انتخاب خدمات</h2><p class="muted">تعرفه‌های جاری از صدوریار دریافت شده و هنگام ثبت دوباره بررسی می‌شوند.</p>

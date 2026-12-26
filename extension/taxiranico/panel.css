@@ -9,7 +9,7 @@
 * { box-sizing: border-box; }
 body { min-width: 280px; margin: 0; }
 main { width: min(100%, 620px); margin-inline: auto; padding: 14px 12px 24px; }
-.top, .session, .actions, .inline, .challenge { display: flex; align-items: center; gap: 8px; }
+.top, .session, .actions, .inline, .challenge, .top-actions, .jalali-date-control { display: flex; align-items: center; gap: 8px; }
 .top {
   position: sticky;
   top: 0;
@@ -68,6 +68,7 @@ button:disabled { opacity: .62; cursor: wait; }
 .secondary, .quiet { border-color: #948ba2; background: #fff; color: #342550; }
 .secondary:hover:not(:disabled), .quiet:hover:not(:disabled) { border-color: #6d5b8d; background: #f2eff7; color: #342550; }
 .quiet { padding: 8px 10px; font-size: 12px; }
+.update-link { display: inline-flex; min-height: 44px; align-items: center; text-decoration: none; }
 .actions { justify-content: flex-end; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid #e5dfed; }
 .actions button { min-width: 92px; }
 .actions #createButton { min-width: 160px; }
@@ -78,6 +79,18 @@ button:disabled { opacity: .62; cursor: wait; }
 .inline > :first-child { flex: 1; min-width: 0; }
 .inline button { flex: none; }
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.jalali-date-control input { min-width: 0; flex: 1; direction: ltr; text-align: right; }
+.jalali-date-control button { flex: none; }
+.jalali-calendar { margin-top: 6px; padding: 10px; border: 1px solid #d9d1e6; border-radius: 9px; background: #fff; box-shadow: 0 5px 18px rgb(36 29 52 / 12%); }
+.calendar-head { display: grid; grid-template-columns: 44px minmax(0,1fr) 44px; align-items: center; gap: 8px; margin-bottom: 8px; text-align: center; }
+.calendar-head strong { font-size: 14px; }
+.calendar-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 3px; }
+.weekday, .calendar-blank { display: grid; min-height: 34px; place-items: center; color: #5e566a; font-size: 12px; }
+.calendar-day { min-width: 0; min-height: 40px; padding: 4px; border-color: #e5dfed; background: #fff; color: #241d34; font-size: 12px; }
+.calendar-day:hover:not(:disabled), .calendar-day[aria-pressed=true] { border-color: #4b348d; background: #eee9fa; color: #342550; }
+.calendar-day.is-today { box-shadow: inset 0 0 0 1px #8a6800; }
+.calendar-day:disabled { opacity: .38; cursor: not-allowed; }
+.calendar-today { width: 100%; margin-top: 8px; }
 .check { display: flex; align-items: center; gap: 8px; font-weight: 500; }
 .check input { width: 20px; min-height: 20px; flex: none; }
 .service-list { display: grid; gap: 6px; max-height: 38vh; overflow: auto; }
@@ -130,6 +143,10 @@ summary { display: flex; min-height: 44px; align-items: center; font-weight: 700
   #steps span { display: flex; min-height: 44px; align-items: center; justify-content: center; padding-inline: 2px; font-size: 12px; line-height: 1.35; }
   .inline { align-items: stretch; flex-direction: column; }
   .inline button { width: 100%; }
+  .top { align-items: flex-start; }
+  .top-actions { align-items: stretch; flex-direction: column; }
+  .top-actions > * { justify-content: center; }
+  .jalali-date-control { align-items: stretch; }
   .preview-row { grid-template-columns: 1fr; gap: 2px; }
   .challenge { align-items: stretch; }
 }
