@@ -2,8 +2,7 @@
   "manifest_version": 3,
   "minimum_chrome_version": "116",
   "name": "صدوریار برای سامانه تاکسیرانی",
-  "version": "0.6.4",
-  "description": "صدور فاکتور صدوریار از سامانه جامع تاکسیرانی مشهد",
+  "version": "0.6.4",`n  "description": "صدور فاکتور صدوریار از سامانه جامع تاکسیرانی مشهد و آگاهی از نسخه‌های تازهٔ افزونه"
   "permissions": [
     "activeTab",
     "scripting",
