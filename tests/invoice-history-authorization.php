@@ -6,7 +6,7 @@ declare(strict_types=1);
  * without executing index.php, session initialization, or real database requests.
  */
 $source=(string)file_get_contents(__DIR__.'/../public/index.php');
-$marker='function render_invoices(int $tenant, int $limit): void {';
+$marker='function render_invoices(int $tenant, int $limit, bool $dashboard=false): void {';
 $start=strpos($source,$marker);
 if ($start===false) throw new RuntimeException('Invoice history renderer missing.');
 $function=substr($source,$start);
