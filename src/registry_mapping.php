@@ -140,6 +140,19 @@ function registry_mapping_confirm(string $kind,array $input):array{
     unset($_SESSION['registry_mapping_stage']);
     return ['stage_token'=>$s['stage_token'],'kind'=>$kind,'token'=>$p['token'],'context'=>$p['context'],'expires'=>$p['expires']];
 }
+/** Resolve the known report layout automatically; fixed-layout imports never ask users to map columns. */
+function registry_mapping_auto_confirm(string $kind):array{
+    $stage=registry_mapping_current($kind);
+    if(!$stage)throw new RuntimeException('مرحله پردازش فایل منقضی شده است؛ فایل را دوباره بارگذاری کنید.');
+    $map=registry_mapping_suggest($kind,$stage['header']);
+    $missing=array_values(array_filter(registry_mapping_required($kind),static fn($field)=>!array_key_exists($field,$map)));
+    if($missing){
+        $labels=registry_mapping_fields($kind);
+        throw new RuntimeException('ساختار ثابت فایل با گزارش مورد انتظار تطبیق ندارد. ستون‌های پیدا نشده: '.implode('،',array_map(static fn($field)=>$labels[$field]??$field,$missing)).'. فایل گزارش اصلی را بارگذاری کنید.');
+    }
+    if(count(array_unique(array_values($map)))!==count($map))throw new RuntimeException('ساختار ستون‌های فایل با قالب ثابت تطبیق ندارد؛ فایل گزارش اصلی را بارگذاری کنید.');
+    return registry_mapping_confirm($kind,['mapping_token'=>$stage['token'],'mapping'=>$map]);
+}
 function registry_mapping_preview_current(?array $ref,string $kind):?array{
     if(!$ref||($ref['kind']??null)!==$kind||!is_string($ref['stage_token']??null)||!preg_match('/^[a-f0-9]{48}$/D',$ref['stage_token'])||!is_string($ref['token']??null)||!preg_match('/^[a-f0-9]{48}$/D',$ref['token'])||($ref['expires']??0)<time())return null;
     $ctx=registry_import_context();if(($ref['context']??null)!==$ctx)return null;

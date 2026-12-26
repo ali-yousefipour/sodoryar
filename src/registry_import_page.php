@@ -57,8 +57,8 @@ function registry_import_export(): void {
 function registry_import_kinds():array {
     return ['drivers'=>'بانک اطلاعات تاکسیرانان']+REGISTRY_REFERENCE_LABELS;
 }
-function registry_import_stepper(int $current):void {
-    $steps=['انتخاب بانک و فایل','تطبیق ستون‌ها','اعتبارسنجی','پیش‌نمایش تغییرات','تأیید نهایی','نتیجه پردازش'];
+function registry_import_stepper(int $current,bool $automaticColumns=false):void {
+    $steps=['انتخاب بانک و فایل',$automaticColumns?'تشخیص خودکار ستون‌ها':'تطبیق ستون‌ها','اعتبارسنجی','پیش‌نمایش تغییرات','تأیید نهایی','نتیجه پردازش'];
     echo '<nav class="sy-import-progress" aria-label="مراحل ورود اطلاعات"><ol>';
     foreach($steps as $index=>$label){$number=$index+1;$state=$number===$current?'current':($number<$current?'complete':'upcoming');echo '<li class="sy-import-step is-'.e($state).'"'.($number===$current?' aria-current="step"':'').'><span class="sy-import-step__number">'.e(fa_digits((string)$number)).'</span><span class="sy-import-step__label">'.e($label).'</span></li>';}
     echo '</ol></nav>';
