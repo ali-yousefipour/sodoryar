@@ -11,7 +11,7 @@ const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 
 test('MV3 extension is limited to the approved taxi source and SodorYar origins',()=>{
   assert.equal(manifest.manifest_version,3);
-  assert.equal(manifest.version,'0.4.1');
+  assert.equal(manifest.version,'0.4.2');
   assert.deepEqual(manifest.host_permissions,['https://taxiranico.ir/*','https://taxirani.mashhad.ir/*']);
   assert.deepEqual(manifest.content_scripts[0].matches,['https://taxirani.mashhad.ir/*']);
   assert.deepEqual([...manifest.permissions].sort(),['activeTab','scripting','sidePanel','storage']);
@@ -32,7 +32,7 @@ test('taxi driver fields are read only in the explicit invoice-button click hand
   const document={documentElement:{},querySelector:()=>null,querySelectorAll:selector=>{
     if(selector.includes('input:')){readCount++;return fields;}
     return [requestButton];
-  },createElement:()=>({className:'',style:{cssText:''},setAttribute(){},addEventListener(type,fn){this.handler=fn;},textContent:'',disabled:false})};
+  },createElement:()=>({className:'',style:{cssText:''},dataset:{},setAttribute(){},addEventListener(type,fn){this.handler=fn;},textContent:'',disabled:false})};
   const context={document,MutationObserver:class{observe(){}},getComputedStyle:()=>({visibility:'visible'}),
     chrome:{runtime:{sendMessage:async message=>{sent=message;return {ok:true};}}}};
   vm.runInNewContext(source,context);
@@ -43,6 +43,23 @@ test('taxi driver fields are read only in the explicit invoice-button click hand
   assert.ok(readCount>0);
   assert.deepEqual(JSON.parse(JSON.stringify(sent)),{type:'START_INVOICE_FROM_TAXI',fields:{nationalCode:'۱۰۰۰۰۰۰۰۰۱',firstName:'راننده',lastName:'آزمایشی',driverName:'راننده آزمایشی'}});
   assert.equal(JSON.stringify(sent).includes('5555555555'),false,'unrelated data must not be transferred');
+});
+
+test('a stale taxi page gives a safe refresh hint after extension context invalidation',async()=>{
+  const source=read('taxi-invoice-button.js');
+  const requestButton={innerText:'درخواست جدید',textContent:'درخواست جدید',className:'action',offsetWidth:30,offsetHeight:20,
+    getClientRects:()=>[{}],getAttribute:()=>null,insertAdjacentElement:(where,node)=>{installed=node;}};
+  let installed=null;
+  const document={documentElement:{},querySelector:()=>null,querySelectorAll:selector=>selector.includes('input:')?[]:[requestButton],
+    createElement:()=>({className:'',style:{cssText:''},dataset:{},attributes:{},setAttribute(name,value){this.attributes[name]=value;},addEventListener(type,fn){this.handler=fn;},textContent:'',disabled:false})};
+  const context={document,MutationObserver:class{observe(){}},getComputedStyle:()=>({visibility:'visible'}),
+    chrome:{runtime:{sendMessage(){throw new Error('Extension context invalidated.');}}}};
+  vm.runInNewContext(source,context);
+  await assert.doesNotReject(installed.handler());
+  assert.equal(installed.textContent,'صفحه را تازه کنید');
+  assert.equal(installed.dataset.contextInvalidated,'true');
+  assert.equal(installed.disabled,true,'stale button should stop sending repeated messages until page refresh');
+  assert.match(installed.attributes['aria-label'],/صفحهٔ تاکسیرانی را تازه کنید/);
 });
 
 test('extension keeps auth and temporary driver data in session memory and never reads browser cookies',()=>{
@@ -108,6 +125,7 @@ test('side panel explains automatic challenge state and exposes accessible form 
   assert.match(panel,/showChallengeStatus\(message,error=false\)/);
   assert.match(panel,/aria-busy/);
   assert.match(panel,/showStatus\(''\);return false;/,'driver lookup errors should remain beside the lookup control instead of repeating below the wizard');
+  assert.match(panel,/صفحهٔ تاکسیرانی را تازه و پنل را دوباره باز کنید/);
   assert.match(css,/position:\s*sticky/);
   assert.match(css,/min-height:\s*44px/);
   assert.match(css,/prefers-reduced-motion:\s*reduce/);
