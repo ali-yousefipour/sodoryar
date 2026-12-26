@@ -2,38 +2,110 @@ name: Publish Taxiranico Chrome extension installer
 
 on:
   push:
-    tags:
-      - 'taxiranico-extension-v*'
+    branches: [main]
+    paths:
+      - 'extension/taxiranico/**'
+      - 'setup/**'
+      - '!setup/artifacts/**'
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+    paths:
+      - 'extension/taxiranico/**'
+      - 'setup/**'
+      - '!setup/artifacts/**'
+  workflow_dispatch:
 
 permissions:
   contents: write
+  pull-requests: write
+
+concurrency:
+  group: taxiranico-extension-release
+  cancel-in-progress: false
 
 jobs:
-  package:
+  enable-auto-merge:
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Queue extension pull request for squash auto-merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge "$PR_URL" --auto --squash
+
+  release:
+    if: github.event_name != 'pull_request_target' && github.actor != 'github-actions[bot]'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ github.token }}
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: |
             6.0.x
             8.0.x
-      - name: Check extension tag and manifest versions
+      - name: Select next patch release and synchronize the manifest
+        id: version
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $tagVersion = $env:GITHUB_REF_NAME -replace '^taxiranico-extension-v', ''
-          $manifestVersion = (Get-Content extension/taxiranico/manifest.json -Raw | ConvertFrom-Json).version
-          if ($tagVersion -ne $manifestVersion) { throw "Tag $tagVersion does not match manifest $manifestVersion" }
+          $ErrorActionPreference = 'Stop'
+          $manifestPath = 'extension/taxiranico/manifest.json'
+          $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
+          $currentVersion = [version]$manifest.version
+          $latestVersion = [version]'0.0.0'
+          try {
+            $latest = Invoke-RestMethod -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases/latest" -Headers @{ Accept = 'application/vnd.github+json'; 'User-Agent' = 'Sodoryar-Extension-Release' }
+            if ($latest.tag_name -match '^taxiranico-extension-v(\d+\.\d+\.\d+)$') { $latestVersion = [version]$Matches[1] }
+          } catch {
+            Write-Host 'No published extension release found; keeping the manifest version.'
+          }
+          if ($currentVersion -le $latestVersion) {
+            $releaseVersion = [version]::new($latestVersion.Major, $latestVersion.Minor, $latestVersion.Build + 1)
+          } else {
+            $releaseVersion = $currentVersion
+          }
+          $versionText = $releaseVersion.ToString(3)
+          $tag = "taxiranico-extension-v$versionText"
+          "version=$versionText" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          if ($manifest.version -ne $versionText) {
+            $manifest.version = $versionText
+            $json = $manifest | ConvertTo-Json -Depth 20
+            [IO.File]::WriteAllText((Resolve-Path $manifestPath), $json + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add $manifestPath
+            git commit -m "chore(extension): release v$versionText"
+            git push origin HEAD:main
+          }
+          $existingTag = git ls-remote --tags origin "refs/tags/$tag"
+          if (-not $existingTag) {
+            git tag -a $tag -m "Taxiranico Chrome extension v$versionText"
+            git push origin "refs/tags/$tag"
+          }
       - name: Build MSI installer
         shell: pwsh
         run: ./setup/build-installer.ps1
       - name: Create stable download alias
         shell: pwsh
-        run: Copy-Item "setup/artifacts/taxiranico-extension-$($env:GITHUB_REF_NAME -replace '^taxiranico-extension-v','').msi" setup/artifacts/taxiranico-extension-latest.msi
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: Copy-Item "setup/artifacts/taxiranico-extension-$env:RELEASE_VERSION.msi" setup/artifacts/taxiranico-extension-latest.msi
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
         shell: pwsh
         run: |
-          $version = $env:GITHUB_REF_NAME -replace '^taxiranico-extension-v', ''
-          gh release create $env:GITHUB_REF_NAME "setup/artifacts/taxiranico-extension-$version.msi" setup/artifacts/taxiranico-extension-latest.msi --title "افزونهٔ تاکسیرانی $version" --generate-notes
+          gh release create $env:RELEASE_TAG "setup/artifacts/taxiranico-extension-$env:RELEASE_VERSION.msi" setup/artifacts/taxiranico-extension-latest.msi --title "افزونهٔ تاکسیرانی $env:RELEASE_VERSION" --generate-notes
