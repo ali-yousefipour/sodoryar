@@ -104,7 +104,7 @@ function registry_import_upload_hub():void {
 }
 function render_registry_import(): void {
     require_permission('imports.view');
-    echo '<section class="card sy-module-heading"><div><h1>مرکز ورود اطلاعات تاکسیرانی</h1><p class="muted">ورود کنترل‌شدهٔ پروانه‌ها، خودروها و مدارک وابسته از گزارش‌های سامانه جامع تاکسیرانی</p></div></section>';
+    echo '<section class="card sy-module-heading"><div><h1>ورود و به‌روزرسانی اطلاعات</h1><p class="muted">مرکز ورود کنترل‌شدهٔ پروانه‌ها، خودروها و مدارک وابسته از گزارش‌های سامانه جامع تاکسیرانی</p></div></section>';
     if(!registry_import_ready()){echo '<div class="alert error" role="alert">زیرساخت پایگاه داده آماده نیست؛ مهاجرت ۰۳۸ لازم است.</div>';return;}
     registry_mapping_cleanup_expired();
     $mapping=registry_mapping_current('drivers');
