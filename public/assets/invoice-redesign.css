@@ -300,3 +300,33 @@ dialog.app-dialog.invoice-editor-compact[open]{display:flex}
 .invoice-recent-pagination{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;padding:12px 4px 2px;font-size:13px;color:#665d7b}
 .invoice-recent-pagination a{min-height:40px;padding:7px 12px;font-size:13px;border-radius:9px}
 @media(max-width:650px){.invoice-recent-filters{padding:8px}.invoice-recent-filters>span:first-child{flex-basis:100%}.invoice-recent-filters .button-link{flex:1 1 42%}.invoice-recent-count{flex-basis:100%;text-align:center}}
+/* Invoice void confirmation: contained layout, explicit refund choice and always-visible actions. */
+dialog.app-dialog.invoice-void-dialog{box-sizing:border-box;width:min(94vw,640px);max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);padding:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;direction:rtl;color:#292642}
+.invoice-void-form{box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;width:100%;min-width:0;padding:22px}
+.invoice-void-form>*{box-sizing:border-box;min-width:0;max-width:100%}
+.invoice-void-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:13px;border-bottom:1px solid #e8e5ef}
+.invoice-void-heading>div{min-width:0}.invoice-void-heading h2{margin:0;padding:0;border:0;color:#332c56;font-size:19px;line-height:1.6}
+.invoice-void-eyebrow{display:block;margin-bottom:3px;color:#78699b;font-size:11px;font-weight:800}
+.invoice-void-close{flex:0 0 38px;width:38px;min-height:38px;padding:0;font-size:21px;line-height:1}
+.invoice-void-warning{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid #f1d7b6;border-radius:12px;background:#fff8ee;color:#714c23}
+.invoice-void-warning>span{display:grid;place-items:center;flex:0 0 22px;width:22px;height:22px;border-radius:50%;background:#f4dfc4;font-weight:900}
+.invoice-void-warning p,.invoice-void-refund-copy,.invoice-void-refund-note,.invoice-void-refund-fields>p{margin:0;font-size:12px;line-height:1.9;overflow-wrap:anywhere}
+.invoice-void-refund-section{display:grid;gap:10px;min-width:0}
+.invoice-void-refund-toggle{box-sizing:border-box;display:flex!important;align-items:flex-start;gap:11px;width:100%;min-width:0;padding:13px;border:1px solid #ded9eb;border-radius:12px;background:#f8f6fc;cursor:pointer}
+.invoice-void-refund-toggle>input{flex:0 0 18px;width:18px;height:18px;margin:3px 0 0;accent-color:#60459b}
+.invoice-void-refund-toggle>span{display:grid;gap:3px;min-width:0}
+.invoice-void-refund-toggle strong{color:#393052;font-size:13px;line-height:1.7}
+.invoice-void-refund-toggle small,.invoice-void-reason small{color:#716d7b;font-size:11px;font-weight:500;line-height:1.8}
+.invoice-void-refund-fields{display:grid;gap:11px;padding:13px;border:1px solid #e4e0ed;border-radius:12px;background:#fff}
+.invoice-void-refund-list{display:grid;gap:9px;min-width:0}
+.invoice-void-refund-row{display:grid!important;grid-template-columns:minmax(130px,.7fr) minmax(0,1fr);align-items:center;gap:10px;min-width:0;padding:9px 10px;border:1px solid #ece9f1;border-radius:10px;background:#faf9fc}
+.invoice-void-refund-row>span{display:grid;gap:2px;min-width:0;color:#625b72;font-size:11px}
+.invoice-void-refund-row>span strong{color:#342d50;font-size:12px;overflow-wrap:anywhere}
+.invoice-void-refund-row input{box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:42px;padding:8px 10px;font-size:12px}
+.invoice-void-reason{display:grid!important;gap:6px;min-width:0;color:#403957;font-size:12px}
+.invoice-void-reason textarea{box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:88px;resize:vertical;padding:10px 12px;border:1px solid #d5d1df;border-radius:10px;background:#fff;color:#292642;font:inherit;line-height:1.8}
+.invoice-void-actions{position:sticky;bottom:-22px;z-index:2;display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:1px;padding:12px 0 max(0px,env(safe-area-inset-bottom));border-top:1px solid #e8e5ef;background:#fff}
+.invoice-void-actions button{min-height:42px}
+@media(max-width:600px){dialog.app-dialog.invoice-void-dialog{width:calc(100vw - 14px);max-width:calc(100vw - 14px);max-height:calc(100dvh - 14px);border-radius:16px}.invoice-void-form{gap:12px;padding:15px}.invoice-void-warning{padding:10px}.invoice-void-refund-row{grid-template-columns:minmax(0,1fr);gap:7px}.invoice-void-actions{bottom:-15px;display:grid;grid-template-columns:1fr 1fr}.invoice-void-actions button{width:100%;padding-inline:8px;font-size:12px}}
+@media(max-width:360px){.invoice-void-actions{grid-template-columns:1fr}.invoice-void-actions button{min-height:40px}}
+@media(prefers-reduced-motion:reduce){.invoice-void-dialog *{scroll-behavior:auto;transition:none!important}}

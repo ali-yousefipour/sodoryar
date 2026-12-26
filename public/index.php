@@ -1681,12 +1681,12 @@ function render_invoice_edit_dialog(int $tenant,array $invoice,array $payments=[
 function render_invoice_void_refund_fields(array $payments): string {
     $payments=array_values(array_filter($payments,static fn($p)=>($p['refundable']??$p['amount'])>0));
     if(!$payments)return '';
-    $html='<p class="muted">ابطال فاکتور مستقل از بازپرداخت وجه است. بدون انتخاب استرداد، دریافت‌های قبلی در سوابق مالی باقی می‌مانند و هیچ وجهی از صندوق کسر نمی‌شود.</p>';
-    if(!invoice_void_refunds_ready())return $html.'<p class="muted">امکان ثبت استرداد در این نسخه دیتابیس فعال نیست؛ ابطال بدون استرداد مجاز است.</p>';
-    $html.='<label class="choice"><input type="checkbox" name="refund_confirmed" value="1" data-void-refund-toggle> وجه این فاکتور واقعاً مسترد شده است (اختیاری)</label>';
-    $html.='<div data-void-refund-fields hidden><p class="muted">در صورت تأیید استرداد، برای هر دریافت مرجع جداگانه وارد کنید؛ استرداد نقدی از صندوق فعال شعبه کسر می‌شود.</p>';
-    foreach($payments as $p)$html.='<label>مرجع استرداد رسید '.e(fa_digits((string)$p['id'])).' — '.money_toman($p['refundable']??$p['amount']).'<input name="refund_reference['.(int)$p['id'].']" maxlength="120" data-void-refund-reference disabled></label>';
-    return $html.'</div>';
+    $html='<p class="invoice-void-refund-copy">ابطال و بازپرداخت دو ثبت جدا هستند. اگر وجهی واقعاً برنگشته، این گزینه را خاموش بگذارید؛ دریافت اولیه فقط از محاسبات عملیاتی کنار می‌رود.</p>';
+    if(!invoice_void_refunds_ready())return $html.'<p class="invoice-void-refund-note">ثبت استرداد در ساختار فعلی فعال نیست؛ می‌توانید فاکتور را بدون استرداد باطل کنید.</p>';
+    $html.='<label class="invoice-void-refund-toggle"><input type="checkbox" name="refund_confirmed" value="1" data-void-refund-toggle><span><strong>وجه واقعاً به مشتری مسترد شده است</strong><small>اختیاری؛ فقط در صورت انجام واقعی بازپرداخت انتخاب کنید.</small></span></label>';
+    $html.='<div class="invoice-void-refund-fields" data-void-refund-fields hidden><p>برای هر دریافت، مرجع مستقل استرداد را وارد کنید. مبلغ استرداد هر ردیف برابر مانده همان دریافت است.</p><div class="invoice-void-refund-list">';
+    foreach($payments as $p)$html.='<label class="invoice-void-refund-row"><span>رسید '.e(fa_digits((string)$p['id'])).'<strong>'.money_toman($p['refundable']??$p['amount']).'</strong></span><input name="refund_reference['.(int)$p['id'].']" maxlength="120" autocomplete="off" placeholder="شماره پیگیری یا مرجع استرداد" data-void-refund-reference disabled></label>';
+    return $html.'</div></div>';
 }
 function render_invoices(int $tenant, int $limit): void {
     require_permission('invoices.view');
@@ -1755,7 +1755,7 @@ function render_invoices(int $tenant, int $limit): void {
             $voidId='invoiceVoid'.(int)$r['id'];
             if (can('invoices.void') && database_table_exists('invoice_voids')) {
                 echo ' <button type="button" class="small danger" data-dialog-open="'.$voidId.'">ابطال</button>';
-                echo '<dialog class="app-dialog" id="'.$voidId.'"><form class="stack" method="post">'.csrf_field().'<input type="hidden" name="action" value="void"><input type="hidden" name="invoice_id" value="'.(int)$r['id'].'"><h2>ابطال فاکتور</h2><p>این عملیات برگشت‌ناپذیر است. فاکتور و دریافت‌های آن از محاسبات مالی عملیاتی حذف می‌شوند؛ ثبت استرداد واقعی وجه اختیاری و مستقل است.</p>'.render_invoice_void_refund_fields($actualPayments).'<label>دلیل ابطال<textarea name="reason" required minlength="5" maxlength="500"></textarea></label><div class="dialog-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button class="danger">تأیید ابطال</button></div></form></dialog>';
+                echo '<dialog class="app-dialog invoice-void-dialog" id="'.$voidId.'" dir="rtl" aria-labelledby="'.$voidId.'Title"><form class="stack invoice-void-form" method="post">'.csrf_field().'<input type="hidden" name="action" value="void"><input type="hidden" name="invoice_id" value="'.(int)$r['id'].'"><header class="invoice-void-heading"><div><span class="invoice-void-eyebrow">اقدام مالی حساس</span><h2 id="'.$voidId.'Title">ابطال فاکتور</h2></div><button type="button" class="secondary small invoice-void-close" data-dialog-close aria-label="بستن پنجره">×</button></header><div class="invoice-void-warning" role="note"><span aria-hidden="true">!</span><p>این عملیات برگشت‌ناپذیر است. فاکتور از محاسبات مالی عملیاتی کنار گذاشته می‌شود و سابقه آن برای ممیزی باقی می‌ماند.</p></div><section class="invoice-void-refund-section" aria-label="تنظیم بازپرداخت">'.render_invoice_void_refund_fields($actualPayments).'</section><label class="invoice-void-reason">دلیل ابطال<textarea name="reason" required minlength="5" maxlength="500" rows="3" placeholder="دلیل را کوتاه و روشن ثبت کنید…"></textarea><small>بین ۵ تا ۵۰۰ نویسه</small></label><div class="dialog-actions invoice-void-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button class="danger" type="submit">تأیید و ابطال فاکتور</button></div></form></dialog>';
             }
         }
         echo '</td></tr>';
