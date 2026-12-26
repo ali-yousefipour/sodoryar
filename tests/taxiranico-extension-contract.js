@@ -11,11 +11,11 @@ const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 
 test('MV3 extension is limited to the approved taxi source and SodorYar origins',()=>{
   assert.equal(manifest.manifest_version,3);
-  assert.equal(manifest.version,'0.5.0');
-  assert.deepEqual(manifest.host_permissions,['https://taxirani.mashhad.ir/*']);
+  assert.equal(manifest.version,'0.6.0');
+  assert.deepEqual(manifest.host_permissions,['https://taxirani.mashhad.ir/*','https://api.github.com/*']);
   assert.deepEqual(manifest.optional_host_permissions,['https://taxiranico.ir/*']);
   assert.deepEqual(manifest.content_scripts[0].matches,['https://taxirani.mashhad.ir/*']);
-  assert.deepEqual([...manifest.permissions].sort(),['activeTab','scripting','storage','windows']);
+  assert.deepEqual([...manifest.permissions].sort(),['activeTab','alarms','scripting','storage','windows']);
   assert.equal(manifest.side_panel,undefined);
   assert.equal(manifest.minimum_chrome_version,'116');
   assert.ok(manifest.icons?.['128']);
@@ -74,7 +74,10 @@ test('extension keeps auth and temporary driver data in session memory and never
   assert.match(worker,/chrome\.windows\.create/);
   assert.match(worker,/type:'popup'/);
   assert.match(worker,/TimeoutError/);
-  assert.doesNotMatch(worker,/storage\.(local|sync)|chrome\.cookies/);
+  assert.doesNotMatch(panel,/storage\.(local|sync)|chrome\.cookies/);
+  assert.match(worker,/chrome\.storage\.local\.get\(UPDATE_STATUS_KEY/);
+  assert.match(worker,/taxiranico-extension-update-status-v1/);
+  assert.doesNotMatch(worker,/chrome\.storage\.local\.(get|set)\([^)]*(TOKEN_KEY|REVIEW_KEY)/);
   assert.match(worker,/SODORYAR_API_REQUEST/);
   assert.match(worker,/credentials:'omit'/);
   assert.match(worker,/chrome\.permissions\.contains/);
@@ -162,7 +165,13 @@ test('modal invoice window explains automatic challenge state and exposes access
   assert.match(html,/ذخیره و ثبت سند جدید/);
   assert.match(html,/ذخیره و چاپ/);
   assert.match(read('panel.html'),/دانلود نصب‌کنندهٔ افزونه \(MSI\)/);
-  assert.match(css,/box-shadow: 0 18px 48px/);
+  assert.match(css,/grid-template-columns: minmax\(0, 1fr\)/);
+  assert.match(css,/max-width: 380px/);
+  assert.match(css,/min-width: 0/);
+  assert.match(html,/id="updateBanner"/);
+  assert.match(html,/دانلود و به‌روزرسانی/);
+  assert.match(panel,/GET_EXTENSION_UPDATE_STATUS/);
+  assert.match(read('service-worker.js'),/delayInMinutes:1440,periodInMinutes:1440/);
   assert.match(css,/position:\s*sticky/);
   assert.match(css,/min-height:\s*44px/);
   assert.match(css,/prefers-reduced-motion:\s*reduce/);
@@ -221,10 +230,13 @@ test('Jalali calendar converts Persian dates to the ISO Gregorian dates required
 });
 
 test('service worker limits API proxy calls to extension pages and distinguishes HTTP from network failures',async()=>{
-  const worker=read('service-worker.js');let onMessage=null,lastFetch=null,fetchMode='http',apiPermission=true;
-  const chrome={runtime:{id:'test-extension',getURL:path=>`chrome-extension://test-extension${path}`,onMessage:{addListener:fn=>{onMessage=fn;}}},permissions:{contains:async()=>apiPermission},storage:{session:{setAccessLevel:async()=>{},get:async()=>({}),set:async()=>{}},onChanged:{addListener(){}}},windows:{create:async()=>({id:1}),get:async()=>({id:1}),update:async()=>({id:1})},action:{onClicked:{addListener(){}}}};
-  const context={chrome,AbortController,setTimeout,clearTimeout,importScripts(){context.SodoryarSourceParser={};},fetch:async(url,options)=>{lastFetch={url,options};if(fetchMode==='network')throw new Error('network');return {status:401,json:async()=>({error:'expired'})};}};
+  const worker=read('service-worker.js');let onMessage=null,lastFetch=null,fetchMode='http',apiPermission=true;const localStore={};
+  const chrome={runtime:{id:'test-extension',getURL:path=>`chrome-extension://test-extension${path}`,getManifest:()=>({version:'0.6.0'}),onMessage:{addListener:fn=>{onMessage=fn;}},onInstalled:{addListener(){}},onStartup:{addListener(){}}},permissions:{contains:async()=>apiPermission},storage:{session:{setAccessLevel:async()=>{},get:async()=>({}),set:async()=>{}},local:{get:async key=>({[key]:localStore[key]}),set:async value=>Object.assign(localStore,value)},onChanged:{addListener(){}}},alarms:{create(){},onAlarm:{addListener(){}}},windows:{create:async()=>({id:1}),get:async()=>({id:1}),update:async()=>({id:1})},action:{onClicked:{addListener(){}}}};
+  const context={chrome,AbortController,setTimeout,clearTimeout,Date,importScripts(){context.SodoryarSourceParser={};},fetch:async(url,options)=>{lastFetch={url,options};if(url==='https://api.github.com/repos/ali-yousefipour/sodoryar/releases/latest')return {ok:true,json:async()=>({tag_name:'taxiranico-extension-v0.6.1'})};if(fetchMode==='network')throw new Error('network');return {status:401,json:async()=>({error:'expired'})};}};
   vm.runInNewContext(worker,context,{timeout:1000});
+  const update=await context.checkForExtensionUpdate(true);
+  assert.equal(update.available,true);assert.equal(update.latestVersion,'0.6.1');assert.equal(lastFetch.options.credentials,'omit');
+  const updateCached=await context.checkForExtensionUpdate(false);assert.equal(updateCached.latestVersion,'0.6.1');
   const sender={id:'test-extension',url:'chrome-extension://test-extension/panel.html'};
   const invoke=(message,from=sender)=>new Promise(resolve=>{assert.equal(onMessage(message,from,resolve),true);});
   const http=await invoke({type:'SODORYAR_API_REQUEST',op:'lookup',method:'POST',body:{nationalCode:'0000000000'},token:'a'.repeat(64)});
@@ -236,6 +248,7 @@ test('service worker limits API proxy calls to extension pages and distinguishes
   apiPermission=true;
   const rejected=await invoke({type:'SODORYAR_API_REQUEST',op:'create',method:'GET',body:null,token:'a'.repeat(64)});
   assert.equal(rejected.status,400);
+  const updateMessage=await invoke({type:'GET_EXTENSION_UPDATE_STATUS'});assert.equal(updateMessage.available,true);
   await new Promise(resolve=>{onMessage({type:'SODORYAR_API_REQUEST',op:'challenge',method:'GET',body:null,token:null},{id:'untrusted',url:'https://example.com'},resolve);setTimeout(resolve,10);}).then(()=>{});
   assert.equal(lastFetch.options.method,'POST','messages from an untrusted page must not start another API request');
 });
