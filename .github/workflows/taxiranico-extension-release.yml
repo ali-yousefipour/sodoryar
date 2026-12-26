@@ -7,13 +7,12 @@ on:
       - 'extension/taxiranico/**'
       - 'setup/**'
       - '!setup/artifacts/**'
-  pull_request_target:
-    branches: [main]
-    types: [opened, reopened, synchronize, ready_for_review]
-    paths:
-      - 'extension/taxiranico/**'
-      - 'setup/**'
-      - '!setup/artifacts/**'
+  workflow_run:
+    workflows:
+      - PHP syntax check
+      - Taxiranico MSI checks
+      - Deploy Sodoryar to shared Linux host
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -28,25 +27,38 @@ concurrency:
 jobs:
   enable-auto-merge:
     if: >-
-      github.event_name == 'pull_request_target' &&
-      github.event.pull_request.draft == false &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.pull_requests[0] != null &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 65
     steps:
       - name: Wait for extension and repository CI, then request squash merge
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
         run: |
           set -euo pipefail
           required_workflows=("PHP syntax check" "Taxiranico MSI checks" "Deploy Sodoryar to shared Linux host")
+          pr_url="https://github.com/$GITHUB_REPOSITORY/pull/$PR_NUMBER"
           for attempt in $(seq 1 240); do
-            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100")"
+            pr="$(gh pr view "$pr_url" --json state,isDraft,headRefOid)"
+            state="$(jq -r '.state' <<< "$pr")"
+            if [[ "$state" != 'OPEN' ]]; then
+              echo "Pull request is $state; no merge is needed."
+              exit 0
+            fi
+            if [[ "$(jq -r '.isDraft' <<< "$pr")" == true ]]; then
+              echo 'Pull request is still a draft; no merge is attempted.'
+              exit 0
+            fi
+            head_sha="$(jq -r '.headRefOid' <<< "$pr")"
+            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$head_sha&event=pull_request&per_page=100")"
             waiting=false
             for workflow in "${required_workflows[@]}"; do
-              run="$(jq -r --arg name "$workflow" --arg sha "$HEAD_SHA" '[.workflow_runs[] | select(.name == $name and .head_sha == $sha)] | sort_by(.created_at) | last // empty | [.status, .conclusion] | @tsv' <<< "$runs")"
+              run="$(jq -r --arg name "$workflow" --arg sha "$head_sha" '[.workflow_runs[] | select(.name == $name and .head_sha == $sha)] | sort_by(.created_at) | last // empty | [.status, .conclusion] | @tsv' <<< "$runs")"
               if [[ -z "$run" ]]; then waiting=true; break; fi
               IFS=$'\t' read -r state conclusion <<< "$run"
               if [[ "$state" != 'completed' ]]; then waiting=true; break; fi
@@ -56,7 +68,9 @@ jobs:
               fi
             done
             if [[ "$waiting" == false ]]; then
-              gh pr merge "$PR_URL" --squash
+              latest_sha="$(gh pr view "$pr_url" --json headRefOid --jq .headRefOid)"
+              if [[ "$latest_sha" != "$head_sha" ]]; then continue; fi
+              gh pr merge "$pr_url" --squash
               exit 0
             fi
             sleep 15
