@@ -2,13 +2,16 @@
 declare(strict_types=1);
 
 /** Bounded reference-only import; no tenant customer or financial table writes. */
-const REGISTRY_IMPORT_MAX_ROWS = 5000;
+const REGISTRY_IMPORT_MAX_ROWS = 20000;
 const SMS_AUDIENCE_MAX_BYTES = 5242880;
 // Higher limits are explicitly opt-in and remain capped; no unbounded input.
 function registry_import_row_limit():int {
-    $configured=function_exists('config')?config('REGISTRY_IMPORT_MAX_ROWS','5000'):(getenv('REGISTRY_IMPORT_MAX_ROWS')?:'5000');
-    $cap=getenv('SODORYAR_INTEGRATION')==='1'?50000:20000;
+    $configured=function_exists('config')?config('REGISTRY_IMPORT_MAX_ROWS',(string)REGISTRY_IMPORT_MAX_ROWS):(getenv('REGISTRY_IMPORT_MAX_ROWS')?:(string)REGISTRY_IMPORT_MAX_ROWS);
+    $cap=getenv('SODORYAR_INTEGRATION')==='1'?200000:50000;
     return max(5000,min($cap,(int)$configured));
+}
+function registry_import_display_number(int $number):string {
+    return strtr((string)$number,['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
 }
 function registry_import_batch_size():int {
     $configured=function_exists('config')?config('REGISTRY_IMPORT_BATCH_SIZE','100'):(getenv('REGISTRY_IMPORT_BATCH_SIZE')?:'100');
@@ -142,7 +145,9 @@ function registry_import_xlsx(string $path): Generator {
             if($physical==='')$target=$line+1;
             elseif(!preg_match('/^[1-9][0-9]{0,6}$/D',$physical))throw new RuntimeException('شماره ردیف اکسل نامعتبر است.');
             else $target=(int)$physical;
-            if($target<=$line||$target>registry_import_row_limit()+1)throw new RuntimeException('شماره ردیف تکراری، نامرتب یا بیش از حد مجاز است.');
+            if($target<=$line)throw new RuntimeException('شماره ردیف '.$physical.' در فایل اکسل تکراری یا نامرتب است. فایل را در اکسل باز کنید و دوباره ذخیره کنید.');
+            $maxRow=registry_import_row_limit()+1;
+            if($target>$maxRow)throw new RuntimeException('فایل تا ردیف '.$physical.' ادامه دارد؛ سقف فعلی '.registry_import_display_number(registry_import_row_limit()).' ردیف داده است. ردیف‌های خالی انتهای فایل را حذف کنید یا سقف REGISTRY_IMPORT_MAX_ROWS را تنظیم کنید.');
             while(++$line<$target)yield [];
             $row=[];
             foreach($xp->query('/*[local-name()="row"]/*[local-name()="c"]') as $c){

@@ -63,7 +63,8 @@ function registry_mapping_stage(string $kind,array $upload,string $reference):vo
     $date=registry_import_today();
     $header=null;$headerLine=0;$line=0;$dataRows=0;
     foreach($ext==='csv'?registry_import_csv($path):registry_import_xlsx($path) as $row){
-        if(++$line>registry_import_row_limit()+1||count($row)>100)throw new RuntimeException('تعداد ردیف یا ستون بیش از حد مجاز است.');
+        if(++$line>registry_import_row_limit()+1)throw new RuntimeException('فایل بیش از سقف '.registry_import_display_number(registry_import_row_limit()).' ردیف داده دارد. ردیف‌های خالی انتهای فایل را حذف کنید یا سقف REGISTRY_IMPORT_MAX_ROWS را تنظیم کنید.');
+        if(count($row)>100)throw new RuntimeException('تعداد ستون‌های فایل بیش از حد مجاز است.');
         foreach($row as $v){$v=(string)$v;if(!preg_match('//u',$v)||strlen($v)>10000)throw new RuntimeException('محتوای سلول نامعتبر یا طولانی است.');}
         if(!array_filter($row,fn($v)=>trim((string)$v)!=='')){if($header!==null&&$line>$headerLine)$dataRows++;continue;}
         if($header===null){$header=array_map(static fn($v)=>registry_import_text(ltrim((string)$v,"\xEF\xBB\xBF")),$row);$headerLine=$line;continue;}

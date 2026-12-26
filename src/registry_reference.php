@@ -36,7 +36,8 @@ function registry_reference_parse(string $kind,iterable $input,bool $allowEmpty=
     ];
     $rows=[];$errors=[];$map=null;$line=0;$processed=0;$duplicates=0;
     foreach($input as $raw){
-        if(++$line>registry_import_row_limit()+1||count($raw)>100)throw new RuntimeException('تعداد ردیف یا ستون بیش از حد مجاز است.');
+        if(++$line>registry_import_row_limit()+1)throw new RuntimeException('فایل بیش از سقف '.registry_import_display_number(registry_import_row_limit()).' ردیف داده دارد. ردیف‌های خالی انتهای فایل را حذف کنید یا سقف REGISTRY_IMPORT_MAX_ROWS را تنظیم کنید.');
+        if(count($raw)>100)throw new RuntimeException('تعداد ستون‌های فایل بیش از حد مجاز است.');
         if(!array_filter($raw,fn($v)=>trim((string)$v)!==''))continue;
         if($map===null){
             $map=[];
