@@ -1,4 +1,4 @@
-name: Publish Taxiranico Chrome extension
+name: Publish Taxiranico Chrome extension installer
 
 on:
   push:
@@ -10,20 +10,30 @@ permissions:
 
 jobs:
   package:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            6.0.x
+            8.0.x
       - name: Check extension tag and manifest versions
-        shell: bash
+        shell: pwsh
         run: |
-          tag_version="${GITHUB_REF_NAME#taxiranico-extension-v}"
-          manifest_version="$(node -p "require('./extension/taxiranico/manifest.json').version")"
-          test "$tag_version" = "$manifest_version"
-      - name: Build installable ZIP
-        run: cd extension && zip -qr "../taxiranico-extension-${GITHUB_REF_NAME#taxiranico-extension-v}.zip" taxiranico
-      - name: Build stable download alias
-        run: cp "taxiranico-extension-${GITHUB_REF_NAME#taxiranico-extension-v}.zip" taxiranico-extension-latest.zip
+          $tagVersion = $env:GITHUB_REF_NAME -replace '^taxiranico-extension-v', ''
+          $manifestVersion = (Get-Content extension/taxiranico/manifest.json -Raw | ConvertFrom-Json).version
+          if ($tagVersion -ne $manifestVersion) { throw "Tag $tagVersion does not match manifest $manifestVersion" }
+      - name: Build MSI installer
+        shell: pwsh
+        run: ./setup/build-installer.ps1
+      - name: Create stable download alias
+        shell: pwsh
+        run: Copy-Item "setup/artifacts/taxiranico-extension-$($env:GITHUB_REF_NAME -replace '^taxiranico-extension-v','').msi" setup/artifacts/taxiranico-extension-latest.msi
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "taxiranico-extension-${GITHUB_REF_NAME#taxiranico-extension-v}.zip" taxiranico-extension-latest.zip --title "افزونهٔ تاکسیرانی ${GITHUB_REF_NAME#taxiranico-extension-v}" --generate-notes
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME -replace '^taxiranico-extension-v', ''
+          gh release create $env:GITHUB_REF_NAME "setup/artifacts/taxiranico-extension-$version.msi" setup/artifacts/taxiranico-extension-latest.msi --title "افزونهٔ تاکسیرانی $version" --generate-notes

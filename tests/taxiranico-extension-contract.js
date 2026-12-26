@@ -11,7 +11,7 @@ const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 
 test('MV3 extension is limited to the approved taxi source and SodorYar origins',()=>{
   assert.equal(manifest.manifest_version,3);
-  assert.equal(manifest.version,'0.4.8');
+  assert.equal(manifest.version,'0.4.9');
   assert.deepEqual(manifest.host_permissions,['https://taxirani.mashhad.ir/*']);
   assert.deepEqual(manifest.optional_host_permissions,['https://taxiranico.ir/*']);
   assert.deepEqual(manifest.content_scripts[0].matches,['https://taxirani.mashhad.ir/*']);
@@ -147,7 +147,7 @@ test('side panel explains automatic challenge state and exposes accessible form 
   assert.match(read('panel.html'),/تقویم شمسی/);
   assert.match(read('panel.html'),/id="grantApiAccess"/);
   assert.doesNotMatch(read('panel.html'),/id="invoiceDate" type="date"/);
-  assert.match(html,/releases\/latest\/download\/taxiranico-extension-latest\.zip/);
+  assert.match(html,/releases\/latest\/download\/taxiranico-extension-latest\.msi/);
   assert.match(panel,/defaultBranchId/);
   assert.match(panel,/serviceSearch/);
   assert.match(panel,/serviceTotal/);
@@ -157,10 +157,40 @@ test('side panel explains automatic challenge state and exposes accessible form 
   assert.match(html,/icons\/sodoryar\.png/);
   assert.match(html,/ذخیره و ثبت سند جدید/);
   assert.match(html,/ذخیره و چاپ/);
-  assert.match(read('panel.html'),/دانلود مستقیم افزونه/);
+  assert.match(read('panel.html'),/دانلود نصب‌کنندهٔ افزونه \(MSI\)/);
   assert.match(css,/position:\s*sticky/);
   assert.match(css,/min-height:\s*44px/);
   assert.match(css,/prefers-reduced-motion:\s*reduce/);
+});
+
+test('Windows installer copies an unpacked extension to a stable per-user folder and opens the update guide',()=>{
+  const setup=path.join(__dirname,'..','setup');
+  const wix=fs.readFileSync(path.join(setup,'TaxiranicoInstaller.wxs'),'utf8');
+  const project=fs.readFileSync(path.join(setup,'TaxiranicoInstaller.wixproj'),'utf8');
+  const guide=fs.readFileSync(path.join(setup,'InstallerGuide.html'),'utf8');
+  const release=fs.readFileSync(path.join(__dirname,'..','.github','workflows','taxiranico-extension-release.yml'),'utf8');
+  const build=fs.readFileSync(path.join(setup,'build-installer.ps1'),'utf8');
+  assert.match(wix,/Scope="perUser"/);
+  assert.match(wix,/Name="Sodoryar Taxiranico Chrome Extension"/);
+  assert.match(wix,/Open the Persian update guide when setup finishes/);
+  assert.doesNotMatch(wix,/[\u0080-\uFFFF]/,'MSI database strings must remain representable in its ANSI code page');
+  assert.match(wix,/LocalAppDataFolder/);
+  assert.match(wix,/Name="TaxiranicoChromeExtension"/);
+  assert.match(wix,/<RegistryValue Root="HKCU"[^>]+KeyPath="yes"/);
+  assert.match(wix,/<RemoveFolder Id="RemoveExtensionDirectory" Directory="INSTALLFOLDER" On="uninstall"\s*\/>/);
+  assert.doesNotMatch(wix,/<Files Include=/,'per-user components need explicit HKCU registry key paths');
+  assert.doesNotMatch(wix,/<Component Id="[^"]+" Guid="\*"/,'per-user registry-keyed components require stable explicit GUIDs');
+  assert.match(wix,/WixShellExec/);
+  assert.match(wix,/WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT/);
+  assert.match(guide,/chrome:\/\/extensions/);
+  assert.match(guide,/Remove/);
+  assert.match(guide,/Load unpacked/);
+  assert.match(guide,/%LOCALAPPDATA%\\Sodoryar\\TaxiranicoChromeExtension/);
+  assert.match(build,/dotnet build/);
+  assert.match(build,/bin\\x64\\\$Configuration\\taxiranico-extension-installer\.msi/);
+  assert.match(release,/runs-on: windows-latest/);
+  assert.match(release,/taxiranico-extension-latest\.msi/);
+  assert.doesNotMatch(release,/\.zip/);
 });
 
 test('Jalali calendar converts Persian dates to the ISO Gregorian dates required by the invoice API',()=>{

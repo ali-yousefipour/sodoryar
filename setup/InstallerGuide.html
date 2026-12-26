@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>راهنمای به‌روزرسانی افزونهٔ صدوریار</title>
+  <style>
+    :root{font-family:"Segoe UI",Tahoma,sans-serif;color:#211943;background:#f6f4fb;font-synthesis:none}
+    *{box-sizing:border-box}body{margin:0;padding:32px 16px}.card{max-width:720px;margin:auto;background:#fff;border:1px solid #e6e0f2;border-radius:20px;box-shadow:0 12px 40px #31205b12;overflow:hidden}
+    header{padding:26px 30px;background:#4d348d;color:#fff}h1{font-size:23px;margin:0 0 8px}header p{margin:0;line-height:1.9;color:#eee8ff}
+    main{padding:24px 30px}h2{font-size:17px;margin:0 0 14px}ol{padding-right:24px;margin:0;line-height:2.1}li{padding-right:5px;margin:7px 0}.path{display:flex;gap:10px;align-items:center;margin:18px 0;padding:14px;border:1px solid #ded5f0;background:#faf9fd;border-radius:12px;direction:ltr;justify-content:space-between;flex-wrap:wrap}code{font:13px Consolas,monospace;overflow-wrap:anywhere}button,a{font:inherit;border-radius:9px;padding:10px 14px;min-height:42px;border:1px solid #4d348d;background:#fff;color:#40297d;text-decoration:none;cursor:pointer}a.primary{background:#4d348d;color:#fff}button:hover,a:hover{filter:brightness(.96)}:focus-visible{outline:3px solid #d08b00;outline-offset:3px}.note{margin-top:20px;padding:14px 16px;background:#f1eef8;border-right:4px solid #6c55ad;border-radius:8px;line-height:1.9;color:#3b315a}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}@media(max-width:520px){body{padding:12px 8px}header,main{padding:20px}.path{align-items:stretch;flex-direction:column}button{width:100%}}
+  </style>
+</head>
+<body>
+  <article class="card">
+    <header><h1>به‌روزرسانی فایل‌های افزونه انجام شد</h1><p>برای اعمال نسخهٔ جدید در Chrome، افزونهٔ قبلی را حذف و پوشهٔ تازه را دوباره بارگذاری کنید.</p></header>
+    <main>
+      <h2>مراحل در Chrome</h2>
+      <ol>
+        <li>در Chrome نشانی <bdi dir="ltr">chrome://extensions</bdi> را باز کنید و Developer mode را روشن کنید.</li>
+        <li>کارت افزونهٔ قبلی «صدوریار برای سامانه تاکسیرانی» را با گزینهٔ Remove حذف کنید.</li>
+        <li>Load unpacked را بزنید و پوشهٔ نصب زیر را انتخاب کنید.</li>
+        <li>در صورت نمایش درخواست دسترسی، مجوزهای موردنیاز افزونه را تأیید کنید.</li>
+        <li>صفحهٔ تاکسیرانی را تازه کنید؛ اگر پنل باز است آن را ببندید و دوباره باز کنید، سپس وارد صدوریار شوید.</li>
+      </ol>
+      <div class="path"><code id="installPath">%LOCALAPPDATA%\Sodoryar\TaxiranicoChromeExtension</code><button id="copyPath" type="button">کپی مسیر</button></div>
+      <p class="note">این نصب‌کننده فایل‌ها را در پوشهٔ ثابت کاربر قرار می‌دهد. Chrome بارگذاری پوشه را به‌عنوان افزونه جداگانه انجام می‌دهد؛ نصب‌کننده به پوشهٔ داخلی پروفایل Chrome دسترسی نمی‌زند.</p>
+      <div class="actions"><a class="primary" href="chrome://extensions">باز کردن صفحهٔ افزونه‌ها</a></div>
+    </main>
+  </article>
+  <script>
+    document.getElementById('copyPath').addEventListener('click',function(){
+      var path=document.getElementById('installPath').textContent;
+      if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(path).then(function(){this.textContent='کپی شد';}.bind(this)).catch(function(){fallback(path,this);}.bind(this));}
+      else fallback(path,this);
+    });
+    function fallback(path,button){var field=document.createElement('textarea');field.value=path;field.style.position='fixed';field.style.opacity='0';document.body.appendChild(field);field.select();try{document.execCommand('copy');button.textContent='کپی شد';}catch(_){button.textContent='مسیر را دستی انتخاب کنید';}field.remove();}
+  </script>
+</body>
+</html>

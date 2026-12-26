@@ -1,0 +1,114 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="Sodoryar Taxiranico Chrome Extension"
+           Manufacturer="Sodoryar"
+           Version="$(var.ExtensionVersion)"
+           UpgradeCode="6E8C2BD6-69B5-4678-84CF-93D18BBF6309"
+           Scope="perUser">
+    <MajorUpgrade DowngradeErrorMessage="A newer Sodoryar extension version is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="SODORYARFOLDER" Name="Sodoryar">
+        <Directory Id="INSTALLFOLDER" Name="TaxiranicoChromeExtension">
+          <Directory Id="ICONSDIR" Name="icons">
+            <Component Id="ExtensionIcon" Guid="{012DEEE6-55DA-4A84-88A3-99DDB12A30F4}">
+              <File Id="SodoryarPng" Source="$(var.ExtensionRoot)\icons\sodoryar.png" />
+              <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="icon" Type="integer" Value="1" KeyPath="yes" />
+              <RemoveFolder Id="RemoveIconsDirectory" Directory="ICONSDIR" On="uninstall" />
+            </Component>
+          </Directory>
+          <Directory Id="FONTSDIR" Name="fonts">
+            <Component Id="ExtensionFontRegular" Guid="{CE3FF71D-B21E-4CE0-8634-CDAE7527627D}">
+              <File Id="VazirmatnRegular" Source="$(var.ExtensionRoot)\fonts\Vazirmatn-Regular.ttf" />
+              <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="font-regular" Type="integer" Value="1" KeyPath="yes" />
+              <RemoveFolder Id="RemoveFontsDirectory" Directory="FONTSDIR" On="uninstall" />
+            </Component>
+          </Directory>
+          <Component Id="ExtensionFontBold" Guid="{8DAF15FA-5DD2-4F41-8A50-18567006874A}">
+            <File Id="VazirmatnBold" Source="$(var.ExtensionRoot)\fonts\Vazirmatn-Bold.ttf" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="font-bold" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+          <Component Id="ExtensionManifest" Guid="{6E73AEDB-795C-411E-8661-8E92FF397DA9}">
+            <File Id="ExtensionManifestJson" Source="$(var.ExtensionRoot)\manifest.json" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="manifest" Type="integer" Value="1" KeyPath="yes" />
+            <RemoveFolder Id="RemoveExtensionDirectory" Directory="INSTALLFOLDER" On="uninstall" />
+          </Component>
+          <Component Id="ExtensionInvoiceButtonCss" Guid="{5E4F0912-CF3A-476B-B1C5-85C715EDE775}">
+            <File Id="TaxiInvoiceButtonCss" Source="$(var.ExtensionRoot)\taxi-invoice-button.css" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="taxi-invoice-button-css" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+          <Component Id="ExtensionInvoiceButtonJs" Guid="{905BFA3A-0FB3-4A6D-B8C2-1B4DCE368401}">
+            <File Id="TaxiInvoiceButtonJs" Source="$(var.ExtensionRoot)\taxi-invoice-button.js" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="taxi-invoice-button-js" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+          <Component Id="ExtensionSourceParser" Guid="{67386835-C10B-4AF2-8C19-733495E9D9BD}">
+            <File Id="SourceParserJs" Source="$(var.ExtensionRoot)\source-parser.js" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="source-parser" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+          <Component Id="ExtensionServiceWorker" Guid="{3EDFB514-C077-44E5-A791-91F3CF8717C5}">
+            <File Id="ServiceWorkerJs" Source="$(var.ExtensionRoot)\service-worker.js" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="service-worker" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+          <Component Id="ExtensionPowWorker" Guid="{B0792164-7639-4E05-B615-97A9FBB12F14}">
+            <File Id="PowWorkerJs" Source="$(var.ExtensionRoot)\pow-worker.js" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="pow-worker" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+          <Component Id="ExtensionPanelJs" Guid="{9342D6AC-89CB-4DF4-9643-C24C3DBA1B0B}">
+            <File Id="PanelJs" Source="$(var.ExtensionRoot)\panel.js" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="panel-js" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+          <Component Id="ExtensionPanelHtml" Guid="{F7242220-CADB-4B59-8D75-9C8BA3EBFC46}">
+            <File Id="PanelHtml" Source="$(var.ExtensionRoot)\panel.html" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="panel-html" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+          <Component Id="ExtensionPanelCss" Guid="{C326E282-3ED4-4727-A820-2F14556FCD75}">
+            <File Id="PanelCss" Source="$(var.ExtensionRoot)\panel.css" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="panel-css" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+          <Component Id="ExtensionJalaliCalendar" Guid="{B2308677-CD00-45D5-ACF4-5C22909CC2F5}">
+            <File Id="JalaliCalendarJs" Source="$(var.ExtensionRoot)\jalali-calendar.js" />
+            <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="jalali-calendar" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+        </Directory>
+        <Component Id="InstallerGuideComponent" Guid="{130CEE8E-91C4-4CA8-B7C1-95481B92DCEF}">
+          <File Id="SetupGuideHtml" Source="$(var.SetupGuide)" />
+          <RegistryValue Root="HKCU" Key="Software\Sodoryar\TaxiranicoChromeExtension\InstalledFiles" Name="guide" Type="integer" Value="1" KeyPath="yes" />
+          <RemoveFolder Id="RemoveSodoryarDirectory" Directory="SODORYARFOLDER" On="uninstall" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="MainFeature" Title="Taxiranico Chrome Extension" Level="1">
+      <ComponentRef Id="ExtensionIcon" />
+      <ComponentRef Id="ExtensionFontRegular" />
+      <ComponentRef Id="ExtensionFontBold" />
+      <ComponentRef Id="ExtensionManifest" />
+      <ComponentRef Id="ExtensionInvoiceButtonCss" />
+      <ComponentRef Id="ExtensionInvoiceButtonJs" />
+      <ComponentRef Id="ExtensionSourceParser" />
+      <ComponentRef Id="ExtensionServiceWorker" />
+      <ComponentRef Id="ExtensionPowWorker" />
+      <ComponentRef Id="ExtensionPanelJs" />
+      <ComponentRef Id="ExtensionPanelHtml" />
+      <ComponentRef Id="ExtensionPanelCss" />
+      <ComponentRef Id="ExtensionJalaliCalendar" />
+      <ComponentRef Id="InstallerGuideComponent" />
+    </Feature>
+
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open the Persian update guide when setup finishes" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WixShellExecTarget" Value="[#SetupGuideHtml]" />
+    <CustomAction Id="LaunchInstallerGuide"
+                  BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
+                  DllEntry="WixShellExec"
+                  Execute="immediate"
+                  Return="ignore" />
+    <UI>
+      <ui:WixUI Id="WixUI_Minimal" />
+      <Publish Dialog="ExitDialog" Control="Finish" Order="1" Event="DoAction" Value="LaunchInstallerGuide" Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
+    </UI>
+  </Package>
+</Wix>
+
