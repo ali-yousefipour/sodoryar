@@ -159,6 +159,11 @@ test('Jalali calendar converts Persian dates to the ISO Gregorian dates required
   assert.equal(jalali.todayIso(new Date('2024-03-20T20:30:00Z')),'2024-03-21','today should follow the Tehran timezone');
   assert.equal(jalali.todayIso(new Date('2026-12-26T16:11:48Z')),'2026-12-26','today must reflect the current Tehran date');
   assert.equal(jalali.formatIso(jalali.todayIso(new Date('2026-12-26T16:11:48Z'))),'۱۴۰۵/۱۰/۰۵');
+  const panel=read('panel.js');
+  const loadStart=panel.indexOf('async function loadInvoiceView');
+  const dateSetup=panel.indexOf('setInvoiceDate(SodoryarJalali.todayIso())',loadStart);
+  const bootstrap=panel.indexOf("state.business=await request('bootstrap'",loadStart);
+  assert.ok(dateSetup>loadStart&&dateSetup<bootstrap,'visible Jalali invoice date should be initialized before a network bootstrap can fail');
   assert.equal(jalali.monthLength(1403,12),30);
   assert.throws(()=>jalali.parse('۱۴۰۳/۱۳/۰۱'));
   assert.throws(()=>jalali.parse('۱۴۰۳/۱۲/۳۰۱'));
