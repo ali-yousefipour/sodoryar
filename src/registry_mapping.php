@@ -10,7 +10,32 @@ function registry_mapping_required(string $kind):array{
     return match($kind){'drivers'=>['national_code','first_name','last_name'],'vehicles'=>['national_code','vin'],'taxi_license'=>['national_code','expiry_date'],default=>['national_code','vin','expiry_date']};
 }
 function registry_mapping_suggest(string $kind,array $header):array{
-    $map=[];$aliases=['national_code'=>['کدملی','national_id','owner_national_id','کد ملی مالک','کد ملی تاکسیران'],'last_name'=>['نام‌خانوادگی'],'mobile'=>['موبایل','شماره تلفن همراه','تلفن همراه'],'line_area'=>['نام خط','محدوده خط'],'line_code'=>['کد تاکسیران در خط'],'vehicle_plate'=>['شماره پلاک','پلاک'],'plate'=>['vehicle_plate','شماره پلاک','پلاک'],'vin'=>['شناسه خودرو','شماره VIN'],'document_number'=>['شماره پروانه','شماره بیمه نامه','شماره معاینه فنی','operating_code','شماره شناسایی تاکسیران'],'expiry_date'=>['تاریخ اعتبار','تاریخ پایان اعتبار',match($kind){'taxi_license'=>'taxi_lic_expire','operation_license'=>'op_lic_expire','insurance'=>'insurance_expire','inspection'=>'tech_inspection_expire',default=>'expiry_date'}]];
+    $documentAliases=match($kind){
+        'taxi_license'=>['شماره هوشمند','شماره شناسایی تاکسیران'],
+        'operation_license'=>['کد بهره‌برداری','کد بهره برداری','شماره بهره‌برداری','شماره بهره برداری'],
+        'insurance'=>['شماره بیمه','شماره بیمه نامه','شماره بیمه‌نامه'],
+        'inspection'=>['شماره معاینه فنی'],
+        default=>['شماره پروانه']
+    };
+    $expiryAliases=match($kind){
+        'insurance'=>['اعتبار بیمه نامه','اعتبار بیمه‌نامه'],
+        'inspection'=>['اعتبار معاینه فنی'],
+        default=>['تاریخ اعتبار','تاریخ پایان اعتبار']
+    };
+    $map=[];$aliases=[
+        'national_code'=>['کدملی','national_id','owner_national_id','کد ملی مالک','کد ملی تاکسیران'],
+        'last_name'=>['نام‌خانوادگی'],
+        'mobile'=>['موبایل','شماره تلفن همراه','تلفن همراه'],
+        'line_area'=>['نام خط','محدوده خط'],
+        'line_code'=>['کد تاکسیران در خط'],
+        'vehicle_plate'=>['شماره پلاک','پلاک'],
+        'plate'=>['vehicle_plate','شماره پلاک','پلاک'],
+        'vin'=>['شناسه خودرو','شماره VIN','شماره وین','شماره وین خودرو'],
+        'vehicle_model'=>['نوع خودرو','مدل خودرو'],
+        'document_number'=>['شماره پروانه','operating_code',...$documentAliases],
+        'issue_date'=>['تاریخ شروع','تاریخ آغاز','تاریخ سند'],
+        'expiry_date'=>[...$expiryAliases,match($kind){'taxi_license'=>'taxi_lic_expire','operation_license'=>'op_lic_expire','insurance'=>'insurance_expire','inspection'=>'tech_inspection_expire',default=>'expiry_date'}]
+    ];
     foreach(registry_mapping_fields($kind) as $field=>$label){
         $candidates=array_map(fn($x)=>mb_strtolower(registry_import_text($x)),[$field,$label,...($aliases[$field]??[])]);
         foreach($header as $i=>$name)if(in_array(mb_strtolower(registry_import_text(ltrim((string)$name,"\xEF\xBB\xBF"))),$candidates,true)){$map[$field]=$i;break;}
@@ -133,12 +158,12 @@ function registry_mapping_cancel_current():void{
 function registry_mapping_panel(string $kind):bool{
     $s=registry_mapping_current($kind);if(!$s)return false;
     $suggest=registry_mapping_suggest($kind,$s['header']);$required=registry_mapping_required($kind);
-    echo '<section class="card"><h2>۲. تطبیق ستون‌های فایل</h2><p>تعداد ردیف: '.e(fa_digits($s['source_rows']??count($s['rows']??[]))).' — ستون‌های ستاره‌دار الزامی‌اند. انتخاب‌ها را قبل از اعتبارسنجی بررسی کنید.</p><form method="post" class="form-grid">'.csrf_field().'<input type="hidden" name="kind" value="'.e($kind).'"><input type="hidden" name="mapping_token" value="'.e($s['token']).'">';
+    echo '<section class="card sy-import-mapping"><div class="sy-import-mapping__summary"><span class="sy-import-mapping__icon" aria-hidden="true">✓</span><div><h2>۲. تطبیق ستون‌های فایل</h2><p>'.e(fa_digits($s['source_rows']??count($s['rows']??[]))).' ردیف شناسایی شد. ستون‌های ستاره‌دار الزامی‌اند؛ نگاشت خودکار را مرور کنید.</p></div></div><form method="post" class="form-grid" data-import-count="'.(int)($s['source_rows']??count($s['rows']??[])).'" data-import-action="mapping">'.csrf_field().'<input type="hidden" name="kind" value="'.e($kind).'"><input type="hidden" name="mapping_token" value="'.e($s['token']).'">';
     foreach(registry_mapping_fields($kind) as $field=>$label){
         $must=in_array($field,$required,true);echo '<label>'.e($label).($must?' *':'').'<select name="mapping['.e($field).']" '.($must?'required':'').'><option value="">انتخاب نشده</option>';
         foreach($s['header'] as $i=>$h)echo '<option value="'.(int)$i.'" '.(isset($suggest[$field])&&$suggest[$field]===$i?'selected':'').'>'.e(fa_digits($i+1).' — '.mb_substr((string)$h,0,100)).'</option>';
         echo '</select></label>';
     }
-    echo '<div class="wide"><button name="action" value="map_columns">۳. اعتبارسنجی و پیش‌نمایش تغییرات</button> <button name="action" value="cancel" formnovalidate>انصراف</button></div></form></section>';
+    echo '<div class="wide"><button class="sy-import-action-submit" name="action" value="map_columns">۳. اعتبارسنجی و پیش‌نمایش تغییرات</button> <button name="action" value="cancel" formnovalidate>انصراف</button></div><div class="sy-import-loader" data-import-loader hidden role="status" aria-live="polite"><span class="sy-import-loader__spinner" aria-hidden="true"></span><div><strong data-import-loader-title>در حال اعتبارسنجی ردیف‌ها</strong><small data-import-loader-detail></small><progress aria-label="در حال پردازش اطلاعات"></progress></div></div></form></section>';
     return true;
 }

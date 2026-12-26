@@ -7,33 +7,67 @@ document.addEventListener('change', event => {
 
 document.addEventListener('submit', event => {
   const form = event.target;
-  if (!(form instanceof HTMLFormElement) || !form.matches('.sy-import-form')) return;
+  if (!(form instanceof HTMLFormElement) || !form.matches('.sy-import-form, [data-import-action]')) return;
+  if (event.submitter?.value === 'cancel') return;
   if (form.dataset.submitting === 'true') {
     event.preventDefault();
     return;
   }
   form.dataset.submitting = 'true';
-  const button = form.querySelector('.sy-import-submit');
+  form.setAttribute('aria-busy', 'true');
+  const button = event.submitter || form.querySelector('.sy-import-submit, .sy-import-action-submit');
+  const loader = form.querySelector('[data-import-loader]');
+  const title = loader?.querySelector('[data-import-loader-title]');
+  const detail = loader?.querySelector('[data-import-loader-detail]');
+  const progress = loader?.querySelector('[data-import-loader-progress]');
   const status = form.querySelector('.sy-import-feedback');
+  const action = form.dataset.importAction || 'upload';
+  const count = Number(form.dataset.importCount || 0);
+  const persian = value => new Intl.NumberFormat('fa-IR').format(value);
+  if (loader) loader.hidden = false;
+  if (progress) progress.removeAttribute('value');
+  if (title) title.textContent = action === 'mapping' ? 'در حال اعتبارسنجی فایل' : action === 'apply' ? 'در حال ثبت اطلاعات' : 'در حال ارسال و خواندن فایل';
+  if (detail) {
+    detail.textContent = action === 'mapping'
+      ? `${persian(count)} ردیف برای بررسی آماده است.`
+      : action === 'apply'
+        ? `${persian(count)} ردیف جدید یا تغییریافته برای ثبت آماده است.`
+        : 'در حال خواندن فایل و شناسایی تعداد ردیف‌ها؛ شمارش دقیق پس از بررسی فایل نمایش داده می‌شود.';
+  }
   if (button) {
     button.disabled = true;
-    button.textContent = 'در حال ارسال فایل…';
+    if (!button.dataset.importOriginalText) button.dataset.importOriginalText = button.textContent;
+    button.textContent = action === 'mapping' ? 'در حال اعتبارسنجی…' : action === 'apply' ? 'در حال ثبت…' : 'در حال ارسال فایل…';
   }
-  if (status) status.textContent = 'فایل برای اعتبارسنجی امن در حال ارسال است.';
+  if (status) status.textContent = 'فایل برای اعتبارسنجی امن در حال ارسال و خواندن است.';
 });
 
 window.addEventListener('pageshow', () => {
-  document.querySelectorAll('.sy-import-form[data-submitting="true"]').forEach(form => {
+  document.querySelectorAll('.sy-import-form[data-submitting="true"], [data-import-action][data-submitting="true"]').forEach(form => {
     delete form.dataset.submitting;
+    form.removeAttribute('aria-busy');
     const button = form.querySelector('.sy-import-submit');
     const status = form.querySelector('.sy-import-feedback');
+    const loader = form.querySelector('[data-import-loader]');
+    if (loader) loader.hidden = true;
     if (button) {
       button.disabled = false;
-      button.textContent = 'بارگذاری و ادامه';
+      button.textContent = 'بررسی فایل';
     }
+    form.querySelectorAll('[data-import-original-text]').forEach(control => {
+      control.disabled = false;
+      control.textContent = control.dataset.importOriginalText;
+      delete control.dataset.importOriginalText;
+    });
     if (status) status.textContent = '';
   });
 });
+
+if (document.querySelector('[data-import-queue-active="true"]')) {
+  window.setInterval(() => {
+    if (!document.hidden) window.location.reload();
+  }, 3000);
+}
 
 document.querySelectorAll('form').forEach(form => {
   const audienceMode = form.querySelector('[data-sms-audience-mode]');
