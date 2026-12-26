@@ -18,7 +18,7 @@ function closeCalendar(){ $('jalaliCalendar').hidden=true;$('calendarToggle').se
 function renderCalendar(){
   $('calendarTitle').textContent=SodoryarJalali.monthTitle(calendarYear,calendarMonth);const grid=$('calendarGrid');grid.replaceChildren();
   for(const name of SodoryarJalali.weekdays){const cell=document.createElement('span');cell.className='weekday';cell.setAttribute('role','columnheader');cell.textContent=name.slice(0,1);cell.title=name;grid.append(cell);}
-  const first=SodoryarJalali.toIso(calendarYear,calendarMonth,1),offset=SodoryarJalali.weekdayOffset(first),length=SodoryarJalali.monthLength(calendarYear,calendarMonth),today=state.business?.today||'';
+  const first=SodoryarJalali.toIso(calendarYear,calendarMonth,1),offset=SodoryarJalali.weekdayOffset(first),length=SodoryarJalali.monthLength(calendarYear,calendarMonth),today=state.business?.today||SodoryarJalali.todayIso();
   for(let i=0;i<offset;i++){const blank=document.createElement('span');blank.className='calendar-blank';blank.setAttribute('aria-hidden','true');grid.append(blank);}
   for(let day=1;day<=length;day++){const iso=SodoryarJalali.toIso(calendarYear,calendarMonth,day),button=document.createElement('button');button.type='button';button.className='calendar-day';button.setAttribute('role','gridcell');button.textContent=new Intl.NumberFormat('fa-IR').format(day);button.setAttribute('aria-label',`${SodoryarJalali.monthTitle(calendarYear,calendarMonth)} ${new Intl.NumberFormat('fa-IR').format(day)}`);if(iso===$('invoiceDate').value)button.setAttribute('aria-pressed','true');if(iso===today)button.classList.add('is-today');if(today&&iso>today)button.disabled=true;button.addEventListener('click',()=>{setInvoiceDate(iso);closeCalendar();$('invoiceDateText').focus();});grid.append(button);}
 }
@@ -26,7 +26,7 @@ function moveCalendar(amount){calendarMonth+=amount;if(calendarMonth<1){calendar
 async function request(op,{method='GET',body=null,token=state.token}={}){
   let result;try{result=await chrome.runtime.sendMessage({type:'SODORYAR_API_REQUEST',op,method,body,token});}catch{result=null;}
   const action={challenge:'دریافت بررسی امنیتی',login:'ورود',logout:'خروج',bootstrap:'دریافت خدمات و شعب',lookup:'بررسی راننده',preview:'ساخت پیش‌نمایش',create:'ثبت فاکتور'}[op]||'ارسال درخواست';
-  if(!result||result.networkError)throw new Error(`ارتباط امن با سرور صدوریار هنگام «${action}» برقرار نشد. وضعیت اتصال اینترنت و در دسترس بودن taxiranico.ir را بررسی کنید؛ اگر افزونه را تازه بارگذاری کرده‌اید، آن را در chrome://extensions تازه‌سازی و سپس صفحهٔ تاکسیرانی و پنل را دوباره باز کنید.`);
+  if(!result||result.networkError){const reason=result?.networkCode?` کد خطای Chrome: ${result.networkCode}.`:'';throw new Error(`ارتباط امن با سرور صدوریار هنگام «${action}» برقرار نشد.${reason} اتصال اینترنت و در دسترس بودن taxiranico.ir را بررسی کنید؛ پس از Reload افزونه، صفحهٔ تاکسیرانی و پنل را هم تازه کنید.`);}
   if(result.permissionMissing){const error=new Error('دسترسی افزونه به taxiranico.ir در Chrome فعال نیست. برای ادامه، اجازهٔ اتصال به دامنهٔ صدوریار را بدهید.');error.permissionRequired=true;throw error;}
   const data=result.data;
   if(!data){if(result.status===404)throw new Error('API افزونه هنوز روی صدوریار منتشر نشده است؛ مدیر سامانه باید نسخهٔ سرور و مهاجرت ۰۵۹ را نصب کند.');throw new Error(`پاسخ صدوریار قابل خواندن نیست (HTTP ${result.status})؛ نسخهٔ سرور را بررسی کنید.`);}
@@ -127,7 +127,7 @@ function updateStep(){
 }
 function validateStage(){
   if(state.stage===0){
-    try{const invoiceDate=SodoryarJalali.parse($('invoiceDateText').value);if(state.business?.today&&invoiceDate>state.business.today)throw new Error('تاریخ فاکتور نمی‌تواند در آینده باشد.');setInvoiceDate(invoiceDate);$('invoiceDateText').setCustomValidity('');}catch(error){showStatus(error.message,true);$('invoiceDateText').focus();return false;}
+    try{const invoiceDate=SodoryarJalali.parse($('invoiceDateText').value);if(invoiceDate>(state.business?.today||SodoryarJalali.todayIso()))throw new Error('تاریخ فاکتور نمی‌تواند در آینده باشد.');setInvoiceDate(invoiceDate);$('invoiceDateText').setCustomValidity('');}catch(error){showStatus(error.message,true);$('invoiceDateText').focus();return false;}
     if(!SodoryarSourceParser.validIranianNationalCode($('nationalCode').value)){showStatus('کد ملی ده‌رقمی معتبر وارد کنید.',true);$('nationalCode').focus();return false;}
     if(!$('driverName').value.trim()){showStatus('نام و نام خانوادگی راننده را وارد کنید.',true);$('driverName').focus();return false;}
     if(state.business.branchRequired&&!$('branch').value){showStatus('شعبهٔ مجاز صدور را انتخاب کنید.',true);$('branch').focus();return false;}
@@ -160,6 +160,7 @@ async function loadInvoiceView(tokenData){
   }catch(error){showStatus(error.message,true);if(error.permissionRequired)showApiPermissionPrompt(()=>loadInvoiceView(tokenData));}
 }
 async function initialize(){
+  setInvoiceDate(SodoryarJalali.todayIso());
   state.review=await chrome.runtime.sendMessage({type:'GET_DRIVER_REVIEW'});
   const tokenData=await chrome.runtime.sendMessage({type:'GET_EXTENSION_TOKEN'});
   if(tokenData)await loadInvoiceView(tokenData);else showLogin('');
@@ -178,6 +179,12 @@ loginForm.addEventListener('submit',async event=>{
   finally{loginForm.setAttribute('aria-busy','false');$('challenge').setAttribute('aria-busy','false');if(!loginView.hidden){$('loginButton').disabled=!challengeId;$('refreshChallenge').disabled=false;}}
 });
 $('refreshChallenge').addEventListener('click',loadChallenge);
+$('connectionTest').addEventListener('click',async()=>{
+  const button=$('connectionTest'),result=$('connectionStatus');button.disabled=true;button.setAttribute('aria-busy','true');result.textContent='در حال آزمون ارتباط امن با صدوریار…';result.dataset.error='false';
+  try{const challenge=await request('challenge',{token:null});if(!/^[a-f0-9]{64}$/.test(challenge.challenge))throw new Error('پاسخ سرور معتبر نیست.');result.textContent='ارتباط با API صدوریار برقرار است. اگر «بررسی راننده» هنوز خطا می‌دهد، نشست افزونه را خارج و دوباره وارد شوید.';result.dataset.success='true';}
+  catch(error){result.textContent=error.message;result.dataset.error='true';if(error.permissionRequired)showApiPermissionPrompt(()=>$('connectionTest').click());}
+  finally{button.disabled=false;button.setAttribute('aria-busy','false');}
+});
 $('grantApiAccess').addEventListener('click',async()=>{
   const button=$('grantApiAccess');button.disabled=true;
   try{
@@ -189,7 +196,7 @@ $('grantApiAccess').addEventListener('click',async()=>{
 });
 $('calendarToggle').addEventListener('click',()=>{const open=$('jalaliCalendar').hidden;if(open){const input=$('invoiceDateText').value;try{const iso=SodoryarJalali.parse(input);setInvoiceDate(iso);}catch{}renderCalendar();$('jalaliCalendar').hidden=false;$('calendarToggle').setAttribute('aria-expanded','true');$('calendarPrev').focus();}else closeCalendar();});
 $('calendarPrev').addEventListener('click',()=>moveCalendar(-1));$('calendarNext').addEventListener('click',()=>moveCalendar(1));
-$('calendarToday').addEventListener('click',()=>{if(state.business?.today){setInvoiceDate(state.business.today);renderCalendar();closeCalendar();$('invoiceDateText').focus();}});
+$('calendarToday').addEventListener('click',()=>{setInvoiceDate(state.business?.today||SodoryarJalali.todayIso());renderCalendar();closeCalendar();$('invoiceDateText').focus();});
 $('invoiceDateText').addEventListener('change',()=>{try{setInvoiceDate(SodoryarJalali.parse($('invoiceDateText').value));$('invoiceDateText').setCustomValidity('');}catch(error){$('invoiceDateText').setCustomValidity(error.message);$('invoiceDateText').reportValidity();}});
 $('invoiceDateText').addEventListener('blur',()=>{try{setInvoiceDate(SodoryarJalali.parse($('invoiceDateText').value));$('invoiceDateText').setCustomValidity('');}catch{}});
 $('jalaliCalendar').addEventListener('keydown',event=>{if(event.key==='Escape'){closeCalendar();$('calendarToggle').focus();}});

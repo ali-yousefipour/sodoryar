@@ -47,8 +47,8 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
       fetch(API+encodeURIComponent(op),{method,headers,body:message.body==null?undefined:JSON.stringify(message.body),credentials:'omit',cache:'no-store',redirect:'error'})
         .then(async response=>{let data;try{data=await response.json();}catch{return {networkError:false,status:response.status,data:null};}return {networkError:false,status:response.status,data};})
         .then(sendResponse)
-        .catch(()=>sendResponse({networkError:true,status:0,data:null}));
-    }).catch(()=>sendResponse({networkError:true,status:0,data:null}));
+        .catch(error=>sendResponse({networkError:true,networkCode:String(error?.name||'NetworkError'),status:0,data:null}));
+    }).catch(error=>sendResponse({networkError:true,networkCode:String(error?.name||'PermissionCheckError'),status:0,data:null}));
     return true;
   }
   if(message?.type==='START_INVOICE_FROM_TAXI'){

@@ -11,7 +11,7 @@ const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 
 test('MV3 extension is limited to the approved taxi source and SodorYar origins',()=>{
   assert.equal(manifest.manifest_version,3);
-  assert.equal(manifest.version,'0.4.4');
+  assert.equal(manifest.version,'0.4.5');
   assert.deepEqual(manifest.host_permissions,['https://taxirani.mashhad.ir/*']);
   assert.deepEqual(manifest.optional_host_permissions,['https://taxiranico.ir/*']);
   assert.deepEqual(manifest.content_scripts[0].matches,['https://taxirani.mashhad.ir/*']);
@@ -73,6 +73,8 @@ test('extension keeps auth and temporary driver data in session memory and never
   assert.match(worker,/credentials:'omit'/);
   assert.match(worker,/chrome\.permissions\.contains/);
   assert.match(panel,/chrome\.permissions\.request/);
+  assert.match(panel,/در حال آزمون ارتباط امن با صدوریار/);
+  assert.match(panel,/networkCode/);
   assert.match(worker,/API_METHODS/);
   assert.match(worker,/headers\.Authorization='Bearer '/);
   assert.doesNotMatch(panel,/storage\.(local|sync)|chrome\.cookies/);
@@ -130,7 +132,7 @@ test('side panel explains automatic challenge state and exposes accessible form 
   assert.match(panel,/showChallengeStatus\(message,error=false\)/);
   assert.match(panel,/aria-busy/);
   assert.match(panel,/driverStatus'\)\.dataset\.error='true';showStatus\(''\);if\(error\.permissionRequired\)/,'driver lookup errors should remain beside the lookup control and expose permission help when needed');
-  assert.match(panel,/chrome:\/\/extensions تازه‌سازی و سپس صفحهٔ تاکسیرانی و پنل را دوباره باز کنید/);
+  assert.match(panel,/پس از Reload افزونه، صفحهٔ تاکسیرانی و پنل را هم تازه کنید/);
   assert.match(panel,/SodoryarJalali\.parse/);
   assert.match(read('panel.html'),/تقویم شمسی/);
   assert.match(read('panel.html'),/id="grantApiAccess"/);
@@ -149,6 +151,7 @@ test('Jalali calendar converts Persian dates to the ISO Gregorian dates required
   assert.equal(jalali.parse('۱۴۰۳/۰۱/۰۱'),'2024-03-20');
   assert.equal(jalali.parse('۱۴۰۴/۰۱/۰۱'),'2025-03-21');
   assert.equal(jalali.parse('1405/01/01'),'2026-03-21');
+  assert.equal(jalali.todayIso(new Date('2024-03-20T20:30:00Z')),'2024-03-21','today should follow the Tehran timezone');
   assert.equal(jalali.monthLength(1403,12),30);
   assert.throws(()=>jalali.parse('۱۴۰۳/۱۳/۰۱'));
   assert.throws(()=>jalali.parse('۱۴۰۳/۱۲/۳۰۱'));
