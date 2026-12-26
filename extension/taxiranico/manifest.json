@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "minimum_chrome_version": "116",
+  "name": "صدوریار برای سامانه تاکسیرانی",
+  "version": "0.2.0",
+  "description": "انتقال دستی کد ملی راننده به ویزارد فاکتور صدوریار",
+  "permissions": ["activeTab", "scripting", "sidePanel", "storage"],
+  "host_permissions": ["https://taxiranico.ir/*"],
+  "action": { "default_title": "بازبینی راننده و ادامه در صدوریار" },
+  "background": { "service_worker": "service-worker.js" },
+  "side_panel": { "default_path": "panel.html" },
+  "content_scripts": [{
+    "matches": ["https://taxiranico.ir/*"],
+    "js": ["invoice-receiver.js"],
+    "css": ["invoice-receiver.css"],
+    "run_at": "document_idle"
+  }]
+}

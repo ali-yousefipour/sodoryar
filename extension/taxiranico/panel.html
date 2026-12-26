@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>بازبینی اطلاعات راننده | صدوریار</title>
+  <link rel="stylesheet" href="panel.css">
+  <script src="panel.js" defer></script>
+</head>
+<body>
+  <main>
+    <header><p class="eyebrow">انتقال دستی به صدوریار</p><h1>بازبینی راننده</h1></header>
+    <p class="notice" role="note">در صفحه تاکسیرانی، اطلاعات راننده را خودتان انتخاب و سپس آیکن افزونه را بزنید. افزونه فقط همان انتخاب را می‌خواند.</p>
+    <form id="reviewForm" autocomplete="off">
+      <label for="driverName">نام راننده</label>
+      <input id="driverName" name="driverName" maxlength="180" autocomplete="off">
+      <label for="nationalCode">کد ملی</label>
+      <input id="nationalCode" name="nationalCode" inputmode="numeric" dir="ltr" maxlength="10" pattern="[0-9۰-۹٠-٩]{10}" autocomplete="off" aria-describedby="nationalCodeHelp">
+      <small id="nationalCodeHelp">ده رقم را بررسی کنید. رقم‌ها با صفحه‌کلید فارسی هم پذیرفته می‌شوند.</small>
+      <p id="status" role="status" aria-live="polite">نام و کد ملی را بازبینی یا اصلاح کنید.</p>
+      <button type="button" id="clearButton" class="secondary">پاک کردن اطلاعات</button>
+      <button type="button" id="openInvoiceButton">بازکردن ویزارد فاکتور در صدوریار</button>
+    </form>
+    <section class="blocked" aria-labelledby="nextTitle">
+      <h2 id="nextTitle">ورود و ثبت در صفحهٔ اصلی</h2>
+      <p>صدوریار در یک تب عادی باز می‌شود. اگر ورود لازم باشد، با فرم خود صدوریار وارد شوید. ویزارد، نام راننده و مبلغ خدمات را نشان می‌دهد؛ خدمات، شعبه و پرداخت را انتخاب و پیش‌نمایش را بررسی کنید. افزونه فاکتور را ثبت نمی‌کند.</p>
+    </section>
+  </main>
+  <script src="source-parser.js"></script>
+</body>
+</html>

@@ -16,9 +16,10 @@ foreach (["pdo_mysql","mbstring","zip","gd"] as $extension) {
 
 find public src scripts tests integration -type f -name '*.php' -print0 |
   xargs -0 -r -n1 php -l
-for js in public/assets/*.js; do
+for js in public/assets/*.js extension/taxiranico/*.js; do
   node --check "$js"
 done
+node --test tests/taxiranico-extension-*.js
 for test_file in tests/*.php; do
   echo "Running ${test_file}"
   php "$test_file"

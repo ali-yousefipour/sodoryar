@@ -258,7 +258,8 @@ if ($page==='driver_lookup') {
     require_login(); tenant_id();
     if (!can('customers.view') && !can('invoices.create')) { http_response_code(403); exit; }
     header('Content-Type: application/json; charset=utf-8');
-    if ($_SERVER['REQUEST_METHOD']!=='GET') { http_response_code(405); echo json_encode(['error'=>'روش درخواست مجاز نیست.'],JSON_UNESCAPED_UNICODE); exit; }
+    if ($_SERVER['REQUEST_METHOD']!=='POST') { http_response_code(405); echo json_encode(['error'=>'روش درخواست مجاز نیست.'],JSON_UNESCAPED_UNICODE); exit; }
+    verify_csrf();
     // Per-session throttling reduces bulk national-code enumeration without storing extra PII.
     $window=(int)($_SESSION['driver_lookup_window']??0);
     if (time()-$window>=60) { $_SESSION['driver_lookup_window']=time(); $_SESSION['driver_lookup_count']=0; }
@@ -266,14 +267,14 @@ if ($page==='driver_lookup') {
     $_SESSION['driver_lookup_count']=(int)($_SESSION['driver_lookup_count']??0)+1;
     // Invoice autocomplete: only permitted users, prefixes of at least 6 digits,
     // strictly bounded prefix search and a small response. Never expose other-company records.
-    $prefix=ascii_digits(trim((string)($_GET['prefix']??'')));
-    if (isset($_GET['prefix'])) {
+    $prefix=ascii_digits(trim((string)($_POST['prefix']??'')));
+    if (isset($_POST['prefix'])) {
         if (!can('invoices.create')) { http_response_code(403); echo json_encode(['error'=>'دسترسی مجاز نیست.'],JSON_UNESCAPED_UNICODE); exit; }
         if (!valid_driver_lookup_prefix($prefix)) { http_response_code(422); echo json_encode(['error'=>'حداقل شش رقم کد ملی وارد کنید.'],JSON_UNESCAPED_UNICODE); exit; }
         $drivers=query('SELECT national_code,first_name,last_name,line_area,vehicle_plate FROM global_drivers WHERE national_code LIKE ? ORDER BY national_code ASC LIMIT 8',[$prefix.'%'])->fetchAll(PDO::FETCH_ASSOC);
         echo json_encode(['drivers'=>$drivers,'exact'=>strlen($prefix)===10 && count($drivers)===1 && $drivers[0]['national_code']===$prefix],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR); exit;
     }
-    $code=ascii_digits(trim((string)($_GET['national_code']??'')));
+    $code=ascii_digits(trim((string)($_POST['national_code']??'')));
     if (!preg_match('/^[0-9]{10}$/D',$code)) { http_response_code(422); echo json_encode(['error'=>'کد ملی ده‌رقمی وارد کنید.'],JSON_UNESCAPED_UNICODE); exit; }
     $found=query('SELECT national_code,first_name,last_name,line_area,vehicle_plate FROM global_drivers WHERE national_code=?',[$code])->fetch();
     if (!$found) { http_response_code(404); echo json_encode(['error'=>'تاکسیران پیدا نشد.'],JSON_UNESCAPED_UNICODE); exit; }
