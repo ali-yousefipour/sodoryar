@@ -254,8 +254,12 @@ function registry_reference_post(string $action):never {
     elseif($action==='reverse_import'){
         if(($_POST['confirm_reversal']??'')!=='1')throw new RuntimeException('تأیید بازیابی الزامی است.');
         registry_reverse_latest($kind,(int)($_POST['job_id']??0),(string)($_POST['reason']??''));$_SESSION['flash']='بازیابی ثبت شد.';
-    }elseif($action==='preview'){unset($_SESSION['registry_reference_preview']);registry_mapping_stage($kind,$_FILES['registry_file']??[],(string)($_POST['reference_date']??''));}
-    elseif($action==='map_columns')$_SESSION['registry_reference_preview']=registry_mapping_confirm($kind,$_POST);
+    }elseif($action==='preview'){
+        unset($_SESSION['registry_reference_preview']);
+        registry_mapping_stage($kind,$_FILES['registry_file']??[],(string)($_POST['reference_date']??''));
+        $_SESSION['registry_reference_preview']=registry_mapping_auto_confirm($kind);
+    }
+    elseif($action==='map_columns')$_SESSION['registry_reference_preview']=in_array($kind,['vehicles','taxi_license','operation_license'],true)?registry_mapping_auto_confirm($kind):registry_mapping_confirm($kind,$_POST);
     elseif($action==='cancel')registry_mapping_cancel_current();
     elseif($action==='apply'){
         $p=registry_mapping_preview_current($_SESSION['registry_reference_preview']??null,$kind);
@@ -298,10 +302,14 @@ function render_registry_reference():void {
     if(!registry_reference_ready()){echo '<p class="notice" role="alert">مهاجرت ۰۴۲ لازم است.</p>';return;}
     registry_mapping_cleanup_expired();
     $mapping=registry_mapping_current($kind);
+    if($mapping&&in_array($kind,['vehicles','taxi_license','operation_license'],true)){
+        $_SESSION['registry_reference_preview']=registry_mapping_auto_confirm($kind);
+        $mapping=null;
+    }
     $p=registry_mapping_preview_current($_SESSION['registry_reference_preview']??null,$kind);
     if(!$p)unset($_SESSION['registry_reference_preview']);
     $result=registry_import_take_result($kind);
-    if(can('imports.execute')||$result)registry_import_stepper($result?6:($mapping?2:($p?4:1)));
+    if(can('imports.execute')||$result)registry_import_stepper($result?6:($mapping?2:($p?4:1)),in_array($kind,['vehicles','taxi_license','operation_license'],true));
     registry_import_completion_notice($result);
     $last=query('SELECT j.*,c.name company_name,u.full_name actor_name FROM registry_import_state s JOIN registry_import_jobs j ON j.id=s.last_job_id LEFT JOIN companies c ON c.id=j.company_id LEFT JOIN users u ON u.id=j.actor_id WHERE s.dataset=?',[$kind])->fetch();
     echo '<section class="card sy-import-latest"><h2>'.e(REGISTRY_REFERENCE_LABELS[$kind]).'</h2><p class="sy-import-latest__meta"><strong>آخرین ایمپورت موفق:</strong> '.($last?e(jalali_datetime($last['created_at'])):'ثبت نشده').($last?' <span>شرکت: '.e($last['company_name']??'مدیریت کل').'</span><span>کاربر: '.e($last['actor_name']??'—').'</span><span>تاریخ مرجع: '.e(jalali_datetime($last['reference_date'],true)).'</span>':'').'</p>';
