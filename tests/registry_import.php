@@ -75,3 +75,19 @@ try{
     catch(RuntimeException $e){check(str_contains($e->getMessage(),'تکراری یا نامرتب'),'Out-of-order XLSX row should have a distinct diagnostic.');}
 }finally{@unlink($outOfOrder);}
 
+$formulaCached=tempnam(sys_get_temp_dir(),'registry-formula-cache-');
+try{
+    $z=new ZipArchive();check($z->open($formulaCached,ZipArchive::OVERWRITE)===true,'Cached formula XLSX fixture');
+    $z->addFromString('xl/worksheets/sheet1.xml','<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Header</t></is></c></row><row r="2"><c r="A2" t="str"><f>CONCAT("safe","-value")</f><v>cached-value</v></c></row></sheetData></worksheet>');$z->close();
+    check(iterator_to_array(registry_import_xlsx($formulaCached))===[['Header'],['cached-value']],'Formula cached values should be imported without executing formula content.');
+}finally{@unlink($formulaCached);}
+
+$formulaMissing=tempnam(sys_get_temp_dir(),'registry-formula-missing-');
+try{
+    $z=new ZipArchive();check($z->open($formulaMissing,ZipArchive::OVERWRITE)===true,'Missing formula cache XLSX fixture');
+    $z->addFromString('xl/worksheets/sheet1.xml','<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>Header</v></c></row><row r="2"><c r="A2"><f>1+1</f></c></row></sheetData></worksheet>');$z->close();
+    try{iterator_to_array(registry_import_xlsx($formulaMissing));throw new LogicException('Formula without a cached value was accepted.');}
+    catch(RuntimeException $e){check(str_contains($e->getMessage(),'مقدار ذخیره‌شده'),'Missing cached formula value needs a precise diagnostic.');}
+}finally{@unlink($formulaMissing);}
+
+

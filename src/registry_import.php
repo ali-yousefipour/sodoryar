@@ -151,10 +151,11 @@ function registry_import_xlsx(string $path): Generator {
             while(++$line<$target)yield [];
             $row=[];
             foreach($xp->query('/*[local-name()="row"]/*[local-name()="c"]') as $c){
-                if($xp->query('./*[local-name()="f"]',$c)->length)throw new RuntimeException('فرمول در فایل ورودی مجاز نیست؛ ابتدا مقادیر ثابت را ذخیره کنید.');
                 if(!preg_match('/^([A-Z]{1,3})[0-9]+$/D',$c->getAttribute('r'),$m))throw new RuntimeException('آدرس سلول اکسل نامعتبر است.');
                 $col=0;foreach(str_split($m[1]) as $ch)$col=$col*26+ord($ch)-64;
                 if($col>100||isset($row[$col-1]))throw new RuntimeException('ستون تکراری یا بیش از حد مجاز.');
+                $hasFormula=$xp->query('./*[local-name()="f"]',$c)->length>0;
+                if($hasFormula&&$xp->query('./*[local-name()="v"]',$c)->length===0)throw new RuntimeException('مقدار ذخیره‌شده برای فرمول سلول '.$c->getAttribute('r').' وجود ندارد؛ فایل را در اکسل محاسبه و ذخیره کنید.');
                 $v=$xp->evaluate('string(./*[local-name()="v"])',$c);$type=$c->getAttribute('t');
                 if($type==='s'){
                     if(!preg_match('/^[0-9]+$/D',$v)||!array_key_exists((int)$v,$shared))throw new RuntimeException('ارجاع رشته اکسل نامعتبر است.');
