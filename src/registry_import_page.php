@@ -38,7 +38,7 @@ function registry_import_take_result(string $kind):?array {
 }
 function registry_import_completion_notice(?array $result):void {
     if(!$result)return;
-    $title=!empty($result['queued'])?'درخواست در صف پردازش ثبت شد':'به‌روزرسانی با موفقیت ثبت شد';
+    $title=!empty($result['queued'])?'درخواست در صف پردازش ثبت شد':(($result['kind']??'')==='vehicles'?'خودرو، بیمه و معاینه فنی به‌روزرسانی شدند':'به‌روزرسانی با موفقیت ثبت شد');
     echo '<section class="card sy-import-completion" role="status"><div><strong>'.e($title).'</strong><p>شماره عملیات: '.e(fa_digits((string)$result['job_id'])).(!empty($result['queued'])?' — وضعیت ادامه کار را در بخش صف پیگیری کنید.':' — نتیجه در سابقه بانک ثبت شد.').'</p></div></section>';
 }
 function registry_import_export(): void {
@@ -80,8 +80,8 @@ function registry_import_upload_form(string $kind,bool $hubRow=true):void {
     echo '<form class="sy-import-row-form sy-import-form" method="post" action="'.$target.'" enctype="multipart/form-data">';
     echo csrf_field().'<input type="hidden" name="action" value="preview">';if(!$isDriver)echo '<input type="hidden" name="kind" value="'.e($kind).'">';
     if($hubRow)echo '<div class="sy-import-row__dataset"><strong>'.e($label).'</strong><small>'.e($description).'</small><a class="sy-import-template" href="'.$template.'">دریافت قالب نمونه</a></div>';
-    else echo '<div class="sy-import-row__dataset"><strong>بارگذاری فایل</strong><small>فایل اکسل یا CSV را همراه با تاریخ مرجع انتخاب کنید.</small><a class="sy-import-template" href="'.$template.'">دریافت قالب نمونه</a></div>';
-    echo '<label class="sy-import-reference">تاریخ مرجع این بارگذاری<input name="reference_date" placeholder="۱۴۰۵/۰۹/۲۵" inputmode="numeric" maxlength="10" required></label>';
+    else echo '<div class="sy-import-row__dataset"><strong>بارگذاری فایل</strong><small>فایل اکسل یا CSV را بارگذاری کنید؛ تاریخ مرجع به‌صورت خودکار امروز ثبت می‌شود.</small><a class="sy-import-template" href="'.$template.'">دریافت قالب نمونه</a></div>';
+    echo '<label class="sy-import-reference">تاریخ مرجع این بارگذاری<input value="'.e(jalali_datetime(registry_import_today(),true)).'" readonly aria-readonly="true" tabindex="-1"></label>';
     echo '<label class="sy-import-file"><span class="sy-import-file__button">انتخاب فایل اکسل</span><input class="sy-import-file__input" type="file" name="registry_file" accept=".xlsx,.csv" required><span class="sy-import-file__name" data-file-name>فایلی انتخاب نشده است</span></label>';
     echo '<button class="sy-import-submit" type="submit">بررسی فایل</button><span class="sy-import-feedback" aria-live="polite"></span><div class="sy-import-loader" data-import-loader hidden role="status" aria-live="polite"><span class="sy-import-loader__spinner" aria-hidden="true"></span><div><strong data-import-loader-title>در حال ارسال فایل</strong><small data-import-loader-detail></small><progress data-import-loader-progress max="100" value="0" aria-label="پیشرفت ارسال فایل"></progress></div></div></form>';
 }
@@ -89,13 +89,12 @@ function registry_import_upload_hub():void {
     $sources=[
         'taxi_license'=>['title'=>'۱. پروانه‌های تاکسیرانی','icon'=>'پ','hint'=>'فایل «گزارش پروانه‌های تاکسیرانی»'],
         'operation_license'=>['title'=>'۲. پروانه‌های بهره‌برداری','icon'=>'ب','hint'=>'فایل «گزارش پروانه‌های بهره‌برداری»'],
-        'vehicles'=>['title'=>'۳. خودرو و مدارک وابسته','icon'=>'خ','hint'=>'فایل «گزارش خودروها»؛ شامل اطلاعات بیمه و معاینه فنی'],
+        'vehicles'=>['title'=>'۳. خودرو، بیمه و معاینه فنی','icon'=>'خ','hint'=>'یک‌بار فایل «گزارش خودروها» را انتخاب کنید؛ هر سه بانک از همان فایل به‌روزرسانی می‌شود.'],
     ];
-    echo '<section class="card sy-import-hub"><div class="sy-import-hub__heading"><div><h2>ورود اطلاعات از سه گزارش سامانه جامع تاکسیرانی</h2><p>هر گزارش را در کارت مربوط به خودش بارگذاری کنید. ستون‌ها به‌صورت خودکار تشخیص داده می‌شوند و پیش از ثبت، تعداد ردیف‌ها و تغییرات را می‌بینید.</p></div><span class="sy-import-limit">حداکثر '.e(fa_digits(registry_import_row_limit())).' ردیف در هر فایل</span></div><div class="sy-import-source-grid">';
+    echo '<section class="card sy-import-hub"><div class="sy-import-hub__heading"><div><h2>ورود یکپارچه گزارش‌های سامانه جامع تاکسیرانی</h2><p>هر فایل را فقط یک‌بار در کارت خودش انتخاب کنید. ستون‌ها خودکار شناسایی می‌شوند و پیش از ثبت، تغییرات هر بانک جداگانه نمایش داده می‌شود.</p></div><span class="sy-import-limit">تا '.e(fa_digits(registry_import_row_limit())).' ردیف</span></div><div class="sy-import-source-grid">';
     foreach($sources as $kind=>$source){
         echo '<article class="sy-import-source-card"><div class="sy-import-source-card__heading"><span class="sy-import-source-card__icon" aria-hidden="true">'.e($source['icon']).'</span><div><h3>'.e($source['title']).'</h3><p>'.e($source['hint']).'</p></div></div>';
         registry_import_upload_form($kind);
-        if($kind==='vehicles')echo '<div class="sy-import-related"><strong>بیمه و معاینه فنی</strong><p>در همین فایل ستون‌های شماره و اعتبار بیمه‌نامه و معاینه فنی وجود دارد. برای ثبت آن‌ها در بانک مستقل هر مدرک، همان فایل را یک‌بار دیگر در مرحله مربوطه انتخاب کنید:</p><nav aria-label="ورود مدارک خودرو"><a href="?page=registry_reference&amp;kind=insurance">ورود بیمه‌نامه</a><a href="?page=registry_reference&amp;kind=inspection">ورود معاینه فنی</a></nav></div>';
         echo '</article>';
     }
     echo '</div><p class="sy-import-security-note">اطلاعات ابتدا اعتبارسنجی و پیش‌نمایش می‌شود؛ تا زمان تأیید نهایی، هیچ ردیفی در بانک ثبت نمی‌شود.</p><details class="sy-import-other"><summary>ورود بانک مشترک تاکسیرانان و مشاهده سایر انواع فایل</summary><div class="sy-import-list">';

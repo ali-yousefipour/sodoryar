@@ -372,7 +372,7 @@ CREATE TABLE IF NOT EXISTS registry_import_queue (
  actor_id BIGINT UNSIGNED NOT NULL,
  actor_auth_version BIGINT UNSIGNED NOT NULL,
  request_key CHAR(48) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
- payload MEDIUMTEXT NULL,
+ payload LONGTEXT NULL,
  status ENUM('queued','processing','completed','failed','cancelled') NOT NULL DEFAULT 'queued',
  processed_count INT UNSIGNED NOT NULL DEFAULT 0,
  job_id BIGINT UNSIGNED NULL,

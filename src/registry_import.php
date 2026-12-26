@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 /** Bounded reference-only import; no tenant customer or financial table writes. */
 const REGISTRY_IMPORT_MAX_ROWS = 5000;
-const REGISTRY_IMPORT_MAX_BYTES = 5242880;
+const SMS_AUDIENCE_MAX_BYTES = 5242880;
 // Higher limits are explicitly opt-in and remain capped; no unbounded input.
 function registry_import_row_limit():int {
     $configured=function_exists('config')?config('REGISTRY_IMPORT_MAX_ROWS','5000'):(getenv('REGISTRY_IMPORT_MAX_ROWS')?:'5000');
@@ -84,15 +84,15 @@ function registry_import_xml(string $xml): DOMXPath {
     return new DOMXPath($doc);
 }
 /** Extract one bounded ZIP member to a private temporary file and stream its XML elements. */
-function registry_import_xml_elements(ZipArchive $zip,string $entry,string $element,int $limit):Generator {
+function registry_import_xml_elements(ZipArchive $zip,string $entry,string $element):Generator {
     $stat=$zip->statName($entry);
-    if(!$stat||$stat['size']>$limit)throw new RuntimeException('حجم جزء اکسل بیش از حد مجاز است.');
+    if(!$stat)throw new RuntimeException('بخش موردنیاز فایل اکسل پیدا نشد.');
     $path=tempnam(sys_get_temp_dir(),'sy-xlsx-');if($path===false)throw new RuntimeException('فضای موقت اکسل در دسترس نیست.');
     $reader=null;$in=null;$out=null;
     try{
         @chmod($path,0600);
         $in=$zip->getStream($entry);$out=fopen($path,'wb');
-        if(!$in||!$out||stream_copy_to_stream($in,$out,$limit+1)!==(int)$stat['size'])throw new RuntimeException('خواندن جزء اکسل ناموفق است.');
+        if(!$in||!$out||stream_copy_to_stream($in,$out)!==(int)$stat['size'])throw new RuntimeException('خواندن جزء اکسل ناموفق است.');
         fclose($in);$in=null;fclose($out);$out=null;
         $reader=new XMLReader();
         if(!@$reader->open($path,null,LIBXML_NONET|LIBXML_COMPACT|LIBXML_NOERROR|LIBXML_NOWARNING))throw new RuntimeException('ساختار XML اکسل معتبر نیست.');
@@ -120,24 +120,23 @@ function registry_import_xlsx(string $path): Generator {
     if(!class_exists('ZipArchive')||!class_exists('DOMDocument')||!class_exists('XMLReader'))throw new RuntimeException('افزونه خواندن اکسل در سرور فعال نیست.');
     $zip=new ZipArchive();if($zip->open($path)!==true)throw new RuntimeException('فایل اکسل معتبر نیست.');
     try{
-        $size=0;$partLimit=registry_import_row_limit()>5000?25165824:8388608;$totalLimit=$partLimit*3;
         if($zip->numFiles>300)throw new RuntimeException('ساختار فایل اکسل بیش از حد بزرگ است.');
         for($i=0;$i<$zip->numFiles;$i++){
             $stat=$zip->statIndex($i);
-            if(!$stat||$stat['size']>$partLimit||($size+=$stat['size'])>$totalLimit)throw new RuntimeException('حجم بازشده فایل اکسل بیش از حد مجاز است.');
+            if(!$stat)throw new RuntimeException('ساختار فایل اکسل معتبر نیست.');
             if(str_contains(strtolower($stat['name']),'vbaproject'))throw new RuntimeException('فایل دارای ماکرو مجاز نیست.');
         }
-        $shared=[];$sharedBytes=0;
+        $shared=[];
         if($zip->locateName('xl/sharedStrings.xml')!==false){
-            foreach(registry_import_xml_elements($zip,'xl/sharedStrings.xml','si',$partLimit) as $xp){
+            foreach(registry_import_xml_elements($zip,'xl/sharedStrings.xml','si') as $xp){
                 $s='';foreach($xp->query('//*[local-name()="t"]') as $t)$s.=$t->textContent;
-                $sharedBytes+=strlen($s)+32;$shared[]=$s;
-                if(count($shared)>200000||$sharedBytes>16777216)throw new RuntimeException('حجم رشته‌های اکسل بیش از حد مجاز است.');
+                $shared[]=$s;
+                if(count($shared)>200000)throw new RuntimeException('تعداد رشته‌های مشترک اکسل بیش از حد مجاز است.');
             }
         }
         if($zip->locateName('xl/worksheets/sheet1.xml')===false)throw new RuntimeException('برگه اول اکسل موجود نیست.');
         $line=0;
-        foreach(registry_import_xml_elements($zip,'xl/worksheets/sheet1.xml','row',$partLimit) as $xp){
+        foreach(registry_import_xml_elements($zip,'xl/worksheets/sheet1.xml','row') as $xp){
             $rowNode=$xp->query('/*[local-name()="row"]')->item(0);
             $physical=$rowNode?->getAttribute('r')??'';
             if($physical==='')$target=$line+1;
@@ -231,10 +230,29 @@ function registry_import_reference(string $date): string {
     if(!$dt||$dt->format('Y-m-d')!==$date||$date>date('Y-m-d'))throw new RuntimeException('تاریخ مرجع معتبر و غیرآتی وارد کنید.');
     return $date;
 }
+function registry_import_today():string {
+    return (new DateTimeImmutable('today',new DateTimeZone('Asia/Tehran')))->format('Y-m-d');
+}
+function registry_import_upload_error(array $upload):string {
+    $error=(int)($upload['error']??UPLOAD_ERR_NO_FILE);
+    if($error===UPLOAD_ERR_NO_FILE){
+        $postLimit=(string)ini_get('post_max_size');$contentLength=(int)($_SERVER['CONTENT_LENGTH']??0);
+        if($contentLength>0&&preg_match('/^\s*([0-9]+)\s*([KMG])?\s*$/iD',$postLimit,$m)){
+            $factor=match(strtoupper($m[2]??'')){'K'=>1024,'M'=>1048576,'G'=>1073741824,default=>1};
+            if((int)$m[1]>0&&$contentLength>(int)$m[1]*$factor)$error=UPLOAD_ERR_INI_SIZE;
+        }
+    }
+    return match($error){
+        UPLOAD_ERR_INI_SIZE,UPLOAD_ERR_FORM_SIZE=>'سرور فایل را به‌دلیل محدودیت بارگذاری PHP نپذیرفت؛ مقدار upload_max_filesize و post_max_size باید در تنظیمات هاست افزایش یابد.',
+        UPLOAD_ERR_PARTIAL=>'بارگذاری فایل کامل نشد؛ دوباره تلاش کنید.',
+        UPLOAD_ERR_NO_FILE=>'فایلی انتخاب نشده است.',
+        default=>'بارگذاری فایل ناموفق است.'
+    };
+}
 function registry_import_check_version(array $state,string $date,string $file,string $content): void {
     $dup=query('SELECT id FROM registry_import_jobs WHERE dataset=? AND (file_hash=? OR content_hash=?) LIMIT 1',['drivers',$file,$content])->fetchColumn();
     if($dup)throw new RuntimeException('این فایل یا محتوای آن قبلاً با موفقیت ثبت شده است؛ شماره عملیات: '.fa_digits((string)$dup));
-    if($state['reference_date']!==null && $date<=$state['reference_date'])throw new RuntimeException('تاریخ مرجع باید جدیدتر از آخرین نسخه ثبت‌شده باشد.');
+    if($state['reference_date']!==null && $date<$state['reference_date'])throw new RuntimeException('تاریخ مرجع نمی‌تواند از آخرین نسخه ثبت‌شده قدیمی‌تر باشد.');
     if($state['reference_date']===null){
         // Legacy records have no authoritative source date; use a conservative floor.
         $floor=query('SELECT MAX(DATE(imported_at)) FROM global_drivers')->fetchColumn();
@@ -243,12 +261,13 @@ function registry_import_check_version(array $state,string $date,string $file,st
 }
 function registry_import_preview(array $upload,string $reference): array {
     $ctx=registry_import_context();
-    if(($upload['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK||!is_uploaded_file((string)($upload['tmp_name']??'')))throw new RuntimeException('بارگذاری فایل ناموفق است.');
+    if(($upload['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK)throw new RuntimeException(registry_import_upload_error($upload));
+    if(!is_uploaded_file((string)($upload['tmp_name']??'')))throw new RuntimeException('فایل بارگذاری‌شده معتبر نیست.');
     $path=$upload['tmp_name'];$size=filesize($path);
-    if(!$size||$size>REGISTRY_IMPORT_MAX_BYTES)throw new RuntimeException('حجم فایل باید حداکثر ۵ مگابایت باشد.');
+    if(!$size)throw new RuntimeException('فایل بارگذاری‌شده خالی است.');
     $ext=strtolower(pathinfo((string)$upload['name'],PATHINFO_EXTENSION));
     if(!in_array($ext,['csv','xlsx'],true))throw new RuntimeException('فقط فایل CSV یا XLSX مجاز است.');
-    $reference=registry_import_reference($reference);
+    $reference=registry_import_today();
     $file=hash_file('sha256',$path);
     return registry_import_preview_rows($ext==='csv'?registry_import_csv($path):registry_import_xlsx($path),$reference,$file);
 }

@@ -86,6 +86,20 @@
 .sy-import-security-note{margin-top:12px}
 .sy-import-latest__meta{display:flex;flex-wrap:wrap;gap:8px 18px;color:var(--sd-muted);font-size:13px}
 .sy-import-preview .table-wrap,.sy-import-latest .table-wrap{max-width:100%}
+.sy-import-vehicle-bundle{display:grid;gap:14px}
+.sy-import-vehicle-bundle__intro{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.sy-import-vehicle-bundle__intro h2{margin:0 0 5px!important}
+.sy-import-vehicle-bundle__intro p{margin:0;color:var(--sd-muted);font-size:13px;line-height:1.8}
+.sy-import-bundle-badge{flex:none;padding:7px 11px;border:1px solid #d8d0ef;border-radius:999px;background:#f6f3fd;color:#514286;font-size:12px;font-weight:850}
+.sy-import-vehicle-bundle__stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.sy-import-vehicle-bundle__dataset{padding:13px;border:1px solid var(--sd-border);border-radius:13px;background:linear-gradient(145deg,#fff,#faf9ff)}
+.sy-import-vehicle-bundle__dataset h3{margin:0 0 9px;color:var(--sd-deep);font-size:14px}
+.sy-import-vehicle-bundle__dataset>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;color:var(--sd-muted);font-size:12px}
+.sy-import-vehicle-bundle__dataset b{margin-inline-start:4px;color:var(--sd-ink);font-size:13px}
+.sy-import-vehicle-bundle__errors{padding:12px;border:1px solid #f1d8b7;border-radius:12px;background:#fffaf2}
+.sy-import-vehicle-bundle__errors h3{margin:0 0 8px;color:#845400;font-size:14px}
+.sy-import-vehicle-bundle__errors>a{display:inline-block;margin-top:8px;color:var(--sd-brand);font-weight:800}
+.sy-import-vehicle-bundle__actions{display:flex;flex-wrap:wrap;gap:9px}
 .sy-import-completion{border-inline-start:4px solid var(--sd-success);background:linear-gradient(100deg,#f3fbf7,#fff)}
 .sy-import-completion strong{color:#176a59;font-size:15px}
 .sy-import-completion p{margin:4px 0 0;color:var(--sd-muted);font-size:13px;line-height:1.8}
@@ -108,6 +122,9 @@
  .sy-import-step__number{width:25px;height:25px}
  .sy-import-hub__heading,.sy-reminders__intro{flex-direction:column}
  .sy-import-limit,.sy-reminders__status{align-self:flex-start}
+ .sy-import-vehicle-bundle__intro{flex-direction:column}
+ .sy-import-vehicle-bundle__stats{grid-template-columns:minmax(0,1fr)}
+ .sy-import-vehicle-bundle__actions>button{flex:1 1 100%;min-height:44px}
  .app-shell .content .sy-import-row-form{grid-template-columns:minmax(0,1fr);gap:10px}
  .sy-import-row__dataset{grid-column:auto}
  .app-shell .content .sy-import-submit{width:100%}

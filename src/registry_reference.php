@@ -22,7 +22,7 @@ function registry_reference_date(mixed $raw):?string {
     if($y<1970||$y>2100||!checkdate($m,$d,$y))throw new InvalidArgumentException('تاریخ نامعتبر');
     return $v;
 }
-function registry_reference_parse(string $kind,iterable $input):array {
+function registry_reference_parse(string $kind,iterable $input,bool $allowEmpty=false):array {
     registry_reference_kind($kind);
     $aliases=[
         'national_code'=>['کد ملی','کدملی','national_code','national_id','owner_national_id','کد ملی مالک','کد ملی تاکسیران'],
@@ -57,7 +57,7 @@ function registry_reference_parse(string $kind,iterable $input):array {
             $code=registry_import_digits(trim((string)$code));
             if(!registry_import_valid_code($code))throw new InvalidArgumentException('کد ملی نامعتبر');
             $vin=strtoupper(registry_import_text((string)($a['vin']??'')));
-            if($kind!=='taxi_license'&&!preg_match('/^[A-HJ-NPR-Z0-9]{17}$/D',$vin))throw new InvalidArgumentException('VIN معتبر ۱۷ نویسه‌ای الزامی است');
+            if($kind!=='taxi_license'&&!preg_match('/^[A-Z0-9]{17}$/D',$vin))throw new InvalidArgumentException('VIN معتبر ۱۷ نویسه‌ای الزامی است');
             if($kind==='taxi_license')$vin='';
             $chassis=$kind==='vehicles'?strtoupper(registry_import_text((string)($a['chassis']??''))):'';
             if($chassis!==''&&!preg_match('/^[A-Z0-9-]{3,60}$/D',$chassis))throw new InvalidArgumentException('شماره شاسی نامعتبر');
@@ -79,7 +79,7 @@ function registry_reference_parse(string $kind,iterable $input):array {
             $rows[$identity]=$r;
         }catch(InvalidArgumentException $e){$errors[]=['row'=>$line,'reason'=>$e->getMessage()];}
     }
-    if(!$rows)throw new RuntimeException('هیچ ردیف معتبر یافت نشد.');
+    if(!$rows&&!$allowEmpty)throw new RuntimeException('هیچ ردیف معتبر یافت نشد.');
     ksort($rows,SORT_STRING);
     return ['rows'=>$rows,'errors'=>$errors,'processed'=>$processed,'duplicate_count'=>$duplicates,'content_hash'=>registry_import_fingerprint($rows)];
 }
@@ -105,16 +105,17 @@ function registry_reference_plan(array $rows,array $old):array {
 }
 function registry_reference_version(string $kind,array $state,string $date,string $file,string $content):void {
     if(query('SELECT id FROM registry_import_jobs WHERE dataset=? AND (file_hash=? OR content_hash=?) LIMIT 1',[$kind,$file,$content])->fetchColumn())throw new RuntimeException('این فایل یا محتوای آن قبلاً ثبت شده است.');
-    if($state['reference_date']!==null&&$date<=$state['reference_date'])throw new RuntimeException('تاریخ مرجع باید جدیدتر از آخرین ایمپورت باشد.');
+    if($state['reference_date']!==null&&$date<$state['reference_date'])throw new RuntimeException('تاریخ مرجع نمی‌تواند از آخرین ایمپورت قدیمی‌تر باشد.');
 }
 function registry_reference_preview(string $kind,array $upload,string $date):array {
     registry_reference_kind($kind);$ctx=registry_import_context();
-    if(($upload['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK||!is_uploaded_file((string)($upload['tmp_name']??'')))throw new RuntimeException('بارگذاری ناموفق است.');
+    if(($upload['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK)throw new RuntimeException(registry_import_upload_error($upload));
+    if(!is_uploaded_file((string)($upload['tmp_name']??'')))throw new RuntimeException('فایل بارگذاری‌شده معتبر نیست.');
     $path=$upload['tmp_name'];$size=filesize($path);
-    if(!$size||$size>REGISTRY_IMPORT_MAX_BYTES)throw new RuntimeException('حداکثر حجم ۵ مگابایت است.');
+    if(!$size)throw new RuntimeException('فایل بارگذاری‌شده خالی است.');
     $ext=strtolower(pathinfo((string)$upload['name'],PATHINFO_EXTENSION));
     if(!in_array($ext,['csv','xlsx'],true))throw new RuntimeException('فقط XLSX یا CSV مجاز است.');
-    $date=registry_import_reference($date);$file=hash_file('sha256',$path);
+    $date=registry_import_today();$file=hash_file('sha256',$path);
     return registry_reference_preview_rows($kind,$ext==='csv'?registry_import_csv($path):registry_import_xlsx($path),$date,$file);
 }
 function registry_reference_preview_rows(string $kind,iterable $input,string $date,string $file):array {
@@ -125,6 +126,47 @@ function registry_reference_preview_rows(string $kind,iterable $input,string $da
     $old=registry_reference_existing($kind,$p['rows']);$plan=registry_reference_plan($p['rows'],$old);
     if(!$plan['changes'])throw new RuntimeException('فایل تغییر معتبری ایجاد نمی‌کند.');
     return $p+['kind'=>$kind,'context'=>$ctx,'file_hash'=>$file,'reference'=>$date,'state'=>$state,'snapshot'=>hash('sha256',json_encode($old,JSON_THROW_ON_ERROR)),'counts'=>array_intersect_key($plan,array_flip(['new','updated','unchanged'])),'token'=>bin2hex(random_bytes(24)),'expires'=>time()+900];
+}
+function registry_reference_vehicle_projection(iterable $input,string $kind):Generator {
+    $sources=match($kind){
+        'vehicles'=>['national_code'=>'national_code','vin'=>'vin','chassis'=>'chassis','plate'=>'plate','vehicle_model'=>'vehicle_model'],
+        'insurance'=>['national_code'=>'national_code','vin'=>'vin','plate'=>'plate','vehicle_model'=>'vehicle_model','document_number'=>'insurance_number','expiry_date'=>'insurance_expiry'],
+        'inspection'=>['national_code'=>'national_code','vin'=>'vin','plate'=>'plate','vehicle_model'=>'vehicle_model','document_number'=>'inspection_number','expiry_date'=>'inspection_expiry'],
+        default=>throw new InvalidArgumentException('نوع بانک خودرو نامعتبر است.')
+    };
+    $header=null;$indices=[];
+    foreach($input as $raw){
+        if($raw===[]){yield [];continue;}
+        if($header===null){
+            $header=array_map(static fn($v)=>registry_import_text((string)$v),$raw);
+            foreach($header as $i=>$field)$indices[$field]=$i;
+            yield array_keys($sources);continue;
+        }
+        $out=[];foreach($sources as $field=>$source){$index=$indices[$source]??null;$out[]=$index===null?'':($raw[$index]??'');}
+        $fields=array_keys($sources);$documentIndex=array_search('document_number',$fields,true);$expiryIndex=array_search('expiry_date',$fields,true);
+        if($kind!=='vehicles'&&trim((string)($out[$documentIndex]??''))===''&&trim((string)($out[$expiryIndex]??''))===''){yield [];continue;}
+        yield $out;
+    }
+}
+function registry_reference_vehicle_bundle_preview(iterable $input,string $date,string $file):array {
+    $input=is_array($input)?$input:iterator_to_array($input,false);
+    $date=registry_import_today();$ctx=registry_import_context();$bundle=[];$aggregate=['new'=>0,'updated'=>0,'unchanged'=>0];$errors=[];$processed=0;$duplicates=0;
+    foreach(['vehicles','insurance','inspection'] as $kind){
+        $parsed=registry_reference_parse($kind,registry_reference_vehicle_projection($input,$kind),true);
+        $state=query('SELECT reference_date,last_job_id FROM registry_import_state WHERE dataset=?',[$kind])->fetch();
+        if(!$state)throw new RuntimeException('مهاجرت مرجع کامل نشده است.');
+        if($state['reference_date']!==null&&$date<$state['reference_date'])throw new RuntimeException('تاریخ مرجع نمی‌تواند از آخرین ایمپورت قدیمی‌تر باشد.');
+        $old=registry_reference_existing($kind,$parsed['rows']);$plan=registry_reference_plan($parsed['rows'],$old);
+        if($plan['changes'])registry_reference_version($kind,$state,$date,$file,$parsed['content_hash']);
+        $snapshot=hash('sha256',json_encode($old,JSON_THROW_ON_ERROR));
+        $counts=array_intersect_key($plan,array_flip(['new','updated','unchanged']));
+        foreach($counts as $key=>$value)$aggregate[$key]+=$value;
+        foreach($parsed['errors'] as $error){$error['dataset']=$kind;$errors[]=$error;}
+        $processed+=$parsed['processed'];$duplicates+=$parsed['duplicate_count'];
+        $bundle[$kind]=$parsed+['kind'=>$kind,'context'=>$ctx,'file_hash'=>$file,'reference'=>$date,'state'=>$state,'snapshot'=>$snapshot,'counts'=>$counts,'token'=>bin2hex(random_bytes(24)),'expires'=>time()+900,'has_changes'=>(bool)$plan['changes']];
+    }
+    if(!$bundle['vehicles']['has_changes'])throw new RuntimeException('اطلاعات خودرو نسبت به آخرین نسخه تغییری ندارد.');
+    return ['kind'=>'vehicles','bundle'=>$bundle,'context'=>$ctx,'reference'=>$date,'file_hash'=>$file,'counts'=>$aggregate,'errors'=>$errors,'processed'=>$processed,'duplicate_count'=>$duplicates,'rows'=>$bundle['vehicles']['rows'],'token'=>bin2hex(random_bytes(24)),'expires'=>time()+900];
 }
 function registry_reference_apply(array $p):int {
     require_permission('imports.execute');return registry_reference_apply_context($p,registry_import_context());
@@ -161,6 +203,49 @@ function registry_reference_apply_context(array $p,array $ctx,?callable $finish=
         $db->commit();return $id;
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
+function registry_reference_apply_vehicle_bundle(array $preview,array $ctx,?callable $finish=null,?callable $progress=null):array {
+    if(($preview['kind']??null)!=='vehicles'||($preview['context']??null)!==$ctx||($preview['expires']??0)<time()||!is_array($preview['bundle']??null))throw new RuntimeException('پیش‌نمایش یکپارچه خودرو معتبر یا فعال نیست.');
+    $bundle=$preview['bundle'];$kinds=array_keys($bundle);sort($kinds,SORT_STRING);
+    if($kinds!==['insurance','inspection','vehicles'])throw new RuntimeException('مجموعه بانک‌های وابسته نامعتبر است.');
+    $db=db();$db->beginTransaction();
+    try{
+        $work=[];
+        foreach($kinds as $kind){
+            $p=$bundle[$kind];
+            if(($p['kind']??null)!==$kind||($p['context']??null)!==$ctx||($p['expires']??0)<time())throw new RuntimeException('یکی از پیش‌نمایش‌های وابسته منقضی شده است.');
+            $state=query('SELECT reference_date,last_job_id FROM registry_import_state WHERE dataset=? FOR UPDATE',[$kind])->fetch();
+            if(!$state||$state!==$p['state'])throw new RuntimeException('نسخه یکی از بانک‌های مرجع از زمان پیش‌نمایش تغییر کرده است.');
+            $old=registry_reference_existing($kind,$p['rows'],true);
+            if(!hash_equals($p['snapshot'],hash('sha256',json_encode($old,JSON_THROW_ON_ERROR))))throw new RuntimeException('اطلاعات یکی از بانک‌های مرجع از زمان پیش‌نمایش تغییر کرده است.');
+            $plan=registry_reference_plan($p['rows'],$old);
+            if($plan['changes'])registry_reference_version($kind,$state,$p['reference'],$p['file_hash'],$p['content_hash']);
+            $work[$kind]=['preview'=>$p,'plan'=>$plan];
+        }
+        if(empty($work['vehicles']['plan']['changes']))throw new RuntimeException('اطلاعات خودرو نسبت به آخرین نسخه تغییری ندارد.');
+        $total=0;foreach($work as $entry)$total+=count($entry['plan']['changes']);
+        $done=0;$advance=static function(int $count)use(&$done,$total,$progress):void{$done+=$count;if($progress)$progress($done,$total);};
+        if($progress)$progress(0,$total);
+        $jobs=[];
+        foreach($work as $kind=>$entry){
+            $plan=$entry['plan'];if(!$plan['changes'])continue;$p=$entry['preview'];
+            query('INSERT INTO registry_import_jobs(dataset,company_id,actor_id,reference_date,file_hash,content_hash,processed,inserted_count,updated_count,unchanged_count,invalid_count,duplicate_count) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[$kind,$ctx['company'],$ctx['actor'],$p['reference'],$p['file_hash'],$p['content_hash'],$p['processed'],$plan['new'],$plan['updated'],$plan['unchanged'],count($p['errors']),(int)($p['duplicate_count']??0)]);
+            $jobs[$kind]=(int)$db->lastInsertId();$inserts=[];$updates=[];$logs=[];
+            foreach($plan['changes'] as $key=>$change){
+                $after=$change['after'];$write=$after+['reference_date'=>$p['reference']];
+                if($change['before']===null)$inserts[]=[$kind,(string)$key,...array_values($write)];else $updates[$key]=$write;
+                $logs[]=[$jobs[$kind],(string)$key,$change['before']===null?null:json_encode($change['before'],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),json_encode($after,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)];
+            }
+            registry_batch_insert('registry_reference_records',['dataset','identity_key',...REGISTRY_REFERENCE_FIELDS,'reference_date'],$inserts,$advance);
+            registry_batch_update('registry_reference_records','identity_key',[...REGISTRY_REFERENCE_FIELDS,'reference_date'],$updates,$kind,$advance);
+            registry_batch_insert('registry_reference_changes',['job_id','identity_key','before_data','after_data'],$logs);
+            query('UPDATE registry_import_jobs SET created_at=NOW() WHERE id=?',[$jobs[$kind]]);
+            query('UPDATE registry_import_state SET reference_date=?,last_job_id=? WHERE dataset=?',[$p['reference'],$jobs[$kind],$kind]);
+            query('INSERT INTO activity_logs(company_id,user_id,action,details) VALUES(?,?,?,?)',[$ctx['company'],$ctx['actor'],'registry.reference.import','job_id='.$jobs[$kind]]);
+        }
+        if($finish)$finish($jobs['vehicles']);
+        $db->commit();return $jobs;
+    }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
 function registry_reference_post(string $action):never {
     require_permission('imports.execute');if(!registry_reference_ready())throw new RuntimeException('مهاجرت ۰۴۲ لازم است.');
     $kind=registry_reference_kind((string)($_POST['kind']??''));
@@ -176,7 +261,7 @@ function registry_reference_post(string $action):never {
         if(!$p||$p['kind']!==$kind||!hash_equals($p['token'],(string)($_POST['preview_token']??'')))throw new RuntimeException('پیش‌نمایش نامعتبر است.');
         if($p['errors']&&($_POST['accept_invalid']??'')!=='1')throw new RuntimeException('رد شدن ردیف‌های نامعتبر باید تأیید شود.');
         if(config('REGISTRY_IMPORT_WORKER_ENABLED','0')==='1'){$id=registry_queue_submit($kind,$p);registry_mapping_preview_delete($p);$queued=true;}
-        else{$id=registry_reference_apply($p);registry_mapping_preview_delete($p);$queued=false;}
+        else{$id=$kind==='vehicles'?registry_reference_apply_vehicle_bundle($p,registry_import_context())['vehicles']:registry_reference_apply($p);registry_mapping_preview_delete($p);$queued=false;}
         unset($_SESSION['registry_reference_preview']);
         registry_import_result_redirect($kind,$id,$queued);
     }else throw new RuntimeException('عملیات نامعتبر است.');
@@ -190,11 +275,25 @@ function registry_reference_export():void {
     }
     $p=registry_mapping_preview_current($_SESSION['registry_reference_preview']??null,$kind);
     if(!$p)throw new RuntimeException('پیش‌نمایش نامعتبر است.');
-    export_excel_xlsx($kind.'-errors',['ردیف','علت'],array_map(fn($r)=>[fa_digits($r['row']),$r['reason']],$p['errors']));exit;
+    if($kind==='vehicles'&&isset($p['bundle'])){$labels=['vehicles'=>'خودروها','insurance'=>'بیمه','inspection'=>'معاینه فنی'];$rows=array_map(fn($r)=>[$labels[$r['dataset']]??$r['dataset'],fa_digits($r['row']),$r['reason']],$p['errors']);export_excel_xlsx($kind.'-errors',['بانک','ردیف','علت'],$rows);}
+    else export_excel_xlsx($kind.'-errors',['ردیف','علت'],array_map(fn($r)=>[fa_digits($r['row']),$r['reason']],$p['errors']));exit;
+}
+function registry_reference_vehicle_bundle_panel(array $p):void {
+    $labels=['vehicles'=>'خودروها','insurance'=>'بیمه','inspection'=>'معاینه فنی'];$writeCount=0;
+    echo '<section class="card sy-import-preview sy-import-vehicle-bundle"><div class="sy-import-vehicle-bundle__intro"><div><h2>پیش‌نمایش یکپارچه گزارش خودرو</h2><p>با یک تأیید، اطلاعات خودرو، بیمه و معاینه فنی از همین فایل به‌روزرسانی می‌شود.</p></div><span class="sy-import-bundle-badge">۳ بانک وابسته</span></div><div class="sy-import-vehicle-bundle__stats">';
+    foreach($labels as $kind=>$label){$counts=$p['bundle'][$kind]['counts'];$invalid=count($p['bundle'][$kind]['errors']);$writeCount+=(int)$counts['new']+(int)$counts['updated'];echo '<article class="sy-import-vehicle-bundle__dataset"><h3>'.e($label).'</h3><div><span>جدید <b>'.e(fa_digits($counts['new'])).'</b></span><span>به‌روزرسانی <b>'.e(fa_digits($counts['updated'])).'</b></span><span>بدون تغییر <b>'.e(fa_digits($counts['unchanged'])).'</b></span><span>نامعتبر <b>'.e(fa_digits($invalid)).'</b></span></div></article>';}
+    echo '</div><div class="table-wrap"><table><thead><tr><th>VIN</th><th>کد ملی بهره‌بردار</th><th>پلاک</th><th>مدل خودرو</th></tr></thead><tbody>';
+    foreach(array_slice($p['bundle']['vehicles']['rows'],0,20,true) as $vin=>$row)echo '<tr><td>'.e($vin).'</td><td>'.e(fa_digits($row['national_code'])).'</td><td>'.e($row['plate']??'—').'</td><td>'.e($row['vehicle_model']??'—').'</td></tr>';
+    echo '</tbody></table></div>';
+    if($p['errors']){echo '<div class="sy-import-vehicle-bundle__errors"><h3>ردیف‌های نامعتبر</h3><div class="table-wrap"><table><thead><tr><th>بانک</th><th>ردیف</th><th>علت</th></tr></thead><tbody>';foreach(array_slice($p['errors'],0,20) as $error)echo '<tr><td>'.e($labels[$error['dataset']]??$error['dataset']).'</td><td>'.e(fa_digits($error['row'])).'</td><td>'.e($error['reason']).'</td></tr>';echo '</tbody></table></div><a href="?page=registry_reference&amp;kind=vehicles&amp;export=errors">دانلود تمام خطاها</a></div>';}
+    echo '<form method="post" class="sy-import-apply-form" data-import-count="'.$writeCount.'" data-import-action="apply">'.csrf_field().'<input type="hidden" name="action" value="apply"><input type="hidden" name="kind" value="vehicles"><input type="hidden" name="preview_token" value="'.e($p['token']).'">';
+    if($p['errors'])echo '<label><input type="checkbox" name="accept_invalid" value="1" required> ردیف‌های معتبر ثبت شوند و ردیف‌های نامعتبر کنار گذاشته شوند.</label>';
+    echo '<div class="sy-import-vehicle-bundle__actions"><button class="sy-import-action-submit" name="action" value="apply">تأیید و ثبت در هر سه بانک</button><button class="secondary" name="action" value="cancel" formnovalidate>انصراف</button></div><div class="sy-import-loader" data-import-loader hidden role="status" aria-live="polite"><span class="sy-import-loader__spinner" aria-hidden="true"></span><div><strong data-import-loader-title>در حال ثبت اطلاعات خودرو و مدارک</strong><small data-import-loader-detail></small><progress aria-label="در حال ثبت اطلاعات خودرو، بیمه و معاینه فنی"></progress></div></div></form></section>';
 }
 function render_registry_reference():void {
     require_permission('imports.view');$kind=registry_reference_kind((string)($_GET['kind']??'vehicles'));
-    echo '<section class="card sy-module-heading"><div><h1>ورود و به‌روزرسانی اطلاعات</h1><p class="muted">'.e(REGISTRY_REFERENCE_LABELS[$kind]).' — بانک اطلاعات مرجع</p></div><a class="button-link secondary" href="?page=registry_import">انتخاب بانک دیگر</a></section>';
+    $description=$kind==='vehicles'?'یک فایل، به‌روزرسانی خودرو و مدارک بیمه و معاینه فنی':'بانک اطلاعات مرجع — '.REGISTRY_REFERENCE_LABELS[$kind];
+    echo '<section class="card sy-module-heading"><div><h1>ورود و به‌روزرسانی اطلاعات</h1><p class="muted">'.e($description).'</p></div><a class="button-link secondary" href="?page=registry_import">بازگشت به مرکز ایمپورت</a></section>';
     if(!registry_reference_ready()){echo '<p class="notice" role="alert">مهاجرت ۰۴۲ لازم است.</p>';return;}
     registry_mapping_cleanup_expired();
     $mapping=registry_mapping_current($kind);
@@ -210,10 +309,12 @@ function render_registry_reference():void {
     registry_reversal_panel($kind,$last?:null);
     registry_queue_panel($kind);
     if(can('imports.execute')){
-        if($mapping){echo '<section class="card sy-import-selected"><h2>بانک انتخاب‌شده: '.e(REGISTRY_REFERENCE_LABELS[$kind]).'</h2><p>برای تغییر بانک، این مرحله را لغو کنید و از فهرست بانک‌ها انتخاب تازه‌ای انجام دهید.</p></section>';registry_mapping_panel($kind);}
+        if($mapping){$selectedTitle=$kind==='vehicles'?'فایل خودرو انتخاب شد':'بانک انتخاب‌شده: '.REGISTRY_REFERENCE_LABELS[$kind];$selectedHint=$kind==='vehicles'?'پس از تطبیق ستون‌ها، خودروها، بیمه و معاینه فنی با هم پیش‌نمایش و ثبت می‌شوند.':'برای تغییر بانک، این مرحله را لغو کنید و از فهرست بانک‌ها انتخاب تازه‌ای انجام دهید.';echo '<section class="card sy-import-selected"><h2>'.e($selectedTitle).'</h2><p>'.e($selectedHint).'</p></section>';registry_mapping_panel($kind);}
         elseif(!$p||$p['kind']!==$kind||$p['context']!==registry_import_context()||$p['expires']<time()){
             if($kind==='vehicles'||in_array($kind,['taxi_license','operation_license','insurance','inspection'],true))echo '<p class="sy-import-security-note">برای خودرو و مدارک وابسته به خودرو، VIN معتبر الزامی است؛ شماره پلاک به‌تنهایی شناسه یکتا نیست.</p>';
             registry_import_upload_form($kind,false);
+        }elseif($kind==='vehicles'&&isset($p['bundle'])){
+            registry_reference_vehicle_bundle_panel($p);
         }else{
             echo '<section class="card sy-import-preview"><h2>۴. پیش‌نمایش تغییرات — '.e(REGISTRY_REFERENCE_LABELS[$kind]).'</h2>';
             foreach(['new'=>'جدید','updated'=>'به‌روزرسانی','unchanged'=>'بدون تغییر'] as $f=>$label)echo '<p>'.e($label).' : '.e(fa_digits($p['counts'][$f])).'</p>';

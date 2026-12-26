@@ -24,6 +24,8 @@ check(registry_import_mobile('+989123456789')==='09123456789','International mob
 echo "Registry import normalization, deterministic fingerprint and merge contracts passed.\n";
 
 check(registry_import_digits('٠١٢٣٤٥٦٧٨٩')==='0123456789','Arabic digit normalization');
+check(registry_import_today()===(new DateTimeImmutable('today',new DateTimeZone('Asia/Tehran')))->format('Y-m-d'),'Import reference date follows the current Tehran day');
+check(str_contains(registry_import_upload_error(['error'=>UPLOAD_ERR_INI_SIZE]),'upload_max_filesize'),'Oversized uploads report the PHP host limit');
 putenv('REGISTRY_IMPORT_MAX_ROWS=12000');
 $xlsx=tempnam(sys_get_temp_dir(),'registry-ci-');
 try{
