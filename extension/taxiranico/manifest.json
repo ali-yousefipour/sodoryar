@@ -2,12 +2,12 @@
   "manifest_version": 3,
   "minimum_chrome_version": "116",
   "name": "صدوریار برای سامانه تاکسیرانی",
-  "version": "0.4.9",
+  "version": "0.5.0",
   "description": "صدور فاکتور صدوریار از سامانه جامع تاکسیرانی مشهد",
   "permissions": [
     "activeTab",
     "scripting",
-    "sidePanel",
+    "windows",
     "storage"
   ],
   "host_permissions": [
@@ -33,9 +33,6 @@
   },
   "background": {
     "service_worker": "service-worker.js"
-  },
-  "side_panel": {
-    "default_path": "panel.html"
   },
   "content_scripts": [
     {

@@ -11,11 +11,12 @@ const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 
 test('MV3 extension is limited to the approved taxi source and SodorYar origins',()=>{
   assert.equal(manifest.manifest_version,3);
-  assert.equal(manifest.version,'0.4.9');
+  assert.equal(manifest.version,'0.5.0');
   assert.deepEqual(manifest.host_permissions,['https://taxirani.mashhad.ir/*']);
   assert.deepEqual(manifest.optional_host_permissions,['https://taxiranico.ir/*']);
   assert.deepEqual(manifest.content_scripts[0].matches,['https://taxirani.mashhad.ir/*']);
-  assert.deepEqual([...manifest.permissions].sort(),['activeTab','scripting','sidePanel','storage']);
+  assert.deepEqual([...manifest.permissions].sort(),['activeTab','scripting','storage','windows']);
+  assert.equal(manifest.side_panel,undefined);
   assert.equal(manifest.minimum_chrome_version,'116');
   assert.ok(manifest.icons?.['128']);
   assert.ok(manifest.action?.default_icon?.['16']);
@@ -70,7 +71,9 @@ test('extension keeps auth and temporary driver data in session memory and never
   const worker=read('service-worker.js');const panel=read('panel.js');
   assert.match(worker,/chrome\.storage\.session/);
   assert.match(worker,/sender\.url[\s\S]*TAXI_ORIGIN/);
-  assert.match(worker,/chrome\.sidePanel\.open/);
+  assert.match(worker,/chrome\.windows\.create/);
+  assert.match(worker,/type:'popup'/);
+  assert.match(worker,/TimeoutError/);
   assert.doesNotMatch(worker,/storage\.(local|sync)|chrome\.cookies/);
   assert.match(worker,/SODORYAR_API_REQUEST/);
   assert.match(worker,/credentials:'omit'/);
@@ -92,6 +95,7 @@ test('invoice API enforces login, tenant, permission, current tariff, branch and
   assert.match(api,/password_verify\(\$password/);
   assert.match(api,/\$input\['extensionToken'\]/);
   assert.match(api,/function extension_api_bootstrap\(\): never \{[\s\S]*?REQUEST_METHOD[\s\S]*?'POST'/);
+  assert.match(api,/function extension_api_catalog\(\): never \{[\s\S]*?effective_service_rows/);
   assert.match(api,/defaultBranchId/);
   assert.match(api,/a\.is_default=1 AND b\.is_active=1/);
   assert.match(api,/canViewPrint'=>can\('invoices\.view'\)&&can\('invoices\.print'\)/);
@@ -133,7 +137,7 @@ test('login uses proof of work instead of a trivially solvable arithmetic answer
   assert.match(digest,/^0{4}[0-3]/,'the solved counter must meet the server difficulty');
 });
 
-test('side panel explains automatic challenge state and exposes accessible form feedback',()=>{
+test('modal invoice window explains automatic challenge state and exposes accessible form feedback',()=>{
   const html=read('panel.html');const panel=read('panel.js');const css=read('panel.css');
   assert.match(html,/autocomplete="username"/);
   assert.match(html,/autocomplete="current-password"/);
@@ -158,6 +162,7 @@ test('side panel explains automatic challenge state and exposes accessible form 
   assert.match(html,/ذخیره و ثبت سند جدید/);
   assert.match(html,/ذخیره و چاپ/);
   assert.match(read('panel.html'),/دانلود نصب‌کنندهٔ افزونه \(MSI\)/);
+  assert.match(css,/box-shadow: 0 18px 48px/);
   assert.match(css,/position:\s*sticky/);
   assert.match(css,/min-height:\s*44px/);
   assert.match(css,/prefers-reduced-motion:\s*reduce/);
@@ -207,8 +212,9 @@ test('Jalali calendar converts Persian dates to the ISO Gregorian dates required
   const panel=read('panel.js');
   const loadStart=panel.indexOf('async function loadInvoiceView');
   const dateSetup=panel.indexOf('setInvoiceDate(SodoryarJalali.todayIso())',loadStart);
-  const bootstrap=panel.indexOf("state.business=await request('bootstrap'",loadStart);
+  const bootstrap=panel.indexOf("request('bootstrap'",loadStart);
   assert.ok(dateSetup>loadStart&&dateSetup<bootstrap,'visible Jalali invoice date should be initialized before a network bootstrap can fail');
+  assert.match(panel,/شعب و کارتخوان‌ها آماده‌اند؛ خدمات هم‌زمان در پس‌زمینه دریافت می‌شوند/);
   assert.equal(jalali.monthLength(1403,12),30);
   assert.throws(()=>jalali.parse('۱۴۰۳/۱۳/۰۱'));
   assert.throws(()=>jalali.parse('۱۴۰۳/۱۲/۳۰۱'));
@@ -216,8 +222,8 @@ test('Jalali calendar converts Persian dates to the ISO Gregorian dates required
 
 test('service worker limits API proxy calls to extension pages and distinguishes HTTP from network failures',async()=>{
   const worker=read('service-worker.js');let onMessage=null,lastFetch=null,fetchMode='http',apiPermission=true;
-  const chrome={runtime:{id:'test-extension',getURL:path=>`chrome-extension://test-extension${path}`,onMessage:{addListener:fn=>{onMessage=fn;}}},permissions:{contains:async()=>apiPermission},storage:{session:{setAccessLevel:async()=>{}},onChanged:{addListener(){}}},action:{onClicked:{addListener(){}}},sidePanel:{}};
-  const context={chrome,importScripts(){context.SodoryarSourceParser={};},fetch:async(url,options)=>{lastFetch={url,options};if(fetchMode==='network')throw new Error('network');return {status:401,json:async()=>({error:'expired'})};}};
+  const chrome={runtime:{id:'test-extension',getURL:path=>`chrome-extension://test-extension${path}`,onMessage:{addListener:fn=>{onMessage=fn;}}},permissions:{contains:async()=>apiPermission},storage:{session:{setAccessLevel:async()=>{},get:async()=>({}),set:async()=>{}},onChanged:{addListener(){}}},windows:{create:async()=>({id:1}),get:async()=>({id:1}),update:async()=>({id:1})},action:{onClicked:{addListener(){}}}};
+  const context={chrome,AbortController,setTimeout,clearTimeout,importScripts(){context.SodoryarSourceParser={};},fetch:async(url,options)=>{lastFetch={url,options};if(fetchMode==='network')throw new Error('network');return {status:401,json:async()=>({error:'expired'})};}};
   vm.runInNewContext(worker,context,{timeout:1000});
   const sender={id:'test-extension',url:'chrome-extension://test-extension/panel.html'};
   const invoke=(message,from=sender)=>new Promise(resolve=>{assert.equal(onMessage(message,from,resolve),true);});
@@ -234,7 +240,7 @@ test('service worker limits API proxy calls to extension pages and distinguishes
   assert.equal(lastFetch.options.method,'POST','messages from an untrusted page must not start another API request');
 });
 
-test('side panel does not submit without the explicit final registration click',()=>{
+test('modal invoice window does not submit without the explicit final registration click',()=>{
   const panel=read('panel.js');
   assert.match(panel,/\$\('createButton'\)\.addEventListener\('click'/);
   assert.doesNotMatch(panel,/form\.submit\(|requestSubmit\(/);

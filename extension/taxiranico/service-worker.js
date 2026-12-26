@@ -7,7 +7,7 @@ const TOKEN_TTL_MS=30*60*1000;
 const TAXI_ORIGIN='https://taxirani.mashhad.ir';
 const API='https://taxiranico.ir/?page=extension_api&op=';
 const API_ORIGIN='https://taxiranico.ir/*';
-const API_METHODS={challenge:'GET',login:'POST',logout:'POST',bootstrap:'POST',lookup:'POST',preview:'POST',create:'POST'};
+const API_METHODS={challenge:'GET',login:'POST',logout:'POST',bootstrap:'POST',catalog:'POST',lookup:'POST',preview:'POST',create:'POST'};
 chrome.storage.session.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
 
 function extensionPage(sender){return sender.id===chrome.runtime.id&&typeof sender.url==='string'&&sender.url.startsWith(chrome.runtime.getURL('/'));}
@@ -18,21 +18,29 @@ function validReview(value){
   const driverName=String(value?.driverName||[firstName,lastName].filter(Boolean).join(' ')).trim().slice(0,180);
   return {nationalCode:SodoryarSourceParser.validIranianNationalCode(nationalCode)?nationalCode:'',firstName,lastName,driverName};
 }
-async function startReview(fields,panelOpen){
+async function startReview(fields,openWindow){
   const clean=validReview(fields);
   await chrome.storage.session.set({[REVIEW_KEY]:{fields:clean,createdAt:Date.now()}});
-  await panelOpen;
+  await openWindow();
+}
+
+async function openInvoiceWindow(){
+  const {invoiceWindowId}=await chrome.storage.session.get('invoiceWindowId');
+  if(Number.isInteger(invoiceWindowId)){
+    try{await chrome.windows.get(invoiceWindowId);await chrome.windows.update(invoiceWindowId,{focused:true});return;}catch{}
+  }
+  const created=await chrome.windows.create({url:chrome.runtime.getURL('panel.html?surface=modal'),type:'popup',width:620,height:860,focused:true});
+  if(Number.isInteger(created?.id))await chrome.storage.session.set({invoiceWindowId:created.id});
 }
 
 chrome.action.onClicked.addListener(async tab=>{
   let trusted=false;try{trusted=!!tab.url&&new URL(tab.url).origin===TAXI_ORIGIN;}catch{}
   if(!Number.isInteger(tab.id)||!trusted)return;
   const read=chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},func:()=>String(window.getSelection()?.toString()||'').slice(0,4000)}).catch(()=>null);
-  const panel=chrome.sidePanel.open({tabId:tab.id}).catch(()=>undefined);
   const result=await read;
   const parsed=result?SodoryarSourceParser.parseVisibleSelection(result[0]?.result||''):{nationalCode:'',driverName:''};
   await chrome.storage.session.set({[REVIEW_KEY]:{fields:validReview(parsed),createdAt:Date.now(),readError:result?'':'این صفحه در دسترس نبود؛ اطلاعات را دستی وارد کنید.'}});
-  await panel;
+  await openInvoiceWindow();
 });
 
 chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
@@ -49,18 +57,19 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
     }
     chrome.permissions.contains({origins:[API_ORIGIN]}).then(allowed=>{
       if(!allowed){sendResponse({permissionMissing:true,networkError:false,status:0,data:null});return;}
-      fetch(API+encodeURIComponent(op),{method,headers,body:method==='POST'?JSON.stringify(body):undefined,credentials:'omit',cache:'no-store',redirect:'error'})
+      const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
+      fetch(API+encodeURIComponent(op),{method,headers,body:method==='POST'?JSON.stringify(body):undefined,credentials:'omit',cache:'no-store',redirect:'error',signal:controller.signal})
         .then(async response=>{let data;try{data=await response.json();}catch{return {networkError:false,status:response.status,data:null};}return {networkError:false,status:response.status,data};})
         .then(sendResponse)
-        .catch(error=>sendResponse({networkError:true,networkCode:String(error?.name||'NetworkError'),status:0,data:null}));
+        .catch(error=>sendResponse({networkError:true,networkCode:error?.name==='AbortError'?'TimeoutError':String(error?.name||'NetworkError'),status:0,data:null}))
+        .finally(()=>clearTimeout(timeout));
     }).catch(error=>sendResponse({networkError:true,networkCode:String(error?.name||'PermissionCheckError'),status:0,data:null}));
     return true;
   }
   if(message?.type==='START_INVOICE_FROM_TAXI'){
     let trusted=false;try{trusted=new URL(sender.url||'').origin===TAXI_ORIGIN;}catch{}
     if(!trusted||!Number.isInteger(sender.tab?.id)){sendResponse({ok:false});return;}
-    const panelOpen=chrome.sidePanel.open({tabId:sender.tab.id}).catch(()=>undefined);
-    startReview(message.fields,panelOpen).then(()=>sendResponse({ok:true})).catch(()=>sendResponse({ok:false}));return true;
+    startReview(message.fields,()=>openInvoiceWindow()).then(()=>sendResponse({ok:true})).catch(()=>sendResponse({ok:false}));return true;
   }
   if(message?.type==='GET_DRIVER_REVIEW'&&extensionPage(sender)){
     chrome.storage.session.get(REVIEW_KEY).then(stored=>{

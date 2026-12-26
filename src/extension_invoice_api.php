@@ -121,12 +121,24 @@ function extension_api_bootstrap(): never {
         :query('SELECT id,brand FROM pos_settings WHERE company_id=? AND is_active=1 ORDER BY brand,id',[$tenant])->fetchAll();
     $defaultBranchId=null;
     if(branches_ready()){
-        $assigned=query('SELECT a.branch_id FROM user_branch_assignments a JOIN branches b ON b.id=a.branch_id AND b.company_id=a.company_id WHERE a.company_id=? AND a.user_id=? AND a.is_active=1 AND a.is_default=1 AND b.is_active=1 LIMIT 1',[$tenant,$actor])->fetchColumn();
-        if($assigned!==false)$defaultBranchId=(int)$assigned;
-        elseif(count($branches)===1)$defaultBranchId=(int)$branches[0]['id'];
+        // Operators' branch_choices already includes their active default.
+        // Company managers receive all branches, so retain their user-specific
+        // assignment lookup instead of confusing it with the company default.
+        if(in_array(user()['role'],['company_admin','superadmin'],true)){
+            $assigned=query('SELECT a.branch_id FROM user_branch_assignments a JOIN branches b ON b.id=a.branch_id AND b.company_id=a.company_id WHERE a.company_id=? AND a.user_id=? AND a.is_active=1 AND a.is_default=1 AND b.is_active=1 LIMIT 1',[$tenant,$actor])->fetchColumn();
+            if($assigned!==false)$defaultBranchId=(int)$assigned;
+        }else{
+            foreach($branches as $branch){if(!empty($branch['is_default'])){$defaultBranchId=(int)$branch['id'];break;}}
+        }
+        if($defaultBranchId===null&&count($branches)===1)$defaultBranchId=(int)$branches[0]['id'];
     }
     extension_api_reply(['user'=>['name'=>user()['full_name']],'branches'=>$branches,'branchRequired'=>branches_ready(),'defaultBranchId'=>$defaultBranchId,
-        'canViewPrint'=>can('invoices.view')&&can('invoices.print'),'services'=>effective_service_rows($tenant,$date),'terminals'=>$terminals,'today'=>$date]);
+        'canViewPrint'=>can('invoices.view')&&can('invoices.print'),'terminals'=>$terminals,'today'=>$date]);
+}
+function extension_api_catalog(): never {
+    if(($_SERVER['REQUEST_METHOD']??'')!=='POST')extension_api_reply(['error'=>'روش درخواست مجاز نیست.'],405);
+    [$tenant]=extension_api_context();
+    extension_api_reply(['services'=>effective_service_rows($tenant,date('Y-m-d'))]);
 }
 function extension_api_driver(int $tenant,string $code): array {
     $code=ascii_digits(trim($code));
@@ -237,6 +249,7 @@ function sodoryar_extension_api_handle(): never {
             query('UPDATE extension_access_tokens SET revoked_at=NOW() WHERE token_hash=?',[$actor['token_hash']]);audit('extension.logout');extension_api_reply(['loggedOut'=>true]);
         }
         if($op==='bootstrap')extension_api_bootstrap();
+        if($op==='catalog')extension_api_catalog();
         [$tenant,$actor,$tokenHash]=extension_api_context();
         if($op==='lookup'){
             if(($_SERVER['REQUEST_METHOD']??'')!=='POST')extension_api_reply(['error'=>'روش درخواست مجاز نیست.'],405);

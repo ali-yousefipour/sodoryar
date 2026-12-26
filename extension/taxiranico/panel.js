@@ -1,7 +1,9 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const loginView=$('loginView'),invoiceView=$('invoiceView'),loginForm=$('loginForm'),form=$('invoiceForm'),status=$('status');
-const state={token:null,review:null,business:null,stage:0,driverFound:false,requestKey:'',preview:null,invoiceSaved:false};
+const state={token:null,review:null,business:null,stage:0,driverFound:false,requestKey:'',preview:null,invoiceSaved:false,catalogReady:false,catalogPromise:null,catalogError:null};
+const BUSINESS_CACHE_KEY='sodoryar-business-catalog-v1';
+const BUSINESS_CACHE_TTL_MS=2*60*1000;
 let challengeId='';
 let challengeDifficulty=0;
 let proofWorker=null;
@@ -26,6 +28,7 @@ function moveCalendar(amount){calendarMonth+=amount;if(calendarMonth<1){calendar
 async function request(op,{method='GET',body=null,token=state.token}={}){
   let result;try{result=await chrome.runtime.sendMessage({type:'SODORYAR_API_REQUEST',op,method,body,token});}catch{result=null;}
   const action={challenge:'دریافت بررسی امنیتی',login:'ورود',logout:'خروج',bootstrap:'دریافت خدمات و شعب',lookup:'بررسی راننده',preview:'ساخت پیش‌نمایش',create:'ثبت فاکتور'}[op]||'ارسال درخواست';
+  if(result?.networkCode==='TimeoutError')throw new Error(`پاسخ صدوریار هنگام «${action}» بیش از ۱۵ ثانیه طول کشید. اینترنت یا شلوغی سرور را بررسی و دوباره تلاش کنید.`);
   if(!result||result.networkError){const reason=result?.networkCode?` کد خطای Chrome: ${result.networkCode}.`:'';throw new Error(`ارتباط امن با سرور صدوریار هنگام «${action}» برقرار نشد.${reason} اتصال اینترنت و در دسترس بودن taxiranico.ir را بررسی کنید؛ پس از Reload افزونه، صفحهٔ تاکسیرانی و پنل را هم تازه کنید.`);}
   if(result.permissionMissing){const error=new Error('دسترسی افزونه به taxiranico.ir در Chrome فعال نیست. برای ادامه، اجازهٔ اتصال به دامنهٔ صدوریار را بدهید.');error.permissionRequired=true;throw error;}
   const data=result.data;
@@ -73,11 +76,12 @@ function renderBranches(){
   if(state.business.branchRequired){$('branch').replaceChildren(new Option('انتخاب شعبه',''));for(const b of list)$('branch').add(new Option(b.name,String(b.id)));const assigned=String(state.business.defaultBranchId||'');if(list.some(b=>String(b.id)===assigned))$('branch').value=assigned;else if(list.length===1)$('branch').value=String(list[0].id);renderTerminals();}
 }
 function serviceSearchKey(value){return String(value||'').trim().toLocaleLowerCase('fa').replace(/[ي]/g,'ی').replace(/[ك]/g,'ک');}
-function renderServices(){
+function renderServices(selectedIds=[]){
   const list=$('serviceList'),query=serviceSearchKey($('serviceSearch').value);list.replaceChildren();let visible=0;
+  if(!state.catalogReady){const pending=document.createElement('p');pending.className='service-empty';pending.setAttribute('role','status');pending.setAttribute('aria-live','polite');pending.textContent=state.catalogError||'شعب آماده‌اند؛ فهرست خدمات در پس‌زمینه دریافت می‌شود…';list.append(pending);$('serviceCount').textContent='';updateLocalTotal();return;}
   for(const service of state.business.services||[]){
     const label=document.createElement('label');label.className='service-option';
-    const check=document.createElement('input');check.type='checkbox';check.name='serviceIds';check.value=String(service.id);check.dataset.price=String(service.price);check.addEventListener('change',updateLocalTotal);
+    const check=document.createElement('input');check.type='checkbox';check.name='serviceIds';check.value=String(service.id);check.checked=selectedIds.includes(String(service.id));check.dataset.price=String(service.price);check.addEventListener('change',updateLocalTotal);
     const title=document.createElement('span');title.textContent=service.title;
     const price=document.createElement('strong');price.textContent=numberText(service.price)+' تومان';
     label.append(check,title,price);const matches=!query||serviceSearchKey(service.title).includes(query);label.hidden=!matches;if(matches)visible++;list.append(label);
@@ -157,12 +161,32 @@ async function doPreview(){
 }
 async function loadInvoiceView(tokenData){
   state.token=tokenData.token;loginView.hidden=true;invoiceView.hidden=false;$('accountLabel').textContent=tokenData.user?.name?`ورود: ${tokenData.user.name}`:'حساب صدوریار';setInvoiceDate(SodoryarJalali.todayIso());showStatus('در حال دریافت خدمات و شعب مجاز…');
-  try{
-    state.business=await request('bootstrap',{method:'POST'});renderBranches();renderServices();renderTerminals();setInvoiceDate(SodoryarJalali.todayIso());
-    const fields=state.review?.fields||{};$('nationalCode').value=fields.nationalCode||'';$('driverName').value=fields.driverName||'';
-    $('newDriverFields').hidden=true;updateStep();
-    if(fields.nationalCode)await lookupDriver();else showStatus('راننده را از صفحهٔ تاکسیرانی انتقال دهید یا اطلاعات را وارد کنید.');
-  }catch(error){showStatus(error.message,true);if(error.permissionRequired)showApiPermissionPrompt(()=>loadInvoiceView(tokenData));}
+  const fields=state.review?.fields||{};$('nationalCode').value=fields.nationalCode||'';$('driverName').value=fields.driverName||'';$('newDriverFields').hidden=true;
+  const cached=await chrome.storage.session.get(BUSINESS_CACHE_KEY),entry=cached[BUSINESS_CACHE_KEY];
+  const usable=entry?.data&&Number.isFinite(entry.savedAt)&&Date.now()-entry.savedAt<BUSINESS_CACHE_TTL_MS;
+  if(usable){
+    state.business=entry.data;state.catalogReady=Array.isArray(entry.data.services);renderBranches();renderServices();renderTerminals();updateStep();showStatus('فهرست خدمات و شعب از حافظهٔ موقت نمایش داده شد؛ مبلغ و دسترسی هنگام پیش‌نمایش دوباره از سرور بررسی می‌شود.',false,true);
+    Promise.all([request('bootstrap',{method:'POST'}),request('catalog',{method:'POST'})]).then(async([base,catalog])=>{
+      const selected=[...document.querySelectorAll('input[name="serviceIds"]:checked')].map(x=>x.value),currentBranch=$('branch').value;
+      state.business={...base,services:catalog.services||[]};state.catalogReady=true;
+      await chrome.storage.session.set({[BUSINESS_CACHE_KEY]:{data:state.business,savedAt:Date.now()}});
+      renderBranches();if(currentBranch&&[...$('branch').options].some(o=>o.value===currentBranch))$('branch').value=currentBranch;
+      renderServices(selected);renderTerminals();
+    }).catch(error=>{if(error.permissionRequired)showApiPermissionPrompt(()=>loadInvoiceView(tokenData));});
+  }else{
+    try{
+      const base=await request('bootstrap',{method:'POST'});state.business={...base,services:[]};state.catalogReady=false;state.catalogError=null;
+      renderBranches();renderServices();renderTerminals();setInvoiceDate(state.business.today||SodoryarJalali.todayIso());
+      showStatus('شعب و کارتخوان‌ها آماده‌اند؛ خدمات هم‌زمان در پس‌زمینه دریافت می‌شوند.',false,true);
+      state.catalogPromise=request('catalog',{method:'POST'}).then(async catalog=>{
+        state.business.services=Array.isArray(catalog.services)?catalog.services:[];state.catalogReady=true;state.catalogError=null;
+        await chrome.storage.session.set({[BUSINESS_CACHE_KEY]:{data:state.business,savedAt:Date.now()}});renderServices();return true;
+      }).catch(error=>{state.catalogError=error.message||'دریافت خدمات انجام نشد؛ اتصال را بررسی و پنجره را دوباره باز کنید.';renderServices();if(error.permissionRequired)showApiPermissionPrompt(()=>loadInvoiceView(tokenData));throw error;});
+      state.catalogPromise.catch(()=>{});
+    }
+    catch(error){showStatus(error.message,true);if(error.permissionRequired)showApiPermissionPrompt(()=>loadInvoiceView(tokenData));return;}
+  }
+  if(fields.nationalCode)await lookupDriver();else if(!usable)showStatus('راننده را از صفحهٔ تاکسیرانی انتقال دهید یا اطلاعات را وارد کنید.');
 }
 async function initialize(){
   setInvoiceDate(SodoryarJalali.todayIso());
@@ -217,6 +241,7 @@ $('extraTitle').addEventListener('input',updateLocalTotal);$('extraPrice').addEv
 $('nextButton').addEventListener('click',async()=>{
   if(state.stage===0&&!state.driverFound){if(!await lookupDriver())return;}
   if(!validateStage())return;
+  if(state.stage===0&&!state.catalogReady&&state.catalogPromise){$('nextButton').disabled=true;showStatus('در حال آماده‌کردن فهرست خدمات…');try{await state.catalogPromise;}catch(error){showStatus(error.message||'خدمات دریافت نشد؛ دوباره تلاش کنید.',true);$('serviceSearch').focus();return;}finally{$('nextButton').disabled=false;}}
   if(state.stage===2){await doPreview();return;}
   if(state.stage===1){$('paymentAmount').dataset.edited='';updateLocalTotal();}
   state.stage++;updateStep();showStatus('');
