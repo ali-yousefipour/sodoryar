@@ -1,0 +1,43 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="صدوریار برای سامانه تاکسیرانی"
+           Manufacturer="صدوریار"
+           Version="$(var.ExtensionVersion)"
+           UpgradeCode="6E8C2BD6-69B5-4678-84CF-93D18BBF6309"
+           Scope="perUser">
+    <MajorUpgrade DowngradeErrorMessage="نسخهٔ جدیدتری از افزونهٔ صدوریار نصب شده است." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="SODORYARFOLDER" Name="Sodoryar">
+        <Directory Id="INSTALLFOLDER" Name="TaxiranicoChromeExtension" />
+        <Component Id="InstallerGuideComponent" Guid="*">
+          <File Id="SetupGuideHtml" Source="$(var.SetupGuide)" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="ExtensionPayload" Directory="INSTALLFOLDER">
+      <Files Include="$(var.ExtensionRoot)\**" />
+    </ComponentGroup>
+
+    <Feature Id="MainFeature" Title="افزونهٔ صدوریار برای تاکسیرانی" Level="1">
+      <ComponentGroupRef Id="ExtensionPayload" />
+      <ComponentRef Id="InstallerGuideComponent" />
+    </Feature>
+
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="پس از نصب، راهنمای جایگزینی افزونه را نمایش بده" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WixShellExecTarget" Value="[#SetupGuideHtml]" />
+    <CustomAction Id="LaunchInstallerGuide"
+                  BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
+                  DllEntry="WixShellExec"
+                  Execute="immediate"
+                  Return="ignore" />
+    <UI>
+      <ui:WixUI Id="WixUI_Minimal" />
+      <Publish Dialog="ExitDialog" Control="Finish" Order="1" Event="DoAction" Value="LaunchInstallerGuide" Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
+    </UI>
+  </Package>
+</Wix>

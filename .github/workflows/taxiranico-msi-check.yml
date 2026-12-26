@@ -1,0 +1,49 @@
+name: Taxiranico MSI checks
+
+on:
+  pull_request:
+    paths:
+      - 'extension/taxiranico/**'
+      - 'setup/**'
+      - 'tests/taxiranico-extension-contract.js'
+      - '.github/workflows/taxiranico-msi-check.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'extension/taxiranico/**'
+      - 'setup/**'
+      - 'tests/taxiranico-extension-contract.js'
+      - '.github/workflows/taxiranico-msi-check.yml'
+
+jobs:
+  build-and-smoke-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            6.0.x
+            8.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run extension contract tests
+        run: node --test tests/taxiranico-extension-contract.js
+      - name: Build MSI
+        shell: pwsh
+        run: ./setup/build-installer.ps1
+      - name: Install and uninstall MSI without opening the guide
+        shell: pwsh
+        run: |
+          $version = (Get-Content extension/taxiranico/manifest.json -Raw | ConvertFrom-Json).version
+          $msi = (Resolve-Path "setup/artifacts/taxiranico-extension-$version.msi").Path
+          $installDir = Join-Path $env:LOCALAPPDATA 'Sodoryar/TaxiranicoChromeExtension'
+          $guide = Join-Path $env:LOCALAPPDATA 'Sodoryar/InstallerGuide.html'
+          $result = Start-Process msiexec.exe -ArgumentList @('/i', ('"' + $msi + '"'), '/qn', '/norestart') -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "MSI install exited with $($result.ExitCode)" }
+          if (-not (Test-Path (Join-Path $installDir 'manifest.json'))) { throw 'Installed extension manifest is missing.' }
+          if (-not (Test-Path $guide)) { throw 'Installed guide is missing.' }
+          $result = Start-Process msiexec.exe -ArgumentList @('/x', ('"' + $msi + '"'), '/qn', '/norestart') -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "MSI uninstall exited with $($result.ExitCode)" }
+          if (Test-Path (Join-Path $installDir 'manifest.json')) { throw 'Extension files remain after uninstall.' }
