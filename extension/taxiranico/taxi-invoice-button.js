@@ -29,12 +29,17 @@
     if(original.getAttribute('style'))button.setAttribute('style',original.getAttribute('style'));
     button.setAttribute(MARK,'');button.setAttribute('aria-label','صدور فاکتور راننده در صدوریار');button.textContent='صدور فاکتور';
     button.addEventListener('click',()=>{
-      button.disabled=true;const fields=sourceFields();
-      chrome.runtime.sendMessage({type:'START_INVOICE_FROM_TAXI',fields}).then(result=>{
+      button.disabled=true;button.setAttribute('aria-busy','true');const fields=sourceFields();
+      return Promise.resolve().then(()=>chrome.runtime.sendMessage({type:'START_INVOICE_FROM_TAXI',fields})).then(result=>{
         if(!result?.ok)throw new Error('open');
-        button.title='پنل صدوریار باز شد.';
-      }).catch(()=>{button.title='پنل باز نشد؛ آیکن افزونه را از نوار Chrome بزنید.';button.setAttribute('aria-label','پنل صدوریار باز نشد؛ آیکن افزونه را از نوار Chrome بزنید.');})
-        .finally(()=>{button.disabled=false;});
+        button.title='پنل صدوریار باز شد.';button.setAttribute('aria-label','پنل صدوریار باز شد.');
+      }).catch(error=>{
+        if(/extension context invalidated/i.test(String(error?.message||error))){
+          button.dataset.contextInvalidated='true';button.textContent='صفحه را تازه کنید';button.title='افزونه تازه بارگذاری شده است؛ این صفحه را تازه کنید و دوباره تلاش کنید.';
+          button.setAttribute('aria-label','افزونه تازه بارگذاری شده است؛ صفحهٔ تاکسیرانی را تازه کنید و دوباره تلاش کنید.');button.disabled=true;return;
+        }
+        button.title='پنل باز نشد؛ آیکن افزونه را از نوار Chrome بزنید.';button.setAttribute('aria-label','پنل صدوریار باز نشد؛ آیکن افزونه را از نوار Chrome بزنید.');
+      }).finally(()=>{button.setAttribute('aria-busy','false');if(button.dataset.contextInvalidated!=='true')button.disabled=false;});
     });
     original.insertAdjacentElement('afterend',button);
   }
