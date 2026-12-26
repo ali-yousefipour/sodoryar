@@ -1,6 +1,8 @@
+@font-face { font-family: Vazirmatn; src: url("fonts/Vazirmatn-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+@font-face { font-family: Vazirmatn; src: url("fonts/Vazirmatn-Bold.ttf") format("truetype"); font-weight: 700; font-display: swap; }
 :root {
   color-scheme: light;
-  font-family: Tahoma, sans-serif;
+  font-family: Vazirmatn, Tahoma, sans-serif;
   font-size: 14px;
   color: #241d34;
   background: #f7f5fa;
@@ -9,7 +11,9 @@
 * { box-sizing: border-box; }
 body { min-width: 280px; margin: 0; }
 main { width: min(100%, 620px); margin-inline: auto; padding: 14px 12px 24px; }
-.top, .session, .actions, .inline, .challenge, .top-actions, .jalali-date-control { display: flex; align-items: center; gap: 8px; }
+.top, .session, .actions, .inline, .challenge, .top-actions, .jalali-date-control, .brand { display: flex; align-items: center; gap: 8px; }
+.brand { align-items: center; gap: 10px; min-width: 0; }
+.brand img { width: 42px; height: 42px; object-fit: contain; flex: none; }
 .top {
   position: sticky;
   top: 0;
@@ -71,7 +75,8 @@ button:disabled { opacity: .62; cursor: wait; }
 .update-link { display: inline-flex; min-height: 44px; align-items: center; text-decoration: none; }
 .actions { justify-content: flex-end; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid #e5dfed; }
 .actions button { min-width: 92px; }
-.actions #createButton { min-width: 160px; }
+.actions #createButton { min-width: 120px; }
+.actions #createPrintButton, .actions #createNextButton, .actions #openReceiptButton { min-width: 118px; }
 #steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin: 12px 0; }
 #steps span { min-height: 42px; padding: 7px 3px; border-radius: 7px; background: #ece9f1; color: #514a5d; font-size: 12px; line-height: 1.45; text-align: center; }
 #steps span[aria-current=step] { background: #e8e1f7; color: #3e2b79; font-weight: 700; }
@@ -93,6 +98,10 @@ button:disabled { opacity: .62; cursor: wait; }
 .calendar-today { width: 100%; margin-top: 8px; }
 .check { display: flex; align-items: center; gap: 8px; font-weight: 500; }
 .check input { width: 20px; min-height: 20px; flex: none; }
+.service-search-label { margin-top: 4px; }
+.service-count { margin: 0; color: #514a5d; font-size: 12px; }
+.service-total { position: sticky; bottom: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 11px; border: 1px solid #cfc1e7; border-radius: 9px; background: #eee9fa; color: #342550; font-weight: 700; }
+.service-total strong { white-space: nowrap; }
 .service-list { display: grid; gap: 6px; max-height: 38vh; overflow: auto; }
 .service-option {
   display: grid;
@@ -104,6 +113,7 @@ button:disabled { opacity: .62; cursor: wait; }
   border-radius: 7px;
   background: #fff;
 }
+.service-option:has(input:checked) { border-color: #735db0; background: #f5f1fc; }
 .service-option input { width: 20px; height: 20px; min-height: 20px; margin: 0; }
 .service-option strong { overflow-wrap: anywhere; font-size: 12px; text-align: start; }
 details { padding: 10px; border: 1px solid #ddd6e8; border-radius: 8px; background: #fff; }

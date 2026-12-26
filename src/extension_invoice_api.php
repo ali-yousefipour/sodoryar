@@ -119,8 +119,14 @@ function extension_api_bootstrap(): never {
     $terminals=branches_ready()
         ?query('SELECT DISTINCT p.id,p.brand,a.branch_id FROM pos_settings p JOIN pos_branch_assignments a ON a.terminal_id=p.id AND a.company_id=p.company_id JOIN branches b ON b.id=a.branch_id AND b.company_id=a.company_id WHERE p.company_id=? AND p.is_active=1 AND b.is_active=1 AND a.effective_from<=NOW() AND (a.effective_until IS NULL OR a.effective_until>NOW()) ORDER BY p.brand,p.id',[$tenant])->fetchAll()
         :query('SELECT id,brand FROM pos_settings WHERE company_id=? AND is_active=1 ORDER BY brand,id',[$tenant])->fetchAll();
-    extension_api_reply(['user'=>['name'=>user()['full_name']],'branches'=>$branches,'branchRequired'=>branches_ready(),
-        'services'=>effective_service_rows($tenant,$date),'terminals'=>$terminals,'today'=>$date]);
+    $defaultBranchId=null;
+    if(branches_ready()){
+        $assigned=query('SELECT a.branch_id FROM user_branch_assignments a JOIN branches b ON b.id=a.branch_id AND b.company_id=a.company_id WHERE a.company_id=? AND a.user_id=? AND a.is_active=1 AND a.is_default=1 AND b.is_active=1 LIMIT 1',[$tenant,$actor])->fetchColumn();
+        if($assigned!==false)$defaultBranchId=(int)$assigned;
+        elseif(count($branches)===1)$defaultBranchId=(int)$branches[0]['id'];
+    }
+    extension_api_reply(['user'=>['name'=>user()['full_name']],'branches'=>$branches,'branchRequired'=>branches_ready(),'defaultBranchId'=>$defaultBranchId,
+        'canViewPrint'=>can('invoices.view')&&can('invoices.print'),'services'=>effective_service_rows($tenant,$date),'terminals'=>$terminals,'today'=>$date]);
 }
 function extension_api_driver(int $tenant,string $code): array {
     $code=ascii_digits(trim($code));

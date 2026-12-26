@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>صدور فاکتور | صدوریار</title><link rel="stylesheet" href="panel.css"><script src="source-parser.js" defer></script><script src="jalali-calendar.js" defer></script><script src="panel.js" defer></script></head>
 <body>
 <main>
-  <header class="top"><div><p class="eyebrow">افزونهٔ رسمی صدوریار · نسخهٔ ۰٫۴٫۷</p><h1>صدور فاکتور</h1></div><div class="top-actions"><button id="grantApiAccess" class="quiet" type="button" hidden>اجازهٔ اتصال به صدوریار</button><a id="downloadExtension" class="quiet update-link" href="https://github.com/ali-yousefipour/sodoryar/releases/latest/download/taxiranico-extension-0.4.7.zip" download>دانلود مستقیم افزونه</a><button id="openSodoryar" class="quiet" type="button">ورود به صدوریار</button></div></header>
+  <header class="top"><div class="brand"><img src="icons/sodoryar.png" alt="نشان صدوریار"><div><p class="eyebrow">افزونهٔ رسمی صدوریار · نسخهٔ ۰٫۴٫۸</p><h1>صدور فاکتور</h1></div></div><div class="top-actions"><button id="grantApiAccess" class="quiet" type="button" hidden>اجازهٔ اتصال به صدوریار</button><a id="downloadExtension" class="quiet update-link" href="https://github.com/ali-yousefipour/sodoryar/releases/latest/download/taxiranico-extension-latest.zip" download>دانلود مستقیم افزونه</a><button id="openSodoryar" class="quiet" type="button">ورود به صدوریار</button></div></header>
   <section id="loginView" aria-labelledby="loginTitle" hidden>
     <h2 id="loginTitle">ورود به حساب صدوریار</h2><p class="muted">اطلاعات ورود فقط برای احراز هویت به صدوریار فرستاده می‌شود و در افزونه ذخیره نمی‌شود.</p>
     <form id="loginForm" autocomplete="on" aria-busy="false">
@@ -36,7 +36,7 @@
       </section>
       <section class="stage" data-stage="1" hidden aria-labelledby="serviceHeading">
         <h2 id="serviceHeading">انتخاب خدمات</h2><p class="muted">تعرفه‌های جاری از صدوریار دریافت شده و هنگام ثبت دوباره بررسی می‌شوند.</p>
-        <div id="serviceList" class="service-list"></div>
+        <label class="service-search-label" for="serviceSearch">جست‌وجوی خدمت</label><input id="serviceSearch" type="search" inputmode="search" autocomplete="off" placeholder="نام خدمت را بنویسید…" aria-describedby="serviceCount"><p id="serviceCount" class="service-count" role="status" aria-live="polite"></p><div id="serviceList" class="service-list"></div><aside class="service-total" aria-live="polite"><span>جمع خدمات انتخاب‌شده</span><strong id="serviceTotal">۰ تومان</strong></aside>
         <details><summary>افزودن خدمت موردی</summary><div class="grid"><label for="extraTitle">عنوان خدمت<input id="extraTitle" maxlength="200"></label><label for="extraPrice">مبلغ به تومان<input id="extraPrice" inputmode="numeric"></label></div></details>
       </section>
       <section class="stage" data-stage="2" hidden aria-labelledby="paymentHeading">
@@ -54,7 +54,7 @@
         <p class="confirm-note">با زدن دکمهٔ زیر، فاکتور در صدوریار ثبت می‌شود. ثبت فقط یک بار انجام خواهد شد.</p>
       </section>
       <p id="status" class="status" role="status" aria-live="polite" aria-atomic="true"></p>
-      <div class="actions"><button id="cancelButton" class="secondary" type="button">لغو</button><button id="backButton" class="secondary" type="button" hidden>مرحلهٔ قبل</button><button id="nextButton" type="button">ادامه</button><button id="createButton" type="button" hidden>تأیید و ثبت فاکتور</button></div>
+      <div class="actions"><button id="cancelButton" class="secondary" type="button">لغو</button><button id="backButton" class="secondary" type="button" hidden>مرحلهٔ قبل</button><button id="nextButton" type="button">ادامه</button><button id="createButton" type="button" hidden>ذخیره فاکتور</button><button id="createPrintButton" class="secondary" type="button" hidden>ذخیره و چاپ</button><button id="createNextButton" class="secondary" type="button" hidden>ذخیره و ثبت سند جدید</button><button id="openReceiptButton" class="secondary" type="button" hidden>مشاهده و چاپ فاکتور</button></div>
     </form>
   </section>
 </main>

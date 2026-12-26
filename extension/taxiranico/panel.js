@@ -70,18 +70,22 @@ function showLogin(message=''){
 function showApiPermissionPrompt(retry){apiPermissionRetry=retry;$('grantApiAccess').hidden=false;}
 function renderBranches(){
   const list=state.business.branches||[];$('branchWrap').hidden=!state.business.branchRequired;
-  if(state.business.branchRequired){$('branch').replaceChildren(new Option('انتخاب شعبه',''));for(const b of list)$('branch').add(new Option(b.name,String(b.id)));if(list.length===1)$('branch').value=String(list[0].id);}
+  if(state.business.branchRequired){$('branch').replaceChildren(new Option('انتخاب شعبه',''));for(const b of list)$('branch').add(new Option(b.name,String(b.id)));const assigned=String(state.business.defaultBranchId||'');if(list.some(b=>String(b.id)===assigned))$('branch').value=assigned;else if(list.length===1)$('branch').value=String(list[0].id);renderTerminals();}
 }
+function serviceSearchKey(value){return String(value||'').trim().toLocaleLowerCase('fa').replace(/[ي]/g,'ی').replace(/[ك]/g,'ک');}
 function renderServices(){
-  const list=$('serviceList');list.replaceChildren();
+  const list=$('serviceList'),query=serviceSearchKey($('serviceSearch').value);list.replaceChildren();let visible=0;
   for(const service of state.business.services||[]){
     const label=document.createElement('label');label.className='service-option';
     const check=document.createElement('input');check.type='checkbox';check.name='serviceIds';check.value=String(service.id);check.dataset.price=String(service.price);check.addEventListener('change',updateLocalTotal);
     const title=document.createElement('span');title.textContent=service.title;
     const price=document.createElement('strong');price.textContent=numberText(service.price)+' تومان';
-    label.append(check,title,price);list.append(label);
+    label.append(check,title,price);const matches=!query||serviceSearchKey(service.title).includes(query);label.hidden=!matches;if(matches)visible++;list.append(label);
   }
   if(!list.children.length){const empty=document.createElement('p');empty.className='service-empty';empty.textContent='خدمتی برای صدور در این شرکت در دسترس نیست.';list.append(empty);}
+  else if(!visible){const empty=document.createElement('p');empty.className='service-empty';empty.dataset.searchEmpty='true';empty.textContent='خدمتی با این عبارت پیدا نشد.';list.append(empty);}
+  $('serviceCount').textContent=`${numberText(visible)} خدمت از ${numberText((state.business.services||[]).length)} خدمت`;
+  updateLocalTotal();
 }
 function renderTerminals(){
   const select=$('terminal');const branch=$('branch').value;select.replaceChildren(new Option('انتخاب کارتخوان',''));
@@ -90,7 +94,8 @@ function renderTerminals(){
 function updateLocalTotal(){
   const base=[...document.querySelectorAll('input[name="serviceIds"]:checked')].reduce((n,x)=>n+Number(x.dataset.price||0),0);
   const extraTitle=$('extraTitle').value.trim(),extraPrice=Number(SodoryarSourceParser.asciiDigits($('extraPrice').value).replace(/[٬،,]/g,''))||0;
-  $('paymentAmount').value=$('paymentAmount').dataset.edited==='1'?$('paymentAmount').value:String(base+(extraTitle?extraPrice:0));
+  const total=base+(extraTitle?extraPrice:0);$('serviceTotal').textContent=numberText(total)+' تومان';
+  $('paymentAmount').value=$('paymentAmount').dataset.edited==='1'?$('paymentAmount').value:String(total);
 }
 function collectInput(){
   const code=SodoryarSourceParser.asciiDigits($('nationalCode').value).trim();
@@ -122,7 +127,7 @@ function updateStep(){
   state.stage=Math.max(0,Math.min(3,state.stage));
   for(const stage of document.querySelectorAll('.stage'))stage.hidden=Number(stage.dataset.stage)!==state.stage;
   [...$('steps').children].forEach((el,i)=>{if(i===state.stage)el.setAttribute('aria-current','step');else el.removeAttribute('aria-current');});
-  $('backButton').hidden=state.stage===0;$('nextButton').hidden=state.stage===3;$('createButton').hidden=state.stage!==3;
+  $('backButton').hidden=state.stage===0||state.invoiceSaved;$('nextButton').hidden=state.stage===3;$('createButton').hidden=state.stage!==3||state.invoiceSaved;$('createPrintButton').hidden=state.stage!==3||state.invoiceSaved||!state.business?.canViewPrint;$('createNextButton').hidden=state.stage!==3||state.invoiceSaved;$('openReceiptButton').hidden=!state.invoiceSaved||!state.business?.canViewPrint;
   const labels=['ادامه به خدمات','ادامه به پرداخت','پیش‌نمایش فاکتور',''];$('nextButton').textContent=labels[state.stage]||'ادامه';
 }
 function validateStage(){
@@ -204,6 +209,7 @@ $('lookupButton').addEventListener('click',lookupDriver);
 $('nationalCode').addEventListener('input',()=>{state.driverFound=false;state.preview=null;state.requestKey='';$('newDriverFields').hidden=true;$('driverStatus').textContent='';$('driverStatus').dataset.error='false';$('driverStatus').dataset.success='false';showStatus('');});
 $('invoiceForm').addEventListener('submit',event=>event.preventDefault());
 $('branch').addEventListener('change',renderTerminals);
+$('serviceSearch').addEventListener('input',renderServices);
 $('paymentAmount').addEventListener('input',()=>{$('paymentAmount').dataset.edited='1';});
 $('paymentMethod').addEventListener('change',()=>{const pos=$('paymentMethod').value==='pos'&&!$('noPayment').checked;$('terminal').hidden=!pos;$('terminalLabel').hidden=!pos;$('tracking').hidden=!pos;$('trackingLabel').hidden=!pos;});
 $('noPayment').addEventListener('change',()=>{$('paymentAmount').disabled=$('noPayment').checked;$('paymentMethod').disabled=$('noPayment').checked;const pos=!$('noPayment').checked&&$('paymentMethod').value==='pos';$('terminal').hidden=!pos;$('terminalLabel').hidden=!pos;$('tracking').hidden=!pos;$('trackingLabel').hidden=!pos;});
@@ -216,24 +222,33 @@ $('nextButton').addEventListener('click',async()=>{
   state.stage++;updateStep();showStatus('');
 });
 $('backButton').addEventListener('click',()=>{state.requestKey='';state.preview=null;state.stage=Math.max(0,state.stage-1);updateStep();showStatus('');});
-$('createButton').addEventListener('click',async()=>{
-  if(!state.preview||!state.requestKey)return;
-  $('createButton').disabled=true;form.classList.add('loading');form.setAttribute('aria-busy','true');showStatus('در حال ثبت فاکتور… لطفاً این پنجره را نبندید.');
+async function openSavedReceipt(){if(!state.createdInvoiceId||!state.business?.canViewPrint)return;await chrome.tabs.create({url:`https://taxiranico.ir/?page=receipt&id=${encodeURIComponent(state.createdInvoiceId)}`});}
+async function resetForNextInvoice(){
+  await chrome.runtime.sendMessage({type:'CLEAR_DRIVER_REVIEW'});form.reset();state.review=null;state.driverFound=false;state.stage=0;state.preview=null;state.requestKey='';state.invoiceSaved=false;state.createdInvoiceId=null;
+  $('paymentAmount').disabled=false;$('paymentMethod').disabled=false;$('paymentAmount').dataset.edited='';$('terminal').hidden=true;$('terminalLabel').hidden=true;$('tracking').hidden=true;$('trackingLabel').hidden=true;
+  $('newDriverFields').hidden=true;$('cancelButton').textContent='لغو';setInvoiceDate(state.business?.today||SodoryarJalali.todayIso());renderBranches();renderServices();updateStep();showStatus('برای فاکتور تازه، راننده را از تاکسیرانی انتقال دهید.');
+}
+async function createInvoice(mode='save'){
+  if(!state.preview||!state.requestKey||state.invoiceSaved)return;
+  for(const id of ['createButton','createPrintButton','createNextButton'])$(id).disabled=true;
+  form.classList.add('loading');form.setAttribute('aria-busy','true');showStatus('در حال ثبت فاکتور… لطفاً این پنجره را نبندید.');
   try{
     const result=await request('create',{method:'POST',body:{...collectInput(),requestKey:state.requestKey,quoteDigest:state.preview.quoteDigest}});
-    showStatus(`فاکتور ${result.invoiceNumber||'با موفقیت'} در صدوریار ثبت شد.`,false,true);state.invoiceSaved=true;$('createButton').hidden=true;$('cancelButton').textContent='صدور فاکتور بعدی';
+    state.invoiceSaved=true;state.createdInvoiceId=Number(result.invoiceId)||null;showStatus(`فاکتور ${result.invoiceNumber||'با موفقیت'} در صدوریار ثبت شد.`,false,true);updateStep();$('cancelButton').textContent='صدور فاکتور بعدی';
     await chrome.runtime.sendMessage({type:'CLEAR_DRIVER_REVIEW'});
-  }catch(error){showStatus(error.message,true);}finally{$('createButton').disabled=false;form.classList.remove('loading');form.setAttribute('aria-busy','false');}
-});
+    if(mode==='print'&&state.business?.canViewPrint){try{await openSavedReceipt();}catch{showStatus('فاکتور ثبت شد، اما بازکردن صفحهٔ چاپ ممکن نشد. از «مشاهده و چاپ فاکتور» دوباره تلاش کنید.',true);}}
+    if(mode==='next')await resetForNextInvoice();
+  }catch(error){if(state.invoiceSaved)showStatus('فاکتور ثبت شد؛ برای چاپ از «مشاهده و چاپ فاکتور» استفاده کنید.',true);else showStatus(error.message,true);}finally{for(const id of ['createButton','createPrintButton','createNextButton'])$(id).disabled=false;form.classList.remove('loading');form.setAttribute('aria-busy','false');}
+}
+$('createButton').addEventListener('click',()=>createInvoice('save'));
+$('createPrintButton').addEventListener('click',()=>createInvoice('print'));
+$('createNextButton').addEventListener('click',()=>createInvoice('next'));
+$('openReceiptButton').addEventListener('click',openSavedReceipt);
 $('cancelButton').addEventListener('click',async()=>{
-  if(state.invoiceSaved){
-    await chrome.runtime.sendMessage({type:'CLEAR_DRIVER_REVIEW'});form.reset();state.review=null;state.driverFound=false;state.stage=0;state.preview=null;state.requestKey='';state.invoiceSaved=false;
-    $('paymentAmount').disabled=false;$('paymentMethod').disabled=false;$('paymentAmount').dataset.edited='';$('terminal').hidden=true;$('terminalLabel').hidden=true;$('tracking').hidden=true;$('trackingLabel').hidden=true;
-    $('newDriverFields').hidden=true;$('createButton').hidden=true;$('cancelButton').textContent='لغو';setInvoiceDate(state.business?.today||'');updateStep();showStatus('برای فاکتور تازه، راننده را از تاکسیرانی انتقال دهید.');return;
-  }
+  if(state.invoiceSaved){await resetForNextInvoice();return;}
   await chrome.runtime.sendMessage({type:'CLEAR_DRIVER_REVIEW'});form.reset();state.review=null;state.driverFound=false;state.stage=0;state.preview=null;state.requestKey='';
   $('paymentAmount').disabled=false;$('paymentMethod').disabled=false;$('paymentAmount').dataset.edited='';$('terminal').hidden=true;$('terminalLabel').hidden=true;$('tracking').hidden=true;$('trackingLabel').hidden=true;
-  $('newDriverFields').hidden=true;setInvoiceDate(state.business?.today||'');updateStep();showStatus('اطلاعات موقت راننده پاک شد.');
+  $('newDriverFields').hidden=true;setInvoiceDate(state.business?.today||'');renderBranches();renderServices();updateStep();showStatus('اطلاعات موقت راننده پاک شد.');
 });
 $('logoutButton').addEventListener('click',async()=>{
   try{await request('logout',{method:'POST'});}catch{}
@@ -248,9 +263,9 @@ chrome.storage.onChanged.addListener((changes,area)=>{
   if(invoiceView.hidden)return;
   const hasDraft=!state.invoiceSaved&&(state.stage>0||!!$('driverName').value||!!document.querySelector('input[name="serviceIds"]:checked'));
   if(hasDraft&&!window.confirm('رانندهٔ تازه دریافت شد. اطلاعات فرم فعلی با انتقال تازه جایگزین شود؟')){showStatus('انتقال تازه آماده است؛ برای شروع آن، فرم جاری را لغو کنید.');return;}
-  form.reset();state.stage=0;state.driverFound=false;state.preview=null;state.requestKey='';state.invoiceSaved=false;
+  form.reset();state.stage=0;state.driverFound=false;state.preview=null;state.requestKey='';state.invoiceSaved=false;state.createdInvoiceId=null;
   $('paymentAmount').disabled=false;$('paymentMethod').disabled=false;$('paymentAmount').dataset.edited='';$('terminal').hidden=true;$('terminalLabel').hidden=true;$('tracking').hidden=true;$('trackingLabel').hidden=true;
-  $('newDriverFields').hidden=true;$('createButton').hidden=true;$('cancelButton').textContent='لغو';setInvoiceDate(state.business?.today||'');
+  $('newDriverFields').hidden=true;$('cancelButton').textContent='لغو';setInvoiceDate(state.business?.today||'');renderBranches();renderServices();
   $('nationalCode').value=review.fields?.nationalCode||'';$('driverName').value=review.fields?.driverName||'';
   updateStep();if($('nationalCode').value)lookupDriver();else showStatus('اطلاعات را بازبینی یا دستی تکمیل کنید.');
 });

@@ -11,12 +11,15 @@ const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 
 test('MV3 extension is limited to the approved taxi source and SodorYar origins',()=>{
   assert.equal(manifest.manifest_version,3);
-  assert.equal(manifest.version,'0.4.7');
+  assert.equal(manifest.version,'0.4.8');
   assert.deepEqual(manifest.host_permissions,['https://taxirani.mashhad.ir/*']);
   assert.deepEqual(manifest.optional_host_permissions,['https://taxiranico.ir/*']);
   assert.deepEqual(manifest.content_scripts[0].matches,['https://taxirani.mashhad.ir/*']);
   assert.deepEqual([...manifest.permissions].sort(),['activeTab','scripting','sidePanel','storage']);
   assert.equal(manifest.minimum_chrome_version,'116');
+  assert.ok(manifest.icons?.['128']);
+  assert.ok(manifest.action?.default_icon?.['16']);
+  assert.deepEqual(manifest.web_accessible_resources,[{resources:['fonts/Vazirmatn-Regular.ttf'],matches:['https://taxirani.mashhad.ir/*']}]);
 });
 
 test('taxi driver fields are read only in the explicit invoice-button click handler',async()=>{
@@ -89,6 +92,9 @@ test('invoice API enforces login, tenant, permission, current tariff, branch and
   assert.match(api,/password_verify\(\$password/);
   assert.match(api,/\$input\['extensionToken'\]/);
   assert.match(api,/function extension_api_bootstrap\(\): never \{[\s\S]*?REQUEST_METHOD[\s\S]*?'POST'/);
+  assert.match(api,/defaultBranchId/);
+  assert.match(api,/a\.is_default=1 AND b\.is_active=1/);
+  assert.match(api,/canViewPrint'=>can\('invoices\.view'\)&&can\('invoices\.print'\)/);
   assert.match(api,/extension_api_pow_valid/);
   assert.match(api,/difficulty/);
   assert.match(api,/login_is_limited/);
@@ -141,7 +147,16 @@ test('side panel explains automatic challenge state and exposes accessible form 
   assert.match(read('panel.html'),/تقویم شمسی/);
   assert.match(read('panel.html'),/id="grantApiAccess"/);
   assert.doesNotMatch(read('panel.html'),/id="invoiceDate" type="date"/);
-  assert.match(read('panel.html'),/releases\/latest\/download\/taxiranico-extension-0\.4\.7\.zip/);
+  assert.match(html,/releases\/latest\/download\/taxiranico-extension-latest\.zip/);
+  assert.match(panel,/defaultBranchId/);
+  assert.match(panel,/serviceSearch/);
+  assert.match(panel,/serviceTotal/);
+  assert.match(panel,/createPrintButton/);
+  assert.match(panel,/createNextButton/);
+  assert.match(css,/Vazirmatn/);
+  assert.match(html,/icons\/sodoryar\.png/);
+  assert.match(html,/ذخیره و ثبت سند جدید/);
+  assert.match(html,/ذخیره و چاپ/);
   assert.match(read('panel.html'),/دانلود مستقیم افزونه/);
   assert.match(css,/position:\s*sticky/);
   assert.match(css,/min-height:\s*44px/);
@@ -194,6 +209,8 @@ test('side panel does not submit without the explicit final registration click',
   assert.match(panel,/\$\('createButton'\)\.addEventListener\('click'/);
   assert.doesNotMatch(panel,/form\.submit\(|requestSubmit\(/);
   assert.match(panel,/پیش‌نمایش فاکتور/);
-  assert.match(read('panel.html'),/تأیید و ثبت فاکتور/);
+  assert.match(read('panel.html'),/ذخیره فاکتور/);
   assert.match(read('panel.html'),/id="createButton"/);
+  assert.match(panel,/request\('create'/);
+  assert.match(panel,/async function openSavedReceipt/);
 });
