@@ -12,5 +12,6 @@
   function monthLength(year,month){for(let day=31;day>=29;day--)try{toIso(year,month,day);return day;}catch{}return 0;}
   function monthTitle(year,month){return `${monthNames[month-1]} ${new Intl.NumberFormat('fa-IR').format(year)}`;}
   function weekdayOffset(iso){return (new Date(`${iso}T12:00:00Z`).getUTCDay()+1)%7;}
-  globalThis.SodoryarJalali={formatIso,parse,toIso,monthLength,monthTitle,weekdayOffset,weekdays};
+  function todayIso(now=new Date()){const formatter=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}),p={};for(const part of formatter.formatToParts(now))if(part.type!=='literal')p[part.type]=part.value;return `${p.year}-${p.month}-${p.day}`;}
+  globalThis.SodoryarJalali={formatIso,parse,toIso,monthLength,monthTitle,weekdayOffset,weekdays,todayIso};
 })();

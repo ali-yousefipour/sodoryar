@@ -37,7 +37,7 @@ API برای ایجاد فاکتور از endpointهای JSON اختصاصی ا�
 
 ## به‌روزرسانی از GitHub
 
-پنل دکمهٔ «به‌روزرسانی افزونه» دارد که صفحهٔ [GitHub Releases](https://github.com/ali-yousefipour/sodoryar/releases) را باز می‌کند. با انتشار tag هم‌نسخه با manifest به شکل `taxiranico-extension-v0.4.4`، workflow فایل ZIP قابل نصب را به Release وصل می‌کند. Chrome افزونهٔ `Load unpacked` را مستقیم از GitHub خودکار به‌روزرسانی نمی‌کند: ZIP را از Release دریافت و استخراج کنید، در `chrome://extensions` همان افزونه را Reload کنید و پوشهٔ استخراج‌شده را در صورت جابه‌جایی با `Load unpacked` انتخاب کنید. پس از هر Reload، تب تاکسیرانی را تازه کنید تا content script جدید بارگذاری شود.
+پنل دکمهٔ «به‌روزرسانی افزونه» دارد که صفحهٔ [GitHub Releases](https://github.com/ali-yousefipour/sodoryar/releases) را باز می‌کند. با انتشار tag هم‌نسخه با manifest به شکل `taxiranico-extension-v0.4.5`، workflow فایل ZIP قابل نصب را به Release وصل می‌کند. Chrome افزونهٔ `Load unpacked` را مستقیم از GitHub خودکار به‌روزرسانی نمی‌کند: ZIP را از Release دریافت و استخراج کنید، در `chrome://extensions` همان افزونه را Reload کنید و پوشهٔ استخراج‌شده را در صورت جابه‌جایی با `Load unpacked` انتخاب کنید. پس از هر Reload، تب تاکسیرانی را تازه کنید تا content script جدید بارگذاری شود.
 
 ## آزمون‌ها و محدودیت فعلی
 

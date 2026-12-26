@@ -112,6 +112,7 @@ summary { display: flex; min-height: 44px; align-items: center; font-weight: 700
 .status:empty { display: none; }
 .status[data-error=true] { padding: 7px 9px; border-radius: 7px; background: #fff1f1; color: #922b36; }
 .status[data-success=true] { padding: 7px 9px; border-radius: 7px; background: #edf8f1; color: #176247; }
+.connection-test { justify-self: start; }
 .hint { margin: 0; color: #514a5d; font-size: 12px; line-height: 1.7; }
 .challenge {
   justify-content: space-between;

@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>صدور فاکتور | صدوریار</title><link rel="stylesheet" href="panel.css"><script src="source-parser.js" defer></script><script src="jalali-calendar.js" defer></script><script src="panel.js" defer></script></head>
 <body>
 <main>
-  <header class="top"><div><p class="eyebrow">افزونهٔ رسمی صدوریار · نسخهٔ ۰٫۴٫۴</p><h1>صدور فاکتور</h1></div><div class="top-actions"><button id="grantApiAccess" class="quiet" type="button" hidden>اجازهٔ اتصال به صدوریار</button><a class="quiet update-link" href="https://github.com/ali-yousefipour/sodoryar/releases" target="_blank" rel="noopener noreferrer">به‌روزرسانی افزونه</a><button id="openSodoryar" class="quiet" type="button">ورود به صدوریار</button></div></header>
+  <header class="top"><div><p class="eyebrow">افزونهٔ رسمی صدوریار · نسخهٔ ۰٫۴٫۵</p><h1>صدور فاکتور</h1></div><div class="top-actions"><button id="grantApiAccess" class="quiet" type="button" hidden>اجازهٔ اتصال به صدوریار</button><a class="quiet update-link" href="https://github.com/ali-yousefipour/sodoryar/releases" target="_blank" rel="noopener noreferrer">به‌روزرسانی افزونه</a><button id="openSodoryar" class="quiet" type="button">ورود به صدوریار</button></div></header>
   <section id="loginView" aria-labelledby="loginTitle" hidden>
     <h2 id="loginTitle">ورود به حساب صدوریار</h2><p class="muted">اطلاعات ورود فقط برای احراز هویت به صدوریار فرستاده می‌شود و در افزونه ذخیره نمی‌شود.</p>
     <form id="loginForm" autocomplete="on" aria-busy="false">
@@ -23,7 +23,7 @@
       <section class="stage" data-stage="0" aria-labelledby="driverHeading">
         <h2 id="driverHeading">راننده و مشخصات فاکتور</h2>
         <label for="nationalCode">کد ملی راننده</label><div class="inline"><input id="nationalCode" inputmode="numeric" dir="ltr" maxlength="10" pattern="[0-9۰-۹٠-٩]{10}" required><button id="lookupButton" class="secondary" type="button">بررسی کد ملی</button></div>
-        <p id="driverStatus" class="status" role="status" aria-live="polite" aria-atomic="true"></p>
+        <p id="driverStatus" class="status" role="status" aria-live="polite" aria-atomic="true"></p><button id="connectionTest" class="quiet connection-test" type="button">آزمون ارتباط با صدوریار</button><p id="connectionStatus" class="status" role="status" aria-live="polite" aria-atomic="true"></p>
         <label for="driverName">نام و نام خانوادگی</label><input id="driverName" maxlength="180" required>
         <div id="newDriverFields" class="grid" hidden>
           <label for="firstName">نام<input id="firstName" maxlength="100" autocomplete="off"></label>
