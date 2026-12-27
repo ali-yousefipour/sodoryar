@@ -154,6 +154,36 @@ function auth_assert_fresh_actor(array $proof): void {
     $row=query('SELECT auth_version,is_active FROM users WHERE id=? FOR UPDATE',[$proof['id']])->fetch();
     if(!$row || !(int)$row['is_active'] || !auth_version_matches($proof['version'],$row['auth_version'])) throw new RuntimeException('نشست تغییر کرده است؛ دوباره وارد شوید.');
 }
+/** A privileged reset never asks for or reads the target's previous password.
+ * Only the authenticated administrator proves their own identity. Scope checks,
+ * version invalidation and audit are performed inside the same transaction.
+ */
+function auth_admin_reset_password(int $tenant,int $target,string $new,string $confirmation,string $adminPassword,bool $managerOnly,bool $userArchiveReady,bool $companyArchiveReady): void {
+    $actor=require_login();
+    $role=$actor['role']??'';
+    if(auth_is_extension_request()||!in_array($role,['company_admin','superadmin'],true)||$tenant<1||$target<1||$target===(int)$actor['id'])
+        throw new RuntimeException('برای بازنشانی رمز کاربر دیگر، دسترسی مدیر لازم است. رمز خودتان را در پروفایل تغییر دهید.');
+    if($managerOnly){
+        if($role!=='superadmin'||isset($_SESSION['selected_company']))throw new RuntimeException('بازنشانی رمز مدیر شرکت از داشبورد مدیریت کل انجام می‌شود.');
+    }elseif(tenant_id()!==$tenant){
+        throw new RuntimeException('شرکت مقصد مجاز نیست.');
+    }
+    $proof=auth_reauthenticate($adminPassword,'admin-password-reset');
+    $hash=auth_password_hash($new,$confirmation);
+    db()->beginTransaction();
+    try {
+        auth_assert_fresh_actor($proof);
+        $company=query('SELECT id,is_active'.($companyArchiveReady?',archived_at':'').' FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
+        if(!$company||($companyArchiveReady&&$company['archived_at']!==null)||(!$managerOnly&&!(int)$company['is_active']))
+            throw new RuntimeException('شرکت مقصد معتبر یا فعال نیست.');
+        $row=query('SELECT id,role'.($userArchiveReady?',archived_at':'').' FROM users WHERE id=? AND company_id=? FOR UPDATE',[$target,$tenant])->fetch();
+        if(!$row||($userArchiveReady&&$row['archived_at']!==null)||!in_array($row['role'],['operator','company_admin'],true)||($managerOnly&&$row['role']!=='company_admin'))
+            throw new RuntimeException('کاربر مقصد متعلق به شرکت یا محدوده مجاز نیست؛ حساب بایگانی‌شده را ابتدا بازیابی کنید.');
+        query('UPDATE users SET password_hash=?,auth_version=auth_version+1 WHERE id=? AND company_id=?',[$hash,$target,$tenant]);
+        audit('password.admin_reset',(string)$target,$tenant);
+        db()->commit();
+    }catch(Throwable $ex){if(db()->inTransaction())db()->rollBack();throw $ex;}
+}
 function auth_change_password(int $id,int $version,string $old,string $new,string $confirmation): int {
     $attempt=auth_rate_require('password-change',(string)$id);
     $newHash=auth_password_hash($new,$confirmation);
