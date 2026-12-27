@@ -3,6 +3,11 @@ importScripts('source-parser.js');
 
 const REVIEW_KEY='pending-driver-review';
 const TOKEN_KEY='extension-access-token';
+const BUSINESS_CACHE_KEY='sodoryar-business-catalog-v2';
+const LEGACY_CACHE_KEY='sodoryar-business-catalog-v1';
+function identityKey(user){return ['companyId','userId','authVersion'].every(k=>Number.isSafeInteger(user?.[k])&&user[k]>0)?[user.companyId,user.userId,user.authVersion].join(':'):null;}
+let authStorageQueue=Promise.resolve();
+function authStorage(task){const next=authStorageQueue.then(task);authStorageQueue=next.catch(()=>{});return next;}
 const TOKEN_TTL_MS=30*60*1000;
 const TAXI_ORIGIN='https://taxirani.mashhad.ir';
 const API='https://taxiranico.ir/?page=extension_api&op=';
@@ -118,16 +123,29 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
     chrome.storage.session.remove(REVIEW_KEY).then(()=>sendResponse({cleared:true}));return true;
   }
   if(message?.type==='GET_EXTENSION_TOKEN'&&extensionPage(sender)){
-    chrome.storage.session.get(TOKEN_KEY).then(stored=>{
-      const token=stored[TOKEN_KEY];if(!token||Date.now()>=token.expiresAt){chrome.storage.session.remove(TOKEN_KEY);sendResponse(null);return;}sendResponse(token);
-    }).catch(()=>sendResponse(null));return true;
+    authStorage(async()=>{const stored=await chrome.storage.session.get(TOKEN_KEY);const token=stored[TOKEN_KEY];
+      if(!token||!identityKey(token.user)||Date.now()>=token.expiresAt){await chrome.storage.session.remove([TOKEN_KEY,BUSINESS_CACHE_KEY,LEGACY_CACHE_KEY,...(token?[REVIEW_KEY]:[])]);return null;}return token;
+    }).then(sendResponse).catch(()=>sendResponse(null));return true;
   }
   if(message?.type==='SET_EXTENSION_TOKEN'&&extensionPage(sender)){
-    const token=String(message.token||'');const expiresIn=Math.max(0,Math.min(1800,Number(message.expiresIn)||0));
-    if(!/^[a-f0-9]{64}$/.test(token)||!expiresIn){sendResponse({saved:false});return;}
-    chrome.storage.session.set({[TOKEN_KEY]:{token,expiresAt:Date.now()+expiresIn*1000,user:message.user||null}}).then(()=>sendResponse({saved:true}));return true;
+    const token=String(message.token||'');const expiresIn=Math.max(0,Math.min(1800,Number(message.expiresIn)||0)),key=identityKey(message.user);
+    if(!/^[a-f0-9]{64}$/.test(token)||!expiresIn||!key){sendResponse({saved:false});return;}
+    authStorage(async()=>{const old=(await chrome.storage.session.get(TOKEN_KEY))[TOKEN_KEY];
+      await chrome.storage.session.remove([BUSINESS_CACHE_KEY,LEGACY_CACHE_KEY,...(old&&identityKey(old.user)!==key?[REVIEW_KEY]:[])]);
+      await chrome.storage.session.set({[TOKEN_KEY]:{token,expiresAt:Date.now()+expiresIn*1000,user:message.user}});return {saved:true};
+    }).then(sendResponse).catch(()=>sendResponse({saved:false}));return true;
+  }
+  if(message?.type==='SET_BUSINESS_CACHE'&&extensionPage(sender)){
+    authStorage(async()=>{const current=(await chrome.storage.session.get(TOKEN_KEY))[TOKEN_KEY];
+      if(!current||current.token!==message.token||Date.now()>=current.expiresAt||identityKey(current.user)!==message.identity)return {saved:false};
+      await chrome.storage.session.set({[BUSINESS_CACHE_KEY]:{identity:message.identity,data:message.data,savedAt:Date.now()}});return {saved:true};
+    }).then(sendResponse).catch(()=>sendResponse({saved:false}));return true;
   }
   if(message?.type==='CLEAR_EXTENSION_TOKEN'&&extensionPage(sender)){
-    chrome.storage.session.remove(TOKEN_KEY).then(()=>sendResponse({cleared:true}));return true;
+    authStorage(async()=>{const current=(await chrome.storage.session.get(TOKEN_KEY))[TOKEN_KEY];
+      if(current&&current.token!==message.token)return {cleared:false};
+      await chrome.storage.session.remove([TOKEN_KEY,BUSINESS_CACHE_KEY,LEGACY_CACHE_KEY,REVIEW_KEY]);return {cleared:true};
+    }).then(sendResponse).catch(()=>sendResponse({cleared:false}));return true;
   }
 });
+

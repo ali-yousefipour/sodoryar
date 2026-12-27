@@ -22,7 +22,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
-          extensions: mbstring, pdo_mysql, zip, gd
+          extensions: mbstring, pdo_mysql, zip, gd, intl
           coverage: none
       - name: Check PHP syntax
         run: |
@@ -68,6 +68,8 @@ jobs:
         run: php tests/operator-permission-policy.php
       - name: Verify company always retains at least one active administrator
         run: php tests/admin-roster-serialization.php
+      - name: Verify password policy, legacy compatibility, session boundaries
+        run: php tests/auth-security.php
       - name: Verify password and access changes revoke earlier sessions
         run: php tests/auth-session-revocation.php
       - name: Verify auth session version belongs to users on clean install
@@ -116,3 +118,4 @@ jobs:
         run: php tests/report-download-progress.php
       - name: Verify cross-company user names are not joined into financial reports
         run: php tests/report-tenant-joins.php
+

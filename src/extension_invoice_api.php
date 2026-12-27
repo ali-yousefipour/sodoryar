@@ -24,10 +24,11 @@ function extension_api_ip_key(): string { return login_ip_key(); }
 function extension_api_challenge(): never {
     if(($_SERVER['REQUEST_METHOD']??'GET')!=='GET')extension_api_reply(['error'=>'روش درخواست مجاز نیست.'],405);
     $ip=extension_api_ip_key();
+    if(auth_rate_reserve('extension-challenge',$ip,60,60)===null)extension_api_reply(['error'=>'درخواست پرسش امنیتی زیاد است؛ بعداً تلاش کنید.'],429);
     if((int)query('SELECT COUNT(*) FROM extension_login_challenges WHERE ip_key=? AND created_at>=NOW()-INTERVAL 1 MINUTE',[$ip])->fetchColumn()>=20)
         extension_api_reply(['error'=>'درخواست پرسش امنیتی زیاد است؛ یک دقیقه دیگر تلاش کنید.'],429);
     $challenge=bin2hex(random_bytes(32));
-    $failures=(int)query('SELECT COUNT(*) FROM login_attempts WHERE attempt_key=? AND created_at>=NOW()-INTERVAL 15 MINUTE',[$ip])->fetchColumn();
+    $failures=(int)query('SELECT COUNT(*) FROM login_attempts WHERE attempt_key=? AND created_at>=NOW()-INTERVAL 15 MINUTE',[hash('sha256','auth:login:ip:'.($_SERVER['REMOTE_ADDR']??'unknown'))])->fetchColumn();
     $difficulty=min(22,18+intdiv($failures,2));
     query('DELETE FROM extension_login_challenges WHERE expires_at<NOW() OR attempts>=5');
     query('INSERT INTO extension_login_challenges(challenge_hash,difficulty,ip_key,expires_at) VALUES(?,?,?,DATE_ADD(NOW(),INTERVAL 3 MINUTE))',
@@ -41,11 +42,7 @@ function extension_api_pow_valid(string $challenge,string $counter,int $difficul
     return $remaining===0||hexdec($digest[$whole])<(1<<(4-$remaining));
 }
 function extension_api_ephemeral_actor(array $row): void {
-    $_SESSION['user']=['id'=>(int)$row['id'],'full_name'=>(string)$row['full_name'],'role'=>(string)$row['role'],'company_id'=>(int)$row['company_id']];
-    $_SESSION['auth_version']=(int)($row['auth_version']??1);
-    $_SESSION['last_activity']=time();
-    $_SESSION['regenerated_at']=time();
-    unset($_SESSION['selected_company']);
+    AuthRequestContext::setExtensionActor($row);
 }
 function extension_api_login(array $input): never {
     if(($_SERVER['REQUEST_METHOD']??'')!=='POST')extension_api_reply(['error'=>'روش درخواست مجاز نیست.'],405);
@@ -54,34 +51,30 @@ function extension_api_login(array $input): never {
     $challenge=(string)($input['challenge']??'');$proof=(string)($input['proof']??'');
     if($login===''||strlen($login)>100||$password===''||strlen($password)>4096||!preg_match('/^[a-f0-9]{64}$/D',$challenge)||!preg_match('/^(0|[1-9][0-9]{0,15})$/D',$proof))
         extension_api_reply(['error'=>'ورودی ورود یا بررسی امنیتی معتبر نیست.'],422);
-    $attempt=login_attempt_key($login);$ip=login_ip_key();
-    if(login_is_limited($attempt)||login_is_limited($ip,20))extension_api_reply(['error'=>'تعداد تلاش‌های ناموفق زیاد است. ۱۵ دقیقه دیگر دوباره تلاش کنید.'],429);
+    $attempt=auth_rate_reserve('login',$login);$ip=login_ip_key();
+    if($attempt===null)extension_api_reply(['error'=>'تعداد تلاش‌های ناموفق زیاد است. ۱۵ دقیقه دیگر دوباره تلاش کنید.'],429);
     $challengeHash=hash('sha256',$challenge);
     db()->beginTransaction();
     try{
         $challengeRow=query('SELECT difficulty,ip_key FROM extension_login_challenges WHERE challenge_hash=? AND expires_at>NOW() AND attempts<5 FOR UPDATE',[$challengeHash])->fetch();
         if(!$challengeRow||!hash_equals((string)$challengeRow['ip_key'],$ip)||!extension_api_pow_valid($challenge,$proof,(int)($challengeRow['difficulty']??0))){
             if($challengeRow)query('UPDATE extension_login_challenges SET attempts=attempts+1 WHERE challenge_hash=?',[$challengeHash]);
-            db()->commit();login_failed($attempt);login_failed($ip);
+            db()->commit();
             extension_api_reply(['error'=>'ورود ناموفق بود. اطلاعات را بررسی و چالش تازه‌ای دریافت کنید.'],401);
         }
         query('DELETE FROM extension_login_challenges WHERE challenge_hash=?',[$challengeHash]);db()->commit();
     }catch(Throwable $ex){if(db()->inTransaction())db()->rollBack();throw $ex;}
-    $versioned=auth_version_ready();
-    $u=query('SELECT u.id,u.full_name,u.username,u.role,u.company_id,u.is_active,u.password_hash'.($versioned?',u.auth_version':'').',c.is_active company_active FROM users u JOIN companies c ON c.id=u.company_id WHERE u.username=? LIMIT 1',[$login])->fetch();
-    if(!$u||(int)$u['is_active']!==1||(int)$u['company_active']!==1||$u['role']==='superadmin'||!password_verify($password,(string)$u['password_hash'])){
-        login_failed($attempt);login_failed($ip);extension_api_reply(['error'=>'ورود ناموفق بود. اطلاعات را بررسی و چالش تازه‌ای دریافت کنید.'],401);
-    }
-    try{sodoryar_subscription_enforce((int)$u['company_id']);}catch(Throwable){login_failed($attempt);extension_api_reply(['error'=>'دسترسی شرکت به صدوریار فعال نیست.'],403);}
+    try{$u=auth_login_user($login,$password,true);}catch(RuntimeException){extension_api_reply(['error'=>'ورود ناموفق بود. اطلاعات حساب را بررسی کنید.'],403);}
+    if(!$u)extension_api_reply(['error'=>'ورود ناموفق بود. اطلاعات را بررسی و چالش تازه‌ای دریافت کنید.'],401);
     extension_api_ephemeral_actor($u);
-    if(!can('invoices.create')){login_failed($attempt);extension_api_reply(['error'=>'حساب شما مجوز صدور فاکتور ندارد.'],403);}
-    login_succeeded($attempt);
-    $plain=bin2hex(random_bytes(32));$hash=hash('sha256',$plain);$authVersion=(int)($u['auth_version']??1);
+    if(!can('invoices.create'))extension_api_reply(['error'=>'حساب شما مجوز صدور فاکتور ندارد.'],403);
+    auth_rate_success($attempt);
+    $plain=bin2hex(random_bytes(32));$hash=hash('sha256',$plain);$authVersion=(int)$u['auth_version'];
     query('DELETE FROM extension_access_tokens WHERE expires_at<NOW() OR revoked_at IS NOT NULL');
     query('INSERT INTO extension_access_tokens(token_hash,user_id,company_id,auth_version,expires_at) VALUES(?,?,?,?,DATE_ADD(NOW(),INTERVAL 30 MINUTE))',
         [$hash,$u['id'],$u['company_id'],$authVersion]);
     audit('extension.login');
-    extension_api_reply(['token'=>$plain,'expiresIn'=>1800,'user'=>['name'=>$u['full_name'],'companyId'=>(int)$u['company_id']]]);
+    extension_api_reply(['token'=>$plain,'expiresIn'=>1800,'user'=>['name'=>$u['full_name'],'companyId'=>(int)$u['company_id'],'userId'=>(int)$u['id'],'authVersion'=>$authVersion]]);
 }
 function extension_api_bearer(): array {
     $header=(string)($_SERVER['HTTP_AUTHORIZATION']??'');
@@ -93,11 +86,12 @@ function extension_api_bearer(): array {
         if(is_string($candidate)&&preg_match('/^[a-f0-9]{64}$/D',$candidate))$plain=$candidate;
     }
     if($plain==='')extension_api_reply(['error'=>'نشست افزونه منقضی است؛ دوباره وارد شوید.'],401);
-    $versioned=auth_version_ready();
-    $versionSelect=$versioned?',u.auth_version AS current_version':'';
+    if(!auth_version_ready())extension_api_reply(['error'=>'مهاجرت امنیت نشست لازم است.'],503);
+    $versionSelect=',u.auth_version AS current_version';
     $row=query('SELECT t.token_hash,t.user_id,t.user_id AS id,t.company_id,t.auth_version,t.expires_at,u.full_name,u.role,u.is_active,u.company_id AS actual_company'.$versionSelect.',c.is_active AS company_active FROM extension_access_tokens t JOIN users u ON u.id=t.user_id AND u.company_id=t.company_id JOIN companies c ON c.id=t.company_id WHERE t.token_hash=? AND t.revoked_at IS NULL AND t.expires_at>NOW() LIMIT 1',[hash('sha256',$plain)])->fetch();
-    if(!$row||!(int)$row['is_active']||!(int)$row['company_active']||(int)$row['actual_company']!==(int)$row['company_id']||($versioned&&(int)$row['auth_version']!==(int)$row['current_version']))
+    if(!$row||!(int)$row['is_active']||!(int)$row['company_active']||(int)$row['actual_company']!==(int)$row['company_id']||((int)$row['auth_version']<1||(int)$row['auth_version']!==(int)$row['current_version'])||$row['role']==='superadmin')
         extension_api_reply(['error'=>'نشست افزونه منقضی یا لغو شده است؛ دوباره وارد شوید.'],401);
+    sodoryar_subscription_enforce((int)$row['company_id']);
     extension_api_ephemeral_actor($row);
     if(tenant_id()!==(int)$row['company_id']||!can('invoices.create'))extension_api_reply(['error'=>'دسترسی صدور فاکتور مجاز نیست.'],403);
     query('UPDATE extension_access_tokens SET last_used_at=NOW() WHERE token_hash=?',[$row['token_hash']]);
@@ -132,7 +126,7 @@ function extension_api_bootstrap(): never {
         }
         if($defaultBranchId===null&&count($branches)===1)$defaultBranchId=(int)$branches[0]['id'];
     }
-    extension_api_reply(['user'=>['name'=>user()['full_name']],'branches'=>$branches,'branchRequired'=>branches_ready(),'defaultBranchId'=>$defaultBranchId,
+    extension_api_reply(['user'=>['name'=>user()['full_name'],'userId'=>(int)user()['id'],'companyId'=>$tenant,'authVersion'=>(int)user()['auth_version']],'branches'=>$branches,'branchRequired'=>branches_ready(),'defaultBranchId'=>$defaultBranchId,
         'canViewPrint'=>can('invoices.view')&&can('invoices.print'),'terminals'=>$terminals,'today'=>$date]);
 }
 function extension_api_catalog(): never {
@@ -195,7 +189,7 @@ function extension_api_create_invoice(int $tenant,int $actor,array $input): arra
     $key=(string)($input['requestKey']??'');
     if(!preg_match('/^[a-f0-9]{32}$/D',$key))throw new RuntimeException('شناسه یکتای صدور نامعتبر است.');
     if(!(bool)query("SHOW TABLES LIKE 'invoice_create_requests'")->fetch())throw new RuntimeException('برای جلوگیری از صدور تکراری، مهاجرت ۰۲۳ دیتابیس لازم است.');
-    $payloadForHash=$input;unset($payloadForHash['requestKey']);$requestHash=hash('sha256',json_encode($payloadForHash,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
+    $payloadForHash=$input;unset($payloadForHash['requestKey'],$payloadForHash['extensionToken']);$requestHash=hash('sha256',json_encode($payloadForHash,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
     db()->beginTransaction();
     try{
         query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
@@ -275,3 +269,4 @@ function sodoryar_extension_api_handle(): never {
         extension_api_reply(['error'=>$message],422);
     }
 }
+

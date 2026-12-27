@@ -95,7 +95,9 @@ test('extension keeps auth and temporary driver data in session memory and never
 
 test('invoice API enforces login, tenant, permission, current tariff, branch and idempotent final creation',()=>{
   const api=fs.readFileSync(path.join(__dirname,'..','src','extension_invoice_api.php'),'utf8');
-  assert.match(api,/password_verify\(\$password/);
+  assert.match(api,/auth_login_user\(\$login,\$password,true\)/);
+  assert.match(fs.readFileSync(path.join(__dirname,'..','src','auth.php'),'utf8'),/password_verify\(\$password/);
+  assert.doesNotMatch(api,/\$_SESSION/);
   assert.match(api,/\$input\['extensionToken'\]/);
   assert.match(api,/function extension_api_bootstrap\(\): never \{[\s\S]*?REQUEST_METHOD[\s\S]*?'POST'/);
   assert.match(api,/function extension_api_catalog\(\): never \{[\s\S]*?effective_service_rows/);
@@ -104,7 +106,7 @@ test('invoice API enforces login, tenant, permission, current tariff, branch and
   assert.match(api,/canViewPrint'=>can\('invoices\.view'\)&&can\('invoices\.print'\)/);
   assert.match(api,/extension_api_pow_valid/);
   assert.match(api,/difficulty/);
-  assert.match(api,/login_is_limited/);
+  assert.match(api,/auth_rate_reserve\('login',\$login\)/);
   assert.match(api,/expires_at>NOW\(\)/);
   assert.match(api,/auth_version/);
   assert.match(api,/tenant_id\(\).*can\('invoices\.create'\)/s);
@@ -212,18 +214,21 @@ test('Windows installer copies an unpacked extension to a stable per-user folder
   assert.match(release,/--json state,isDraft,headRefOid,baseRefName/);
   assert.match(release,/Pull request does not target main/);
   assert.match(release,/pulls\/\$PR_NUMBER\/files\?per_page=100/);
-  assert.match(release,/extension\/taxiranico\/\|setup\/\|\\\.github\/workflows\/taxiranico-extension-release/);
-  assert.match(release,/Pull request does not change the extension, installer, or extension documentation/);
+  assert.match(release,/all\(\.\[\];/);
+  assert.match(release,/previous_filename/);
+  assert.match(release,/length == \$count/);
+  assert.match(release,/manual review required/);
   assert.match(release,/required_workflows=\("PHP syntax check" "Taxiranico MSI checks" "Deploy Sodoryar to shared Linux host"\)/);
-  assert.match(release,/gh pr merge "\$pr_url" --squash/);
+  assert.match(release,/gh pr merge "\$pr_url" --squash --match-head-commit "\$head_sha"/);
   assert.match(release,/actions: read/);
   assert.match(release,/branches: \[main\]/);
-  assert.match(release,/release:\s*\n\s+if:\s*\(github\.event_name == 'push' \|\| github\.event_name == 'workflow_dispatch'\) && github\.actor != 'github-actions\[bot\]'/);
-  assert.match(release,/git push origin HEAD:main\s+if \(\$LASTEXITCODE -ne 0\) \{ throw 'Could not push the release version commit to main; aborting publication\.' \}/);
-  assert.match(release,/git push origin "refs\/tags\/\$tag"\s+if \(\$LASTEXITCODE -ne 0\) \{ throw 'Could not push the release tag; aborting publication\.' \}/);
-  assert.match(release,/github\.actor != 'github-actions\[bot\]'/);
-  assert.match(release,/releaseVersion = \[version\]::new/);
-  assert.match(release,/git push origin HEAD:main/);
+  assert.match(release,/ref: \$\{\{ github.sha \}\}/);
+  assert.match(release,/git merge-base --is-ancestor/);
+  assert.match(release,/git push origin "refs\/tags\/\$tag"/);
+  assert.match(release,/--verify-tag --draft/);
+  assert.match(release,/ProductVersion/);
+  assert.match(release,/gh release edit \$tag --draft=false/);
+  assert.doesNotMatch(release,/git push origin HEAD:main/);
   assert.doesNotMatch(release,/\.zip/);
 });
 
@@ -250,9 +255,9 @@ test('Jalali calendar converts Persian dates to the ISO Gregorian dates required
 });
 
 test('service worker limits API proxy calls to extension pages and distinguishes HTTP from network failures',async()=>{
-  const worker=read('service-worker.js');let onMessage=null,lastFetch=null,fetchMode='http',apiPermission=true;const localStore={};
+  const worker=read('service-worker.js');let onMessage=null,lastFetch=null,fetchMode='http',apiPermission=true;const localStore={},sessionStore={};
   const nextVersion=manifest.version.replace(/^(\d+\.\d+)\.(\d+)$/,(_,base,patch)=>`${base}.${Number(patch)+1}`);
-  const chrome={runtime:{id:'test-extension',getURL:path=>`chrome-extension://test-extension${path}`,getManifest:()=>({version:manifest.version}),onMessage:{addListener:fn=>{onMessage=fn;}},onInstalled:{addListener(){}},onStartup:{addListener(){}}},permissions:{contains:async()=>apiPermission},storage:{session:{setAccessLevel:async()=>{},get:async()=>({}),set:async()=>{}},local:{get:async key=>({[key]:localStore[key]}),set:async value=>Object.assign(localStore,value)},onChanged:{addListener(){}}},alarms:{create(){},onAlarm:{addListener(){}}},windows:{create:async()=>({id:1}),get:async()=>({id:1}),update:async()=>({id:1})},action:{onClicked:{addListener(){}}}};
+  const chrome={runtime:{id:'test-extension',getURL:path=>`chrome-extension://test-extension${path}`,getManifest:()=>({version:manifest.version}),onMessage:{addListener:fn=>{onMessage=fn;}},onInstalled:{addListener(){}},onStartup:{addListener(){}}},permissions:{contains:async()=>apiPermission},storage:{session:{setAccessLevel:async()=>{},get:async key=>({[key]:sessionStore[key]}),set:async value=>Object.assign(sessionStore,value),remove:async keys=>{for(const key of [].concat(keys))delete sessionStore[key];}},local:{get:async key=>({[key]:localStore[key]}),set:async value=>Object.assign(localStore,value)},onChanged:{addListener(){}}},alarms:{create(){},onAlarm:{addListener(){}}},windows:{create:async()=>({id:1}),get:async()=>({id:1}),update:async()=>({id:1})},action:{onClicked:{addListener(){}}}};
   const context={chrome,AbortController,setTimeout,clearTimeout,Date,importScripts(){context.SodoryarSourceParser={};},fetch:async(url,options)=>{lastFetch={url,options};if(url==='https://api.github.com/repos/ali-yousefipour/sodoryar/releases/latest')return {ok:true,json:async()=>({tag_name:`taxiranico-extension-v${nextVersion}`})};if(fetchMode==='network')throw new Error('network');return {status:401,json:async()=>({error:'expired'})};}};
   vm.runInNewContext(worker,context,{timeout:1000});
   const update=await context.checkForExtensionUpdate(true);
@@ -260,6 +265,17 @@ test('service worker limits API proxy calls to extension pages and distinguishes
   const updateCached=await context.checkForExtensionUpdate(false);assert.equal(updateCached.latestVersion,nextVersion);
   const sender={id:'test-extension',url:'chrome-extension://test-extension/panel.html'};
   const invoke=(message,from=sender)=>new Promise(resolve=>{assert.equal(onMessage(message,from,resolve),true);});
+  const aUser={companyId:1,userId:2,authVersion:1},bUser={companyId:3,userId:4,authVersion:2};
+  const aToken='a'.repeat(64),bToken='b'.repeat(64);
+  assert.equal((await invoke({type:'SET_EXTENSION_TOKEN',token:aToken,expiresIn:1800,user:aUser})).saved,true);
+  assert.equal((await invoke({type:'SET_BUSINESS_CACHE',token:aToken,identity:'1:2:1',data:{services:['A private tariff']}})).saved,true);
+  assert.equal((await invoke({type:'SET_EXTENSION_TOKEN',token:bToken,expiresIn:1800,user:bUser})).saved,true);
+  assert.equal(sessionStore['sodoryar-business-catalog-v2'],undefined,'account switch clears previous company cache');
+  assert.equal((await invoke({type:'SET_BUSINESS_CACHE',token:aToken,identity:'1:2:1',data:{services:['stale A']}})).saved,false,'old background response cannot repopulate cache');
+  assert.equal((await invoke({type:'CLEAR_EXTENSION_TOKEN',token:aToken})).cleared,false,'late old logout cannot clear newer account');
+  assert.equal((await invoke({type:'GET_EXTENSION_TOKEN'})).token,bToken);
+  assert.equal((await invoke({type:'CLEAR_EXTENSION_TOKEN',token:bToken})).cleared,true);
+  assert.equal(await invoke({type:'GET_EXTENSION_TOKEN'}),null);
   const http=await invoke({type:'SODORYAR_API_REQUEST',op:'lookup',method:'POST',body:{nationalCode:'0000000000'},token:'a'.repeat(64)});
   assert.equal(http.status,401);assert.equal(http.networkError,false);assert.equal(lastFetch.options.credentials,'omit');assert.equal(lastFetch.options.headers['Content-Type'],'text/plain;charset=UTF-8');assert.equal(JSON.parse(lastFetch.options.body).extensionToken,'a'.repeat(64));
   fetchMode='network';const network=await invoke({type:'SODORYAR_API_REQUEST',op:'lookup',method:'POST',body:{},token:'a'.repeat(64)});
@@ -284,3 +300,4 @@ test('modal invoice window does not submit without the explicit final registrati
   assert.match(panel,/request\('create'/);
   assert.match(panel,/async function openSavedReceipt/);
 });
+

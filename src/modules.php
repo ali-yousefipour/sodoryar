@@ -185,14 +185,16 @@ function handle_module_post(string $page, string $action): void {
                 $previous=query('SELECT permission_key FROM company_role_permissions WHERE role_id=? AND company_id=?',[$id,$tenant])->fetchAll(PDO::FETCH_COLUMN);
                 query('DELETE FROM company_role_permissions WHERE role_id=? AND company_id=?',[$id,$tenant]);
                 foreach($permissions as $permission) query('INSERT INTO company_role_permissions(role_id,company_id,permission_key) VALUES(?,?,?)',[$id,$tenant,$permission]);
-                if (auth_version_ready()) {
+                {
+                    auth_require_version_schema();
                     query('UPDATE users u JOIN user_role_assignments a ON a.user_id=u.id AND a.company_id=u.company_id SET u.auth_version=u.auth_version+1 WHERE a.role_id=? AND a.company_id=? AND u.role=?',[$id,$tenant,'operator']);
                 }
                 audit('role.update',json_encode(['role_id'=>$id,'granted'=>array_values(array_diff($permissions,$previous)),'revoked'=>array_values(array_diff($previous,$permissions))],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
             } elseif ($action==='toggle') {
                 $active=(int)$existing['is_active']===1?0:1;
                 query('UPDATE company_roles SET is_active=?'.(!$active?',is_default=0':'').' WHERE id=? AND company_id=?',[$active,$id,$tenant]);
-                if (auth_version_ready()) {
+                {
+                    auth_require_version_schema();
                     query('UPDATE users u JOIN user_role_assignments a ON a.user_id=u.id AND a.company_id=u.company_id SET u.auth_version=u.auth_version+1 WHERE a.role_id=? AND a.company_id=? AND u.role=?',[$id,$tenant,'operator']);
                 }
                 audit('role.status',json_encode(['role_id'=>$id,'active'=>$active],JSON_THROW_ON_ERROR));
@@ -293,7 +295,7 @@ function handle_module_post(string $page, string $action): void {
                 }
                 $password=(string)($_POST['current_password']??'');
                 $hash=query('SELECT password_hash FROM users WHERE id=? AND is_active=1',[user()['id']])->fetchColumn();
-                if (!$hash || !password_verify($password,(string)$hash)) {
+                if (!$hash || !auth_password_verify($password,(string)$hash)) {
                     $_SESSION['bill_delete_auth_failures']=(int)($_SESSION['bill_delete_auth_failures']??0)+1;
                     throw new RuntimeException('احراز هویت مجدد ناموفق بود.');
                 }
@@ -474,19 +476,19 @@ function handle_module_post(string $page, string $action): void {
         redirect('settings','تنظیمات ذخیره شد.');
     }
     if ($page === 'profile' && $action === 'password') {
-        $old=(string)($_POST['current_password']??''); $new=(string)($_POST['new_password']??'');
-        $hash=query('SELECT password_hash FROM users WHERE id=?',[user()['id']])->fetchColumn();
-        if (!password_verify($old,(string)$hash) || strlen($new)<12 || $old===$new) throw new RuntimeException('رمز فعلی نادرست است یا رمز جدید حداقل ۱۲ کاراکتر و متفاوت نیست.');
-        db()->beginTransaction();
-        try {
-            $versioned=auth_version_ready();
-            query('UPDATE users SET password_hash=?'.($versioned?',auth_version=auth_version+1':'').' WHERE id=?',[password_hash($new,PASSWORD_DEFAULT),user()['id']]);
-            if ($versioned) $_SESSION['auth_version']=(int)query('SELECT auth_version FROM users WHERE id=?',[user()['id']])->fetchColumn();
-            audit('password.change');
-            db()->commit();
-        } catch(Throwable $ex) { db()->rollBack(); throw $ex; }
-        session_regenerate_id(true);
-        redirect('profile',$versioned?'رمز عبور تغییر کرد و نشست‌های قبلی دستگاه‌های دیگر لغو شدند.':'رمز عبور تغییر کرد. برای لغو نشست‌های قبلی Migration شماره ۰۱۴ را اجرا کنید.');
+        $version=auth_change_password((int)user()['id'],(int)$_SESSION['auth_version'],(string)($_POST['current_password']??''),(string)($_POST['new_password']??''),(string)($_POST['new_password_confirm']??''));
+        auth_session_rotate($version);
+        redirect('profile','رمز عبور تغییر کرد و نشست‌های قبلی دستگاه‌های دیگر لغو شدند.');
+    }
+    if ($page === 'profile' && $action === 'logout_all') {
+        auth_logout_all();redirect('login','از همه دستگاه‌ها خارج شدید.');
+    }
+    if ($page === 'profile' && $action === 'revoke_session') {
+        $hash=(string)($_POST['session_ref']??'');
+        if(!preg_match('/^[a-f0-9]{64}$/D',$hash))throw new RuntimeException('نشست نامعتبر است.');
+        if(hash_equals(auth_session_hash(),$hash)){auth_logout_all();redirect('login');}
+        query('UPDATE auth_web_sessions SET revoked_at=NOW() WHERE user_id=? AND session_hash=? AND revoked_at IS NULL',[(int)user()['id'],$hash]);
+        audit('auth.session.revoke');redirect('profile','نشست لغو شد.');
     }
     if ($page === 'profile' && $action === 'photo') {
         save_profile_photo((int)user()['id']);
@@ -548,7 +550,11 @@ function handle_module_post(string $page, string $action): void {
 
 function render_module(string $page, int $tenant): void {
     if ($page==='profile') { ?>
-      <h1>پروفایل و امنیت حساب</h1><div class="card profile-card"><div class="profile-identity"><span class="avatar avatar-large"><?php if(user_photo_table_ready() && query('SELECT 1 FROM user_photos WHERE user_id=?',[user()['id']])->fetchColumn()): ?><img src="?page=my_photo" alt="تصویر کاربر" width="78" height="78"><?php else: ?><?=e(mb_substr(user()['full_name'],0,1))?><?php endif; ?></span><div><h2><?=e(user()['full_name'])?></h2><p class="muted">عکس پرسنلی حساب کاربری؛ به‌صورت مربعی و بهینه ذخیره می‌شود.</p></div></div><?php if(user_photo_table_ready()): ?><form method="post" enctype="multipart/form-data" class="form-grid"><?=csrf_field()?><input type="hidden" name="action" value="photo"><label>انتخاب تصویر کاربر (JPG، PNG یا WebP)<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required></label><button>ذخیره تصویر</button></form><?php else: ?><div class="alert error">برای فعال‌شدن عکس پروفایل، مدیر هاست باید میگرشن ۰۰۵ را در phpMyAdmin اجرا کند.</div><?php endif; ?></div><div class="card"><h2>تغییر رمز عبور</h2><form method="post" class="form-grid"><?=csrf_field()?><input type="hidden" name="action" value="password"><label>رمز فعلی<input type="password" name="current_password" autocomplete="current-password" required></label><label>رمز جدید (حداقل ۱۲ کاراکتر)<input type="password" name="new_password" minlength="12" autocomplete="new-password" required></label><button>ذخیره رمز جدید</button></form></div>
+      <h1>پروفایل و امنیت حساب</h1><div class="card profile-card"><div class="profile-identity"><span class="avatar avatar-large"><?php if(user_photo_table_ready() && query('SELECT 1 FROM user_photos WHERE user_id=?',[user()['id']])->fetchColumn()): ?><img src="?page=my_photo" alt="تصویر کاربر" width="78" height="78"><?php else: ?><?=e(mb_substr(user()['full_name'],0,1))?><?php endif; ?></span><div><h2><?=e(user()['full_name'])?></h2><p class="muted">عکس پرسنلی حساب کاربری؛ به‌صورت مربعی و بهینه ذخیره می‌شود.</p></div></div><?php if(user_photo_table_ready()): ?><form method="post" enctype="multipart/form-data" class="form-grid"><?=csrf_field()?><input type="hidden" name="action" value="photo"><label>انتخاب تصویر کاربر (JPG، PNG یا WebP)<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required></label><button>ذخیره تصویر</button></form><?php else: ?><div class="alert error">برای فعال‌شدن عکس پروفایل، مدیر هاست باید میگرشن ۰۰۵ را در phpMyAdmin اجرا کند.</div><?php endif; ?></div><div class="card"><h2>تغییر رمز عبور</h2><form method="post" class="form-grid"><?=csrf_field()?><input type="hidden" name="action" value="password"><label>رمز فعلی<input type="password" name="current_password" autocomplete="current-password" required></label><label>رمز جدید (۱۵ تا ۱۲۸ کاراکتر)<input type="password" name="new_password" minlength="15" maxlength="128" autocomplete="new-password" required></label><label>تکرار رمز جدید<input type="password" name="new_password_confirm" minlength="15" maxlength="128" autocomplete="new-password" required></label><button>ذخیره رمز جدید</button></form></div>
+      <div class="card"><h2>نشست‌های وب فعال</h2><div class="table-wrap"><table><thead><tr><th>زمان ورود</th><th>آخرین فعالیت</th><th>عملیات</th></tr></thead><tbody>
+      <?php foreach(query('SELECT session_hash,created_at,last_seen_at FROM auth_web_sessions WHERE user_id=? AND auth_version=? AND revoked_at IS NULL AND expires_at>NOW() AND last_seen_at>NOW()-INTERVAL 30 MINUTE ORDER BY last_seen_at DESC',[(int)user()['id'],(int)$_SESSION['auth_version']])->fetchAll() as $session): ?>
+      <tr><td><?=e($session['created_at'])?></td><td><?=e($session['last_seen_at'])?></td><td><?php if(hash_equals(auth_session_hash(),$session['session_hash'])): ?>نشست فعلی<?php else: ?><form method="post"><?=csrf_field()?><input type="hidden" name="action" value="revoke_session"><input type="hidden" name="session_ref" value="<?=e($session['session_hash'])?>"><button class="danger small">لغو نشست</button></form><?php endif; ?></td></tr>
+      <?php endforeach; ?></tbody></table></div><form method="post"><?=csrf_field()?><input type="hidden" name="action" value="logout_all"><button class="danger">خروج از تمام دستگاه‌ها و افزونه‌ها</button></form></div>
     <?php return; }
     if ($page==='roles') { require_admin(); require_permission('roles.manage'); ?>
       <h1>مدیریت نقش‌های شرکت</h1>
@@ -655,3 +661,4 @@ function render_table(array $headings, array $rows, array $moneyColumns=[]): voi
     if (!$rows) echo '<tr><td colspan="'.count($headings).'" class="empty-state">هنوز موردی ثبت نشده است.</td></tr>';
     echo '</tbody></table></div>';
 }
+
