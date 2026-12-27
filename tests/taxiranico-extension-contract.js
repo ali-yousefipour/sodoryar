@@ -213,7 +213,7 @@ test('Windows installer copies an unpacked extension to a stable per-user folder
   assert.match(release,/github\.event\.workflow_run\.conclusion == 'success'/);
   assert.match(release,/--json state,isDraft,headRefOid,baseRefName/);
   assert.match(release,/Pull request does not target main/);
-  assert.match(release,/pulls\/\$PR_NUMBER\/files\?per_page=100/);
+  assert.match(release,/compare\/\$base_sha\.\.\.\$head_sha/);
   assert.match(release,/all\(\.\[\];/);
   assert.match(release,/previous_filename/);
   assert.match(release,/length == \$count/);

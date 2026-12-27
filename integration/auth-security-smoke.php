@@ -9,7 +9,11 @@ if(($argv[1]??'')==='worker'){
     try{auth_change_password($id,1,'CI-legacy-password-only','CI-new-password-'.$argv[3],'CI-new-password-'.$argv[3]);exit(0);}
     catch(RuntimeException $e){exit(3);}
 }
-db()->exec((string)file_get_contents(__DIR__.'/../database/migrations/060_auth_web_sessions.sql'));
+foreach(['059','060'] as $migration){
+    $path=glob(__DIR__.'/../database/migrations/'.$migration.'_*.sql')[0];
+    $raw=preg_replace('/^\s*--[^\n]*(?:\n|$)/m','',(string)file_get_contents($path));
+    foreach(explode(';',$raw) as $sql){if(trim($sql)!=='')db()->query($sql)->closeCursor();}
+}
 $legacy=password_hash('CI-legacy-password-only',PASSWORD_BCRYPT,['cost'=>4]);
 $name='ci_auth_'.bin2hex(random_bytes(5));
 query("INSERT INTO users(company_id,username,password_hash,full_name,role) VALUES(NULL,?,?,'CI Auth','superadmin')",[$name,$legacy]);$id=(int)db()->lastInsertId();

@@ -71,6 +71,10 @@ function company_resources_post(string $page,string $action): never {
             if(!$active && (int)$row['is_default']===1) throw new RuntimeException('شعبه مرکزی پیش‌فرض باید فعال بماند.');
             if(!$active && query("SELECT s.id FROM cash_shifts s JOIN cash_registers r ON r.id=s.register_id AND r.company_id=s.company_id WHERE r.company_id=? AND r.branch_id=? AND s.status IN ('open','pending','rejected') LIMIT 1",[$tenant,$id])->fetch()) throw new RuntimeException('ابتدا شیفت‌های صندوق این شعبه را تسویه کنید.');
             query('UPDATE branches SET '.implode(',',array_map(static fn($key)=>$key.'=?',array_keys($fields))).',is_active=? WHERE id=? AND company_id=?',array_merge(array_values($fields),[$active,$id,$tenant]));
+            if($active!==(int)$row['is_active']){
+                auth_require_version_schema();
+                query('UPDATE users u JOIN user_branch_assignments a ON a.user_id=u.id AND a.company_id=u.company_id SET u.auth_version=u.auth_version+1 WHERE a.company_id=? AND a.branch_id=? AND a.is_active=1',[$tenant,$id]);
+            }
         } elseif ($page==='branch_users' && in_array($action,['assign','revoke'],true)) {
             $id=filter_var($_POST['branch_id']??null,FILTER_VALIDATE_INT);
             if(!query('SELECT id FROM branches WHERE id=? AND company_id=?',[$id,$tenant])->fetch()) throw new RuntimeException('شعبه معتبر نیست.');
@@ -88,6 +92,7 @@ function company_resources_post(string $page,string $action): never {
                 $fallback=query('SELECT a.branch_id FROM user_branch_assignments a JOIN branches b ON b.id=a.branch_id AND b.company_id=a.company_id WHERE a.company_id=? AND a.user_id=? AND a.is_active=1 AND b.is_active=1 ORDER BY b.branch_number LIMIT 1',[$tenant,$uid])->fetchColumn();
                 if($fallback)query('UPDATE user_branch_assignments SET is_default=1 WHERE company_id=? AND user_id=? AND branch_id=?',[$tenant,$uid,$fallback]);
             }
+            revoke_access_sessions((int)$uid,$tenant);
         } elseif ($page==='bank_accounts' && in_array($action,['bank','bank_status'],true)) {
             if(!is_super()) throw new RuntimeException('تغییر فهرست سراسری بانک‌ها فقط برای مدیرکل مجاز است.');
             if($action==='bank_status'){
@@ -180,3 +185,4 @@ function render_company_resources(string $page): void {
         render_table(['عنوان','بانک','شعبه','شماره حساب','شبا'],query("SELECT a.title,k.name bank,COALESCE(b.name,'مشترک شرکت') branch,a.account_number,a.iban FROM company_bank_accounts a JOIN banks k ON k.id=a.bank_id LEFT JOIN branches b ON b.id=a.branch_id AND b.company_id=a.company_id WHERE a.company_id=? ORDER BY a.id DESC",[$tenant])->fetchAll());
     }
 }
+

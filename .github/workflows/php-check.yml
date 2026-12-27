@@ -68,6 +68,8 @@ jobs:
         run: php tests/operator-permission-policy.php
       - name: Verify company always retains at least one active administrator
         run: php tests/admin-roster-serialization.php
+      - name: Exercise automatic merge path gate with actual jq predicate
+        run: python3 tests/release-scope-test.py
       - name: Verify password policy, legacy compatibility, session boundaries
         run: php tests/auth-security.php
       - name: Verify password and access changes revoke earlier sessions

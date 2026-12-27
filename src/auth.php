@@ -110,6 +110,7 @@ function auth_rate_reserve(string $operation,string $account,int $accountLimit=5
         db()->beginTransaction();
         try {
             foreach($keys as $key=>$limit) {
+                query('DELETE FROM login_attempts WHERE attempt_key=? AND created_at<NOW()-INTERVAL 1 DAY',[$key]);
                 query('INSERT INTO login_attempts(attempt_key) VALUES(?)',[$key]);$ids[]=(int)db()->lastInsertId();
             }
             db()->commit();
@@ -177,6 +178,7 @@ function auth_session_expired(array $session,int $now): bool {
 /** The session registry contains an independent random handle hash, not PHP session IDs. */
 function auth_session_register(int $id,int $version): void {
     $handle=bin2hex(random_bytes(32));
+    query('DELETE FROM auth_web_sessions WHERE user_id=? AND (revoked_at IS NOT NULL OR expires_at<=NOW())',[$id]);
     query('INSERT INTO auth_web_sessions(session_hash,user_id,auth_version,expires_at) VALUES(?,?,?,DATE_ADD(NOW(),INTERVAL 8 HOUR))',[hash('sha256',$handle),$id,$version]);
     $_SESSION['auth_session_handle']=$handle;
 }

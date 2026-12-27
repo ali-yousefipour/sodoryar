@@ -261,8 +261,10 @@ function handle_module_post(string $page, string $action): void {
         require_permission($required);
         $id = filter_var($_POST['bill_record_id'] ?? null, FILTER_VALIDATE_INT);
         if (!$id) throw new RuntimeException('شناسه فیش نامعتبر است.');
+        $proof=$action==='permanent_delete'?auth_reauthenticate((string)($_POST['current_password']??''),'bill-permanent-delete'):null;
         db()->beginTransaction();
         try {
+            if($proof!==null)auth_assert_fresh_actor($proof);
             if($action==='restore')query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
             $bill=query('SELECT id,company_id,user_id,bill_id,payment_id,amount,paid_method,ref_code,response_code,deleted_at FROM bill_payments WHERE id=? AND company_id=? FOR UPDATE',[$id,$tenant])->fetch();
             if (!$bill) throw new RuntimeException('فیش متعلق به این شرکت پیدا نشد.');
@@ -284,22 +286,6 @@ function handle_module_post(string $page, string $action): void {
                 $confirm=ascii_digits(trim((string)($_POST['confirm_bill_id']??'')));
                 $expected=ascii_digits((string)$bill['bill_id']);
                 if (!hash_equals($expected,$confirm)) throw new RuntimeException('برای تأیید، شناسه قبض را دقیق وارد کنید.');
-                $now=time();
-                if ($now-(int)($_SESSION['bill_delete_auth_window']??0)>900) {
-                    $_SESSION['bill_delete_auth_window']=$now;
-                    $_SESSION['bill_delete_auth_failures']=0;
-                }
-                if ((int)($_SESSION['bill_delete_auth_failures']??0)>=5) {
-                    http_response_code(429);
-                    throw new RuntimeException('تعداد تلاش‌های احراز هویت زیاد است؛ پس از ۱۵ دقیقه دوباره تلاش کنید.');
-                }
-                $password=(string)($_POST['current_password']??'');
-                $hash=query('SELECT password_hash FROM users WHERE id=? AND is_active=1',[user()['id']])->fetchColumn();
-                if (!$hash || !auth_password_verify($password,(string)$hash)) {
-                    $_SESSION['bill_delete_auth_failures']=(int)($_SESSION['bill_delete_auth_failures']??0)+1;
-                    throw new RuntimeException('احراز هویت مجدد ناموفق بود.');
-                }
-                $_SESSION['bill_delete_auth_failures']=0;
                 // Keep the independent audit record without personal identifiers.
                 audit('bill.permanent_delete',json_encode(['record_id'=>$id,'amount'=>$bill['amount'],'reason'=>'manual_unconfirmed_record'],JSON_THROW_ON_ERROR));
                 query('DELETE FROM bill_payments WHERE id=? AND company_id=? AND deleted_at IS NOT NULL',[$id,$tenant]);

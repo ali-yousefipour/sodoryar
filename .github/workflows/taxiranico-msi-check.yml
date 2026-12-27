@@ -5,6 +5,7 @@ on:
     paths:
       - 'extension/taxiranico/**'
       - 'setup/**'
+      - 'docs/taxiranico-chrome-extension.md'
       - 'tests/taxiranico-extension-contract.js'
       - '.github/workflows/taxiranico-msi-check.yml'
   push:
@@ -12,6 +13,7 @@ on:
     paths:
       - 'extension/taxiranico/**'
       - 'setup/**'
+      - 'docs/taxiranico-chrome-extension.md'
       - 'tests/taxiranico-extension-contract.js'
       - '.github/workflows/taxiranico-msi-check.yml'
 
@@ -43,7 +45,9 @@ jobs:
           $result = Start-Process msiexec.exe -ArgumentList @('/i', ('"' + $msi + '"'), '/qn', '/norestart') -Wait -PassThru
           if ($result.ExitCode -ne 0) { throw "MSI install exited with $($result.ExitCode)" }
           if (-not (Test-Path (Join-Path $installDir 'manifest.json'))) { throw 'Installed extension manifest is missing.' }
+          if ((Get-Content (Join-Path $installDir 'manifest.json') -Raw | ConvertFrom-Json).version -ne $version) { throw 'Installed manifest version mismatch.' }
           if (-not (Test-Path $guide)) { throw 'Installed guide is missing.' }
           $result = Start-Process msiexec.exe -ArgumentList @('/x', ('"' + $msi + '"'), '/qn', '/norestart') -Wait -PassThru
           if ($result.ExitCode -ne 0) { throw "MSI uninstall exited with $($result.ExitCode)" }
           if (Test-Path (Join-Path $installDir 'manifest.json')) { throw 'Extension files remain after uninstall.' }
+

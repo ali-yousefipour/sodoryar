@@ -45,7 +45,7 @@ jobs:
           pr_url="https://github.com/$GITHUB_REPOSITORY/pull/$PR_NUMBER"
           scoped_sha=''
           for attempt in $(seq 1 240); do
-            pr="$(gh pr view "$pr_url" --json state,isDraft,headRefOid,baseRefName,changedFiles)"
+            pr="$(gh pr view "$pr_url" --json state,isDraft,headRefOid,baseRefName,changedFiles,baseRefOid)"
             state="$(jq -r '.state' <<< "$pr")"
             if [[ "$state" != 'OPEN' ]]; then
               echo "Pull request is $state; no merge is needed."
@@ -60,19 +60,20 @@ jobs:
               exit 0
             fi
             head_sha="$(jq -r '.headRefOid' <<< "$pr")"
-            if [[ "$scoped_sha" != "$head_sha" ]]; then
-              changed_paths="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100")"
+            base_sha="$(jq -r .baseRefOid <<< "$pr")"
+            if [[ "$scoped_sha" != "$base_sha:$head_sha" ]]; then
+              changed_paths="$(gh api "repos/$GITHUB_REPOSITORY/compare/$base_sha...$head_sha")"
               # Only explicitly non-executable presentation/documentation files may auto-merge.
               # Include prior names on renames and fail closed on truncated file lists.
               if ! jq -e --argjson count "$(jq .changedFiles <<< "$pr")" '
                 def allowed: . == "extension/taxiranico/panel.css" or . == "docs/taxiranico-chrome-extension.md";
-                [.[][]] | length == $count and length > 0 and
+                .files | length == $count and length > 0 and
                 all(.[]; (.filename | allowed) and ((.previous_filename // .filename) | allowed))
               ' <<< "$changed_paths" >/dev/null; then
                 echo 'Pull request contains sensitive or unclassified paths; manual review required.'
                 exit 0
               fi
-              scoped_sha="$head_sha"
+              scoped_sha="$base_sha:$head_sha"
             fi
             runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$head_sha&event=pull_request&per_page=100")"
             waiting=false
@@ -87,8 +88,8 @@ jobs:
               fi
             done
             if [[ "$waiting" == false ]]; then
-              latest_sha="$(gh pr view "$pr_url" --json headRefOid --jq .headRefOid)"
-              if [[ "$latest_sha" != "$head_sha" ]]; then continue; fi
+              latest="$(gh pr view "$pr_url" --json headRefOid,baseRefOid,isDraft,state)"
+              if [[ "$(jq -r .headRefOid <<< "$latest")" != "$head_sha" || "$(jq -r .baseRefOid <<< "$latest")" != "$base_sha" || "$(jq -r .isDraft <<< "$latest")" != false || "$(jq -r .state <<< "$latest")" != OPEN ]]; then continue; fi
               gh pr merge "$pr_url" --squash --match-head-commit "$head_sha"
               exit 0
             fi

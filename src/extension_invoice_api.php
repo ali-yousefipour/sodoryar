@@ -185,7 +185,7 @@ function extension_api_quote(int $tenant,int $actor,array $input): array {
         'newDriver'=>is_array($input['newDriver']??null)?$input['newDriver']:[],
         'quoteDigest'=>hash('sha256',json_encode($canonical,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE))];
 }
-function extension_api_create_invoice(int $tenant,int $actor,array $input): array {
+function extension_api_create_invoice(int $tenant,int $actor,array $input,string $tokenHash): array {
     $key=(string)($input['requestKey']??'');
     if(!preg_match('/^[a-f0-9]{32}$/D',$key))throw new RuntimeException('شناسه یکتای صدور نامعتبر است.');
     if(!(bool)query("SHOW TABLES LIKE 'invoice_create_requests'")->fetch())throw new RuntimeException('برای جلوگیری از صدور تکراری، مهاجرت ۰۲۳ دیتابیس لازم است.');
@@ -193,6 +193,13 @@ function extension_api_create_invoice(int $tenant,int $actor,array $input): arra
     db()->beginTransaction();
     try{
         query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
+        $identity=AuthRequestContext::extensionActor();
+        $lockedActor=query('SELECT auth_version,is_active,company_id FROM users WHERE id=? FOR UPDATE',[$actor])->fetch();
+        if(!$identity||!$lockedActor||!(int)$lockedActor['is_active']||(int)$lockedActor['company_id']!==$tenant||!auth_version_matches($identity['auth_version'],$lockedActor['auth_version']))
+            throw new RuntimeException('نشست یا مجوز صدور تغییر کرده است؛ دوباره وارد شوید.');
+        if(!query('SELECT token_hash FROM extension_access_tokens WHERE token_hash=? AND user_id=? AND company_id=? AND auth_version=? AND revoked_at IS NULL AND expires_at>NOW() FOR UPDATE',[$tokenHash,$actor,$tenant,$identity['auth_version']])->fetch())
+            throw new RuntimeException('نشست افزونه لغو شده است.');
+
         $previous=query('SELECT invoice_id,request_hash FROM invoice_create_requests WHERE company_id=? AND user_id=? AND request_key=? FOR UPDATE',[$tenant,$actor,$key])->fetch();
         if($previous&&!hash_equals((string)$previous['request_hash'],$requestHash))throw new RuntimeException('شناسهٔ صدور برای اطلاعات دیگری استفاده شده است.');
         if($previous&&$previous['invoice_id']){
@@ -258,7 +265,7 @@ function sodoryar_extension_api_handle(): never {
         if($op==='create'){
             if(($_SERVER['REQUEST_METHOD']??'')!=='POST')extension_api_reply(['error'=>'روش درخواست مجاز نیست.'],405);
             extension_api_limit_driver_lookup($tokenHash);
-            $result=extension_api_create_invoice($tenant,$actor,extension_api_input());extension_api_reply(['created'=>true]+$result,201);
+            $result=extension_api_create_invoice($tenant,$actor,extension_api_input(),$tokenHash);extension_api_reply(['created'=>true]+$result,201);
         }
         extension_api_reply(['error'=>'مسیر API پیدا نشد.'],404);
     }catch(Throwable $ex){
