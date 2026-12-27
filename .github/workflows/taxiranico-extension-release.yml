@@ -7,6 +7,7 @@ on:
       - 'extension/taxiranico/**'
       - 'setup/**'
       - '!setup/artifacts/**'
+      - '.github/workflows/deploy-shared-host.yml'
   workflow_run:
     workflows:
       - PHP syntax check
@@ -133,10 +134,18 @@ jobs:
           $priorVersion = [version]$Matches[1]
           git merge-base --is-ancestor $latest.tag_name HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Previous published tag is not an ancestor of main' }
-          if ([version]$versionText -le $priorVersion) { throw 'Increase the checked-in manifest version before release.' }
+          if ([version]$versionText -lt $priorVersion) { throw 'Manifest version is older than the published release.' }
+          if ([version]$versionText -eq $priorVersion) {
+            # Host-only maintenance must not republish or overwrite an existing version.
+            git diff --quiet $latest.tag_name HEAD -- extension/taxiranico setup
+            if ($LASTEXITCODE -ne 0) { throw 'Extension or installer changed without a version increment.' }
+            "skip=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
           "version=$versionText" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
       - name: Wait for exact SHA CI
+        if: steps.version.outputs.skip != 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -159,9 +168,11 @@ jobs:
           }
           if (!$ready) { throw 'Required CI did not complete successfully' }
       - name: Build MSI installer
+        if: steps.version.outputs.skip != 'true'
         shell: pwsh
         run: ./setup/build-installer.ps1
       - name: Verify installer version and prepare stable alias
+        if: steps.version.outputs.skip != 'true'
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
@@ -176,6 +187,7 @@ jobs:
           $view.Close()
           Copy-Item $msi setup/artifacts/taxiranico-extension-latest.msi
       - name: Publish verified release atomically from a draft
+        if: steps.version.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ steps.version.outputs.version }}

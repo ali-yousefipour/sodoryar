@@ -8,6 +8,7 @@ on:
       - 'docs/taxiranico-chrome-extension.md'
       - 'tests/taxiranico-extension-contract.js'
       - '.github/workflows/taxiranico-msi-check.yml'
+      - '.github/workflows/deploy-shared-host.yml'
   push:
     branches: [main]
     paths:
@@ -16,6 +17,7 @@ on:
       - 'docs/taxiranico-chrome-extension.md'
       - 'tests/taxiranico-extension-contract.js'
       - '.github/workflows/taxiranico-msi-check.yml'
+      - '.github/workflows/deploy-shared-host.yml'
 
 jobs:
   build-and-smoke-test:
