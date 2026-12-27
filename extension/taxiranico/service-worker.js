@@ -12,7 +12,7 @@ const TOKEN_TTL_MS=30*60*1000;
 const TAXI_ORIGIN='https://taxirani.mashhad.ir';
 const API='https://taxiranico.ir/?page=extension_api&op=';
 const API_ORIGIN='https://taxiranico.ir/*';
-const API_METHODS={challenge:'GET',login:'POST',logout:'POST',bootstrap:'POST',catalog:'POST',lookup:'POST',preview:'POST',create:'POST'};
+const API_METHODS={challenge:'GET',login:'POST',logout:'POST',bootstrap:'POST',catalog:'POST',lookup:'POST',register_driver:'POST',preview:'POST',create:'POST'};
 const UPDATE_API='https://api.github.com/repos/ali-yousefipour/sodoryar/releases/latest';
 const UPDATE_STATUS_KEY='taxiranico-extension-update-status-v1';
 const UPDATE_ALARM='taxiranico-daily-update-check';
@@ -73,9 +73,12 @@ chrome.runtime.onInstalled.addListener(()=>{scheduleUpdateCheck();void checkForE
 chrome.runtime.onStartup.addListener(()=>{scheduleUpdateCheck();void checkForExtensionUpdate(false);});
 chrome.alarms.onAlarm.addListener(alarm=>{if(alarm?.name===UPDATE_ALARM)void checkForExtensionUpdate(true);});
 
+// Must be invoked directly in the Chrome toolbar gesture, before any await.
+function requestApiPermission(){try{return chrome.permissions.request({origins:[API_ORIGIN]}).catch(()=>false);}catch{return Promise.resolve(false);}}
 chrome.action.onClicked.addListener(async tab=>{
+  await requestApiPermission();
   let trusted=false;try{trusted=!!tab.url&&new URL(tab.url).origin===TAXI_ORIGIN;}catch{}
-  if(!Number.isInteger(tab.id)||!trusted)return;
+  if(!Number.isInteger(tab.id)||!trusted){await chrome.storage.session.remove(REVIEW_KEY);await openInvoiceWindow();return;}
   const read=chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},func:()=>String(window.getSelection()?.toString()||'').slice(0,4000)}).catch(()=>null);
   const result=await read;
   const parsed=result?SodoryarSourceParser.parseVisibleSelection(result[0]?.result||''):{nationalCode:'',driverName:''};
@@ -112,7 +115,7 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
   if(message?.type==='START_INVOICE_FROM_TAXI'){
     let trusted=false;try{trusted=new URL(sender.url||'').origin===TAXI_ORIGIN;}catch{}
     if(!trusted||!Number.isInteger(sender.tab?.id)){sendResponse({ok:false});return;}
-    startReview(message.fields,()=>openInvoiceWindow()).then(()=>sendResponse({ok:true})).catch(()=>sendResponse({ok:false}));return true;
+    requestApiPermission().then(()=>startReview(message.fields,()=>openInvoiceWindow())).then(()=>sendResponse({ok:true})).catch(()=>sendResponse({ok:false}));return true;
   }
   if(message?.type==='GET_DRIVER_REVIEW'&&extensionPage(sender)){
     chrome.storage.session.get(REVIEW_KEY).then(stored=>{

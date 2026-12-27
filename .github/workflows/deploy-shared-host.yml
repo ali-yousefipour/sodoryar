@@ -142,6 +142,7 @@ jobs:
           python scripts/browser-expense-ledger-e2e.py
           python scripts/browser-registry-automation-e2e.py
           python scripts/browser-auth-security-e2e.py
+          python scripts/browser-extension-ui-e2e.py
       - name: Save disposable browser QA screenshots and print sample
         if: always()
         uses: actions/upload-artifact@v4

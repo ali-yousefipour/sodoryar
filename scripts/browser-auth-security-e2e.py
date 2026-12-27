@@ -60,6 +60,29 @@ with sync_playwright() as pw:
     catalog = api(a, "catalog", {"extensionToken":token})
     assert catalog.ok
     assert "CI E2E Service A" not in [s["title"] for s in catalog.json()["services"]]
+    # Explicit registration must write the shared registry and preserve canonical data on retry.
+    prefix="997123456"
+    remainder=sum(int(d)*(10-i) for i,d in enumerate(prefix))%11
+    code=prefix+str(remainder if remainder<2 else 11-remainder)
+    missing=api(a,"lookup",{"extensionToken":token,"nationalCode":code})
+    assert missing.ok and not missing.json()["found"]
+    assert "خط آزمایشی" in missing.json()["lines"]
+    driver_payload={"nationalCode":code,"first_name":"CI Registry","last_name":"Extension","mobile":"۰۹۱۲۳۴۵۶۷۸۹","line_area":"خط آزمایشی"}
+    assert api(a,"register_driver",driver_payload).status==401
+    assert api(a,"register_driver",dict(driver_payload,extensionToken=token,mobile="123")).status==422
+    assert api(a,"register_driver",dict(driver_payload,extensionToken=token,line_area="unknown-ci-line")).status==422
+    assert not api(a,"lookup",{"extensionToken":token,"nationalCode":code}).json()["found"]
+    created=api(a,"register_driver",dict(driver_payload,extensionToken=token))
+    assert created.status==201 and created.json()["found"] and not created.json()["duplicate"]
+    retry=api(a,"register_driver",dict(driver_payload,extensionToken=token,first_name="Overwrite forbidden"))
+    assert retry.status==200 and retry.json()["duplicate"]
+    assert retry.json()["driver"]["first_name"]=="CI Registry"
+    confirmed=api(a,"lookup",{"extensionToken":token,"nationalCode":code})
+    assert confirmed.ok and confirmed.json()["driver"]["last_name"]=="Extension"
+    assert set(confirmed.json()["driver"])=={"national_code","first_name","last_name"}
+    # The web cookie in company A is not affected by the authenticated extension in B.
+    assert a.cookies()==cookies_before
+    print("PASS HTTP driver registration, invalid mobile/line rejection, shared registry lookup and duplicate protection")
     page_a.goto(origin+"/?page=profile")
     assert "CI Auth Web A" in page_a.locator(".profile-identity").inner_text()
     anon = browser.new_context()
@@ -67,6 +90,7 @@ with sync_playwright() as pw:
     assert anon.cookies() == [], "extension created a persistent PHP session"
     assert api(anon, "logout", {"extensionToken":ext2["token"]}).ok
     assert api(anon, "bootstrap", {"extensionToken":ext2["token"]}).status == 401
+    assert api(anon,"register_driver",dict(driver_payload,extensionToken=ext2["token"])).status==401
     b = browser.new_context()
     page_b = login(b, "ci_auth_web_b")
     page_b.goto(origin+"/?page=profile")

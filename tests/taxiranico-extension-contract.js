@@ -301,3 +301,21 @@ test('modal invoice window does not submit without the explicit final registrati
   assert.match(panel,/async function openSavedReceipt/);
 });
 
+
+test('driver registration is explicit, scoped, transactional and available independently of invoice creation',()=>{
+  const html=read('panel.html'),panel=read('panel.js'),worker=read('service-worker.js');
+  const api=fs.readFileSync(path.join(__dirname,'..','src','extension_invoice_api.php'),'utf8');
+  assert.match(worker,/register_driver:'POST'/);
+  assert.match(worker,/chrome\.action\.onClicked\.addListener\(async tab=>\{\s*await requestApiPermission\(\)/);
+  assert.match(panel,/if\(!await chrome\.permissions\.contains\(/);
+  assert.match(html,/<dialog id="newDriverDialog"[^>]+aria-labelledby/);
+  assert.match(html,/<form id="newDriverForm"/);
+  assert.match(panel,/\$\('newDriverForm'\)\.addEventListener\('submit'/);
+  assert.match(panel,/request\('register_driver'/);
+  assert.match(panel,/id===driverRequestId&&nationalCodeValue\(\)===code/);
+  assert.match(panel,/setTimeout\(lookupDriver,350\)/);
+  assert.match(panel,/dialog\.showModal\(\)/);
+  assert.match(api,/\$op==='register_driver'[\s\S]*?REQUEST_METHOD[\s\S]*?extension_api_limit_driver_lookup\(\$tokenHash\)/);
+  assert.match(api,/function extension_api_register_driver[\s\S]*?extension_api_valid_national_code[\s\S]*?normalize_invoice_driver_mobile[\s\S]*?beginTransaction\(\)[\s\S]*?auth_version_matches[\s\S]*?extension_access_tokens[\s\S]*?FOR UPDATE[\s\S]*?register_missing_driver\(\$tenant,\$code,\$fields,true\)[\s\S]*?commit\(\)/);
+  assert.match(api,/SELECT DISTINCT TRIM\(line_area\)/);
+});

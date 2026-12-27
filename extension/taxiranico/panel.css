@@ -164,3 +164,86 @@ summary { display: flex; min-height: 44px; align-items: center; color: #342550; 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
+
+/* Compact right-to-left workspace: one visual hierarchy for every stage. */
+:root {
+  --surface: #ffffff;
+  --line: #e3e0eb;
+  --muted: #514c61;
+  --radius: 14px;
+  --brand: #4a3486;
+  --brand-strong: #382465;
+  font-size: 14px;
+}
+body, main { background: #f4f3f8; }
+main { padding-bottom: 24px; }
+.top { position: relative; box-shadow: none; margin-bottom: 20px; }
+.brand img { padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+h1 { font-size: 20px; letter-spacing: -.02em; }
+h2 { font-size: 18px; }
+#loginView, #invoiceView, .permission-view {
+  border-radius: 18px;
+  box-shadow: 0 8px 28px rgb(37 25 67 / 7%);
+  overflow-wrap: anywhere;
+}
+#loginView, .permission-view { width: min(100%, 440px); margin: 24px auto; padding: 24px; }
+#loginView form { gap: 10px; }
+#loginView label, .stage label, #newDriverForm label { font-size: 13px; }
+#loginView input, .stage input:not([type=checkbox]), .stage select, #newDriverForm input, #newDriverForm select { min-height: 46px; }
+input[readonly] { background: #f7f6fa; color: #494356; }
+input[aria-invalid=true] { border-color: #b42336; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid #9b7cc9; outline-offset: 2px; }
+.quiet, .update-link { min-height: 44px; }
+.session { padding-bottom: 10px; }
+#accountLabel { font-size: 13px; }
+.notice { border: 0; background: #f4f1fa; padding: 10px 12px; }
+#steps { gap: 6px; margin: 0 0 10px; }
+#steps span { min-height: 46px; border-radius: 8px; border-color: transparent; background: #f4f3f7; }
+#steps span[aria-current=step] { color: #fff; background: var(--brand); border-color: var(--brand); box-shadow: none; }
+#steps span[data-complete=true] { background: #ebf5ef; color: #235a3d; }
+.stage { gap: 8px; }
+.stage > h2 { padding-top: 4px; margin-bottom: 8px; }
+.connection-test { color: var(--muted); border-color: transparent; background: transparent; min-height: 44px; padding-inline: 0; }
+.service-list { max-height: min(42vh, 380px); }
+.service-option { cursor: pointer; padding-block: 10px; }
+.service-option:has(input:checked) { border-color: #8c74bc; }
+.service-total { position: static; box-shadow: none; }
+.preview { gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.preview-row { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 11px 14px; }
+.preview-row:last-child { border-bottom: 0; }
+.preview-row.total { font-size: 17px; }
+.actions { gap: 8px; justify-content: flex-start; }
+.actions #nextButton, .actions #createButton { margin-inline-start: auto; }
+.permission-view { text-align: center; background: white; border: 1px solid var(--line); }
+.permission-view p { color: var(--muted); font-size: 13px; line-height: 1.9; }
+.permission-view button { width: 100%; margin-top: 8px; }
+.permission-mark { display: grid; place-items: center; width: 54px; height: 54px; margin: 0 auto 12px; border-radius: 16px; color: var(--brand); background: var(--brand-soft); font-size: 25px; }
+#newDriverDialog { width: min(calc(100% - 24px), 520px); max-height: calc(100dvh - 24px); padding: 20px; border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 20px 60px rgb(21 16 37 / 24%); color: #242033; background: #fff; overflow: auto; overscroll-behavior: contain; }
+#newDriverDialog::backdrop { background: rgb(24 20 38 / 55%); }
+.dialog-heading { display: flex; align-items: flex-start; gap: 14px; justify-content: space-between; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.dialog-heading h2 { margin: 0; }
+.dialog-heading .muted { margin: 7px 0 0; }
+.dialog-close { width: 44px; flex: none; font-size: 22px; font-weight: 400; padding: 0; }
+#newDriverForm { gap: 10px; }
+#newDriverFields { gap: 12px; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; position: sticky; bottom: -20px; background: #fff; padding-block: 12px 10px; border-top: 1px solid var(--line); }
+.dialog-actions button { min-width: 108px; }
+#newDriverStatus { overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  main { padding-bottom: 14px; }
+  .top { margin-bottom: 12px; }
+  .top-actions > * { min-height: 44px; flex: 1 1 auto; }
+  #loginView, .permission-view { margin: 14px auto; padding: 18px; }
+  #invoiceView { border-radius: 14px; }
+  h2 { font-size: 16px; }
+  .actions #nextButton, .actions #createButton { margin-inline-start: 0; }
+  .actions button { flex: 1 1 140px; }
+  #newDriverDialog { padding: 16px; border-radius: 14px; }
+  .dialog-actions { bottom: -16px; }
+}
+@media (max-width: 380px) {
+  #newDriverFields { grid-template-columns: minmax(0, 1fr); }
+  .dialog-actions button { flex: 1; min-width: 0; }
+  .actions button { min-width: 0 !important; flex: 1 1 calc(50% - 8px); }
+  .top-actions > * { font-size: 11px; }
+}
