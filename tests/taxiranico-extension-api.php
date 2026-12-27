@@ -21,7 +21,8 @@ function query(string $sql,array $params=[]): ExtensionApiFakeStatement {
     throw new RuntimeException('Unexpected fake SQL: '.$sql);
 }
 function auth_version_ready(): bool { return true; }
-function tenant_id(): int { return (int)($_SESSION['user']['company_id']??0); }
+function tenant_id(): int { return (int)(AuthRequestContext::extensionActor()['company_id']??0); }
+function sodoryar_subscription_enforce(int $tenant): void {}
 function can(string $permission): bool { return $permission==='invoices.create'; }
 function ascii_digits(string $value): string {
     return strtr($value,['۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4','۵'=>'5','۶'=>'6','۷'=>'7','۸'=>'8','۹'=>'9','٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4','٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9']);
@@ -48,6 +49,7 @@ function invoice_payment_rows(array $posted,int $total,bool $partial=false,bool 
 }
 function invoice_checked_sum(int $a,int $b): int { return $a+$b; }
 function sum_invoice_line_amounts(array $rows): int { return array_sum(array_map(static fn($r)=>(int)$r['price'],$rows)); }
+require dirname(__DIR__).'/src/auth.php';
 require dirname(__DIR__).'/src/extension_invoice_api.php';
 
 $powSeed=str_repeat('a',64);$powCounter='';
@@ -58,12 +60,12 @@ if(extension_api_pow_valid($powSeed,'-1',18)||extension_api_pow_valid('bad',$pow
     throw new RuntimeException('Extension proof-of-work accepted malformed inputs.');
 echo "PASS: extension proof-of-work validates difficulty and rejects malformed counters\n";
 
-$_SERVER['HTTP_AUTHORIZATION']='Bearer '.str_repeat('a',64);$_SESSION=[];
+$_SERVER['HTTP_AUTHORIZATION']='Bearer '.str_repeat('a',64);$_SESSION=['user'=>['id'=>99,'company_id'=>44],'csrf'=>'unchanged'];$web=$_SESSION;
 $actor=extension_api_bearer();
-if((int)($_SESSION['user']['id']??0)!==22||(int)($_SESSION['user']['company_id']??0)!==11||(int)$actor['user_id']!==22)
-    throw new RuntimeException('Extension bearer actor was not installed with the selected token user ID.');
+if($_SESSION!==$web||(int)(AuthRequestContext::extensionActor()['id']??0)!==22||tenant_id()!==11||(int)$actor['user_id']!==22)
+    throw new RuntimeException('Extension bearer actor was not isolated from the preexisting web identity.');
 unset($_SERVER['HTTP_AUTHORIZATION']);$_SESSION=[];
-echo "PASS: extension bearer maps the token user ID into the ephemeral permission-check session\n";
+echo "PASS: extension bearer isolates the token user ID from the unchanged web session\n";
 
 $input=['nationalCode'=>'۱۰۰۰۰۰۰۰۰۱','driverName'=>'نام مبدأ','date'=>date('Y-m-d'),'branchId'=>7,'serviceIds'=>['3'],'extras'=>[],
     'payments'=>[],'allowPartial'=>true,'newDriver'=>[]];
@@ -79,3 +81,4 @@ if(!$rejected)throw new RuntimeException('Extension API accepted an unauthorized
 $rejected=false;try{extension_api_driver(11,'1111111111');}catch(RuntimeException){$rejected=true;}
 if(!$rejected)throw new RuntimeException('Extension API accepted an invalid national-code checksum.');
 echo "PASS: extension quote uses fake authoritative tariff/driver data and denies invalid branch/service/ID\n";
+

@@ -19,8 +19,11 @@ function config(string $key, string $default = ''): string {
     return $environmentValue !== false ? (string)$environmentValue : (string)($values[$key] ?? $default);
 }
 
+require_once __DIR__ . '/auth.php';
+
 ini_set('display_errors', config('APP_ENV', 'production') === 'development' ? '1' : '0');
 date_default_timezone_set('Asia/Tehran');
+if (!auth_is_extension_request()) {
 ini_set('session.use_strict_mode', '1');
 ini_set('session.use_only_cookies', '1');
 ini_set('session.use_trans_sid', '0');
@@ -48,6 +51,7 @@ if (!@session_start() || session_status() !== PHP_SESSION_ACTIVE) {
     http_response_code(503);
     header('Content-Type: text/plain; charset=utf-8');
     exit('سرویس نشست موقتاً در دسترس نیست؛ لطفاً با پشتیبانی تماس بگیرید.');
+}
 }
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: strict-origin-when-cross-origin');
@@ -131,7 +135,7 @@ function money(int|string $amount): string {
     $groups=preg_replace('/\\B(?=(?:[0-9]{3})+(?![0-9]))/','٬',$digits);
     return fa_digits(($negative?'-':'').$groups);
 }
-function user(): ?array { return $_SESSION['user'] ?? null; }
+function user(): ?array { return auth_is_extension_request() ? AuthRequestContext::extensionActor() : ($_SESSION['user'] ?? null); }
 function is_super(): bool { return (user()['role'] ?? '') === 'superadmin'; }
 /** Optional session version for revoking old sessions on credential/role changes. */
 function auth_version_ready(): bool {
@@ -145,32 +149,40 @@ function auth_version_ready(): bool {
  * Must be called inside the same transaction as the access change.
  */
 function revoke_access_sessions(int $userId,int $companyId): void {
-    if (!auth_version_ready()) return;
+    auth_require_version_schema();
     query('UPDATE users SET auth_version=auth_version+1 WHERE id=? AND company_id=?',[$userId,$companyId]);
 }
 
 require_once __DIR__ . '/subscriptions.php';
 
 function require_login(): array {
-    $u = user(); if (!$u) { header('Location: ?page=login'); exit; }
-    if (time()-(int)($_SESSION['last_activity']??time())>1800) {
-        $_SESSION=[]; session_regenerate_id(true); header('Location: ?page=login'); exit;
+    if (auth_is_extension_request()) {
+        $actor=AuthRequestContext::extensionActor();
+        if (!$actor) { http_response_code(401); exit; }
+        return $actor;
     }
-    $_SESSION['last_activity']=time();
-    if (time()-(int)($_SESSION['regenerated_at']??0)>900) {
-        session_regenerate_id(true); $_SESSION['regenerated_at']=time();
+    $u=user(); if(!$u){header('Location: ?page=login');exit;}
+    // CLI integration fixtures do not use browser cookies.
+    if(PHP_SAPI!=='cli' && auth_session_expired($_SESSION,time())) {
+        $_SESSION=[];session_regenerate_id(true);rotate_csrf_token();header('Location: ?page=login');exit;
     }
-    static $checked = false;
-    if (!$checked) {
-        $versioned=auth_version_ready();
-        $record = query('SELECT u.id,u.role,u.company_id,u.full_name,u.is_active'.($versioned?',u.auth_version':'').',c.is_active company_active FROM users u LEFT JOIN companies c ON c.id=u.company_id WHERE u.id=?',[$u['id']])->fetch();
-        if (!$record || !(int)$record['is_active'] || ($record['role']!=='superadmin' && !(int)$record['company_active'])
-            || ($versioned && (!isset($_SESSION['auth_version']) || (int)$_SESSION['auth_version'] !== (int)$record['auth_version']))) {
-            $_SESSION=[]; session_regenerate_id(true); header('Location: ?page=login'); exit;
+    auth_require_version_schema();
+    static $checked=false;
+    if(!$checked){
+        $record=query('SELECT u.id,u.role,u.company_id,u.full_name,u.is_active,u.auth_version,c.is_active company_active FROM users u LEFT JOIN companies c ON c.id=u.company_id WHERE u.id=?',[$u['id']])->fetch();
+        if(!$record || !(int)$record['is_active'] || ($record['role']!=='superadmin' && !(int)$record['company_active'])
+            || !isset($_SESSION['auth_version']) || !is_int($_SESSION['auth_version']) || $_SESSION['auth_version']<1 || $_SESSION['auth_version'] !== (int)$record['auth_version']
+            || (PHP_SAPI!=='cli' && !auth_session_registered((int)$record['id'],(int)$record['auth_version']))) {
+            $_SESSION=[];session_regenerate_id(true);rotate_csrf_token();header('Location: ?page=login');exit;
         }
-        if ($record['role']!=='superadmin') sodoryar_subscription_enforce((int)$record['company_id']);
+        if($record['role']!=='superadmin')sodoryar_subscription_enforce((int)$record['company_id']);
         $_SESSION['user']=['id'=>(int)$record['id'],'role'=>$record['role'],'company_id'=>$record['company_id'],'full_name'=>$record['full_name']];
         $checked=true;
+    }
+    $_SESSION['last_activity']=time();
+    if(time()-(int)($_SESSION['regenerated_at']??0)>900){
+        if(!session_regenerate_id(true)){$_SESSION=[];header('Location: ?page=login');exit;}
+        $_SESSION['regenerated_at']=time();
     }
     return $_SESSION['user'];
 }
@@ -334,3 +346,4 @@ function audit(string $action, string $details = '', ?int $company = null): void
     query('INSERT INTO activity_logs(company_id,user_id,action,details) VALUES(?,?,?,?)',
         [$company ?? (is_super() ? ($_SESSION['selected_company'] ?? null) : (user()['company_id'] ?? null)), user()['id'] ?? null, $action, $details]);
 }
+

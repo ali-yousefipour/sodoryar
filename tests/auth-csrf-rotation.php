@@ -20,7 +20,7 @@ if (csrf_token()!==$after) {
 }
 $controller=str_replace("\r\n","\n",(string)file_get_contents(__DIR__.'/../public/index.php'));
 foreach ([
-    'session_regenerate_id(true);'."\n".'                rotate_csrf_token();',
+    'if(!session_regenerate_id(true))throw',
     "\$_SESSION['selected_company'] = (int)\$id; rotate_csrf_token();",
     "unset(\$_SESSION['selected_company']); rotate_csrf_token();",
 ] as $contract) {
@@ -28,4 +28,8 @@ foreach ([
         throw new RuntimeException('Missing CSRF rotation at a privilege or tenant boundary.');
     }
 }
+$auth=(string)file_get_contents(__DIR__.'/../src/auth.php');
+if(!preg_match('/function auth_session_rotate[\s\S]*?session_regenerate_id\(true\)[\s\S]*?rotate_csrf_token\(\)/',$auth))throw new RuntimeException('Credential rotation must regenerate session and CSRF.');
+if(!preg_match('/session_regenerate_id\(true\)[^\n]*\n\s*rotate_csrf_token\(\)/',$controller))throw new RuntimeException('Web login must rotate session and CSRF.');
 echo "Authentication and tenant transition CSRF rotation passed\n";
+

@@ -47,3 +47,12 @@ foreach(['ci_expense_viewer','ci_expense_none'] as $name){
     query('INSERT INTO user_branch_assignments(company_id,user_id,branch_id,is_default,is_active) VALUES(?,?,?,1,1)',[$permissionTenant,$id,$permissionBranch]);
     if($name==='ci_expense_viewer')query('INSERT INTO user_permissions(user_id,permission_key) VALUES(?,?)',[$id,'expenses.view']);
 }
+
+
+foreach(['ci-tenant-a'=>'a','ci-tenant-b'=>'b'] as $slug=>$suffix){
+    $company=(int)query('SELECT id FROM companies WHERE slug=?',[$slug])->fetchColumn();
+    query('INSERT INTO users(company_id,username,password_hash,full_name,role) VALUES(?,?,?,?,?)',[$company,'ci_auth_web_'.$suffix,$hash,'CI Auth Web '.strtoupper($suffix),'company_admin']);
+    $uid=(int)db()->lastInsertId();
+    $branch=(int)query('SELECT id FROM branches WHERE company_id=? AND branch_number=1',[$company])->fetchColumn();
+    query('INSERT INTO user_branch_assignments(company_id,user_id,branch_id,is_default,is_active) VALUES(?,?,?,1,1)',[$company,$uid,$branch]);
+}

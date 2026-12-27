@@ -2,7 +2,11 @@
 const $=id=>document.getElementById(id);
 const loginView=$('loginView'),invoiceView=$('invoiceView'),loginForm=$('loginForm'),form=$('invoiceForm'),status=$('status');
 const state={token:null,review:null,business:null,stage:0,driverFound:false,requestKey:'',preview:null,invoiceSaved:false,catalogReady:false,catalogPromise:null,catalogError:null};
-const BUSINESS_CACHE_KEY='sodoryar-business-catalog-v1';
+const BUSINESS_CACHE_KEY='sodoryar-business-catalog-v2';
+let authGeneration=0;
+function identityKey(user){return ['companyId','userId','authVersion'].every(k=>Number.isSafeInteger(user?.[k])&&user[k]>0)?[user.companyId,user.userId,user.authVersion].join(':'):null;}
+function currentRequest(generation,token){return generation===authGeneration&&token===state.token;}
+function resetAccountView(){authGeneration++;state.business=null;state.catalogReady=false;state.catalogPromise=null;state.catalogError=null;state.preview=null;state.driverFound=false;state.invoiceSaved=false;state.createdInvoiceId=null;state.requestKey='';state.stage=0;state.review=null;invoiceView.hidden=true;form.reset();for(const id of ['branch','terminal','serviceList'])$(id).replaceChildren();$('accountLabel').textContent='';$('preview')?.replaceChildren();}
 const BUSINESS_CACHE_TTL_MS=2*60*1000;
 let challengeId='';
 let challengeDifficulty=0;
@@ -26,7 +30,9 @@ function renderCalendar(){
 }
 function moveCalendar(amount){calendarMonth+=amount;if(calendarMonth<1){calendarMonth=12;calendarYear--;}if(calendarMonth>12){calendarMonth=1;calendarYear++;}renderCalendar();}
 async function request(op,{method='GET',body=null,token=state.token}={}){
+  const generation=authGeneration,activeToken=state.token;
   let result;try{result=await chrome.runtime.sendMessage({type:'SODORYAR_API_REQUEST',op,method,body,token});}catch{result=null;}
+  if(!currentRequest(generation,activeToken))throw new Error('نشست درخواست تغییر کرده است.');
   const action={challenge:'دریافت بررسی امنیتی',login:'ورود',logout:'خروج',bootstrap:'دریافت خدمات و شعب',lookup:'بررسی راننده',preview:'ساخت پیش‌نمایش',create:'ثبت فاکتور'}[op]||'ارسال درخواست';
   if(result?.networkCode==='TimeoutError')throw new Error(`پاسخ صدوریار هنگام «${action}» بیش از ۱۵ ثانیه طول کشید. اینترنت یا شلوغی سرور را بررسی و دوباره تلاش کنید.`);
   if(!result||result.networkError){const reason=result?.networkCode?` کد خطای Chrome: ${result.networkCode}.`:'';throw new Error(`ارتباط امن با سرور صدوریار هنگام «${action}» برقرار نشد.${reason} اتصال اینترنت و در دسترس بودن taxiranico.ir را بررسی کنید؛ پس از Reload افزونه، صفحهٔ تاکسیرانی و پنل را هم تازه کنید.`);}
@@ -37,7 +43,7 @@ async function request(op,{method='GET',body=null,token=state.token}={}){
   if(result.status<200||result.status>=300)throw new Error(data.error||`درخواست در صدوریار انجام نشد (HTTP ${result.status}).`);
   return data;
 }
-async function clearToken(){await chrome.runtime.sendMessage({type:'CLEAR_EXTENSION_TOKEN'});state.token=null;}
+async function clearToken(){const token=state.token;state.token=null;resetAccountView();await chrome.runtime.sendMessage({type:'CLEAR_EXTENSION_TOKEN',token});}
 function cancelProof(){if(proofWorker){proofWorker.terminate();proofWorker=null;}}
 async function loadChallenge(){
   const loadId=++challengeLoadId;cancelProof();challengeId='';challengeDifficulty=0;
@@ -68,6 +74,7 @@ function solveProof(challenge,difficulty){
   });
 }
 function showLogin(message=''){
+  if(state.token)state.token=null;resetAccountView();
   loginView.hidden=false;invoiceView.hidden=true;showLoginStatus(message,!!message);$('username').focus();loadChallenge();
 }
 function showApiPermissionPrompt(retry){apiPermissionRetry=retry;$('grantApiAccess').hidden=false;}
@@ -160,33 +167,34 @@ async function doPreview(){
   catch(error){showStatus(error.message,true);}finally{$('nextButton').disabled=false;form.classList.remove('loading');form.setAttribute('aria-busy','false');}
 }
 async function loadInvoiceView(tokenData){
-  state.token=tokenData.token;loginView.hidden=true;invoiceView.hidden=false;$('accountLabel').textContent=tokenData.user?.name?`ورود: ${tokenData.user.name}`:'حساب صدوریار';setInvoiceDate(SodoryarJalali.todayIso());showStatus('در حال دریافت خدمات و شعب مجاز…');
-  const fields=state.review?.fields||{};$('nationalCode').value=fields.nationalCode||'';$('driverName').value=fields.driverName||'';$('newDriverFields').hidden=true;
-  const cached=await chrome.storage.session.get(BUSINESS_CACHE_KEY),entry=cached[BUSINESS_CACHE_KEY];
-  const usable=entry?.data&&Number.isFinite(entry.savedAt)&&Date.now()-entry.savedAt<BUSINESS_CACHE_TTL_MS;
-  if(usable){
-    state.business=entry.data;state.catalogReady=Array.isArray(entry.data.services);renderBranches();renderServices();renderTerminals();updateStep();showStatus('فهرست خدمات و شعب از حافظهٔ موقت نمایش داده شد؛ مبلغ و دسترسی هنگام پیش‌نمایش دوباره از سرور بررسی می‌شود.',false,true);
-    Promise.all([request('bootstrap',{method:'POST'}),request('catalog',{method:'POST'})]).then(async([base,catalog])=>{
-      const selected=[...document.querySelectorAll('input[name="serviceIds"]:checked')].map(x=>x.value),currentBranch=$('branch').value;
-      state.business={...base,services:catalog.services||[]};state.catalogReady=true;
-      await chrome.storage.session.set({[BUSINESS_CACHE_KEY]:{data:state.business,savedAt:Date.now()}});
-      renderBranches();if(currentBranch&&[...$('branch').options].some(o=>o.value===currentBranch))$('branch').value=currentBranch;
-      renderServices(selected);renderTerminals();
-    }).catch(error=>{if(error.permissionRequired)showApiPermissionPrompt(()=>loadInvoiceView(tokenData));});
-  }else{
-    try{
-      const base=await request('bootstrap',{method:'POST'});state.business={...base,services:[]};state.catalogReady=false;state.catalogError=null;
-      renderBranches();renderServices();renderTerminals();setInvoiceDate(state.business.today||SodoryarJalali.todayIso());
-      showStatus('شعب و کارتخوان‌ها آماده‌اند؛ خدمات هم‌زمان در پس‌زمینه دریافت می‌شوند.',false,true);
-      state.catalogPromise=request('catalog',{method:'POST'}).then(async catalog=>{
-        state.business.services=Array.isArray(catalog.services)?catalog.services:[];state.catalogReady=true;state.catalogError=null;
-        await chrome.storage.session.set({[BUSINESS_CACHE_KEY]:{data:state.business,savedAt:Date.now()}});renderServices();return true;
-      }).catch(error=>{state.catalogError=error.message||'دریافت خدمات انجام نشد؛ اتصال را بررسی و پنجره را دوباره باز کنید.';renderServices();if(error.permissionRequired)showApiPermissionPrompt(()=>loadInvoiceView(tokenData));throw error;});
-      state.catalogPromise.catch(()=>{});
-    }
-    catch(error){showStatus(error.message,true);if(error.permissionRequired)showApiPermissionPrompt(()=>loadInvoiceView(tokenData));return;}
-  }
-  if(fields.nationalCode)await lookupDriver();else if(!usable)showStatus('راننده را از صفحهٔ تاکسیرانی انتقال دهید یا اطلاعات را وارد کنید.');
+  const review=state.review;resetAccountView();state.review=review;state.token=tokenData.token;
+  const generation=authGeneration,token=state.token,key=identityKey(tokenData.user);
+  const current=()=>currentRequest(generation,token);
+  loginView.hidden=true;invoiceView.hidden=true;setInvoiceDate(SodoryarJalali.todayIso());
+  try{
+    if(!key)throw new Error('نشست قدیمی است؛ دوباره وارد شوید.');
+    const base=await request('bootstrap',{method:'POST'});
+    if(!current())return;
+    if(identityKey(base.user)!==key)throw new Error('هویت نشست معتبر نیست؛ دوباره وارد شوید.');
+    const cached=await chrome.storage.session.get(BUSINESS_CACHE_KEY),entry=cached[BUSINESS_CACHE_KEY];
+    if(!current())return;
+    const usable=entry?.identity===key&&Array.isArray(entry.data?.services)&&Number.isFinite(entry.savedAt)&&Date.now()-entry.savedAt<BUSINESS_CACHE_TTL_MS;
+    state.business={...base,services:usable?entry.data.services:[]};state.catalogReady=!!usable;
+    $('accountLabel').textContent=base.user.name?'ورود: '+base.user.name:'حساب صدوریار';
+    const fields=state.review?.fields||{};$('nationalCode').value=fields.nationalCode||'';$('driverName').value=fields.driverName||'';$('newDriverFields').hidden=true;
+    renderBranches();renderServices();renderTerminals();updateStep();setInvoiceDate(base.today||SodoryarJalali.todayIso());invoiceView.hidden=false;
+    showStatus('شعب و کارتخوان‌ها آماده‌اند؛ خدمات هم‌زمان در پس‌زمینه دریافت می‌شوند.',false,true);
+    state.catalogPromise=request('catalog',{method:'POST'}).then(async catalog=>{
+      if(!current())return false;
+      const selected=[...document.querySelectorAll('input[name="serviceIds"]:checked')].map(x=>x.value);
+      state.business.services=Array.isArray(catalog.services)?catalog.services:[];state.catalogReady=true;state.catalogError=null;
+      // The service worker checks the currently stored token before accepting a cache write.
+      await chrome.runtime.sendMessage({type:'SET_BUSINESS_CACHE',token,identity:key,data:{services:state.business.services}});
+      if(!current())return false;renderServices(selected);return true;
+    }).catch(error=>{if(!current())return false;state.catalogError=error.message;renderServices();if(error.permissionRequired)showApiPermissionPrompt(()=>loadInvoiceView(tokenData));throw error;});
+    state.catalogPromise.catch(()=>{});
+    if(fields.nationalCode&&current())await lookupDriver();
+  }catch(error){if(!current())return;await clearToken();showLogin(error.message);}
 }
 async function initialize(){
   $('extensionVersion').textContent=chrome.runtime.getManifest().version.replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]).replaceAll('.','٫');
@@ -293,6 +301,7 @@ $('logoutButton').addEventListener('click',async()=>{
 });
 $('openSodoryar').addEventListener('click',()=>chrome.tabs.create({url:'https://taxiranico.ir/'}));
 chrome.storage.onChanged.addListener((changes,area)=>{
+  if(area==='session'&&changes['extension-access-token']&&state.token&&changes['extension-access-token'].newValue?.token!==state.token){state.token=null;showLogin('حساب کاربری تغییر کرده است؛ دوباره وارد شوید.');return;}
   if(area!=='session'||!changes['pending-driver-review']||!changes['pending-driver-review'].newValue)return;
   const review=changes['pending-driver-review'].newValue;
   if(Date.now()-review.createdAt>30*60*1000)return;
@@ -307,3 +316,4 @@ chrome.storage.onChanged.addListener((changes,area)=>{
   updateStep();if($('nationalCode').value)lookupDriver();else showStatus('اطلاعات را بازبینی یا دستی تکمیل کنید.');
 });
 initialize().catch(()=>showLogin('راه‌اندازی پنل ناموفق بود. دوباره تلاش کنید.'));
+

@@ -286,33 +286,32 @@ if ($page==='driver_lookup') {
 try {
     if ($page === 'logout') {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') { http_response_code(405); exit; }
-        verify_csrf(); $_SESSION = []; session_regenerate_id(true); redirect('login');
+        verify_csrf(); auth_logout_all(); redirect('login');
     }
     if ($page === 'login' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         verify_csrf();
         $login = trim((string) ($_POST['username'] ?? ''));
         $password=(string)($_POST['password']??'');
         if (strlen($login)>100 || strlen($password)>4096) throw new RuntimeException('اطلاعات ورود نامعتبر است.');
-        $attemptKey = login_attempt_key($login);
-        $ipKey=login_ip_key();
-        if (login_is_limited($attemptKey) || login_is_limited($ipKey,20)) {
-            $error = 'تعداد تلاش‌های ناموفق زیاد است. ۱۵ دقیقه دیگر تلاش کنید.';
+        $attempt=auth_rate_reserve('login',$login);
+        if($attempt===null) {
+            http_response_code(429);$error='تعداد تلاش‌های ناموفق زیاد است. ۱۵ دقیقه دیگر تلاش کنید.';
         } else {
             $captchaValid=login_captcha_verify((string)($_POST['captcha_answer']??''));
-            $u=$captchaValid?query('SELECT u.*, c.is_active AS company_active FROM users u LEFT JOIN companies c ON c.id=u.company_id WHERE u.username=? LIMIT 1', [$login])->fetch():false;
-            if ($captchaValid && $u && (int) $u['is_active'] === 1 && ($u['role'] === 'superadmin' || (int) $u['company_active'] === 1) && password_verify($password, $u['password_hash'])) {
-                if ($u['role']!=='superadmin') sodoryar_subscription_enforce((int)$u['company_id']);
-                login_succeeded($attemptKey);
-                session_regenerate_id(true);
+            $u=$captchaValid?auth_login_user($login,$password):null;
+            if($u){
+                auth_rate_success($attempt);
+                if(auth_session_hash()!=='' && user())query('UPDATE auth_web_sessions SET revoked_at=NOW() WHERE session_hash=? AND user_id=?',[auth_session_hash(),user()['id']]);
+                $_SESSION=[];
+                if(!session_regenerate_id(true))throw new RuntimeException('ایجاد نشست ناموفق بود.');
                 rotate_csrf_token();
-                unset($_SESSION['login_captcha'], $_SESSION['invoice_create_nonce'], $_SESSION['invoice_start_next']);
-                $_SESSION['user'] = ['id'=>(int)$u['id'],'full_name'=>$u['full_name'],'role'=>$u['role'],'company_id'=>$u['company_id']];
-                if (auth_version_ready()) $_SESSION['auth_version']=(int)$u['auth_version'];
-                $_SESSION['last_activity']=time(); $_SESSION['regenerated_at']=time();
-                unset($_SESSION['selected_company']); audit('login'); redirect('dashboard');
+                $_SESSION['user']=['id'=>(int)$u['id'],'full_name'=>$u['full_name'],'role'=>$u['role'],'company_id'=>$u['company_id']];
+                $_SESSION['auth_version']=(int)$u['auth_version'];
+                $_SESSION['issued_at']=time();$_SESSION['last_activity']=time();$_SESSION['regenerated_at']=time();
+                try{auth_session_register((int)$u['id'],(int)$u['auth_version']);}catch(Throwable $ex){$_SESSION=[];throw $ex;}
+                audit('login');redirect('dashboard');
             }
-            login_failed($attemptKey); login_failed($ipKey);
-            $error = 'اطلاعات ورود یا پاسخ سؤال امنیتی نادرست است.';
+            $error='اطلاعات ورود یا پاسخ سؤال امنیتی نادرست است.';
         }
     }
     if ($page !== 'login') require_login();
@@ -374,13 +373,16 @@ try {
             $manager = trim((string)($_POST['manager_username'] ?? ''));
             $managerName = trim((string)($_POST['manager_name'] ?? ''));
             $managerPass = (string)($_POST['manager_password'] ?? '');
-            if (mb_strlen($name)<2 || !preg_match('/^[a-z0-9-]{3,80}$/',$slug) || !preg_match('/^[a-zA-Z0-9_.-]{3,100}$/',$manager) || mb_strlen($managerName)<2 || strlen($managerPass)<12) throw new RuntimeException('اطلاعات شرکت یا مدیر اولیه نامعتبر است (رمز حداقل ۱۲ کاراکتر).');
+            if (mb_strlen($name)<2 || !preg_match('/^[a-z0-9-]{3,80}$/',$slug) || !preg_match('/^[a-zA-Z0-9_.-]{3,100}$/',$manager) || mb_strlen($managerName)<2) throw new RuntimeException('اطلاعات شرکت یا مدیر اولیه نامعتبر است.');
+            $managerHash=auth_password_hash($managerPass,(string)($_POST['manager_password_confirm']??''));
+            $proof=auth_reauthenticate((string)($_POST['admin_current_password']??''),'company-create');
             db()->beginTransaction();
             try {
+                auth_assert_fresh_actor($proof);
                 query('INSERT INTO companies(name,slug) VALUES(?,?)',[$name,$slug]);
                 $companyId=(int)db()->lastInsertId();
                 company_initialize_branches($companyId);
-                query('INSERT INTO users(company_id,username,password_hash,full_name,role) VALUES(?,?,?,?,?)',[$companyId,$manager,password_hash($managerPass,PASSWORD_DEFAULT),$managerName,'company_admin']);
+                query('INSERT INTO users(company_id,username,password_hash,full_name,role) VALUES(?,?,?,?,?)',[$companyId,$manager,$managerHash,$managerName,'company_admin']);
                 company_assign_new_user_branch($companyId,(int)db()->lastInsertId());
                 initialize_company_catalog($companyId,$name);
                 if(expenses_ready())expense_initialize_categories($companyId);
@@ -414,24 +416,30 @@ try {
                 $managerName=trim((string)($_POST['manager_name']??''));
                 $managerUsername=trim((string)($_POST['manager_username']??''));
                 $managerPassword=(string)($_POST['manager_password']??'');
-                if (mb_strlen($managerName)<2 || mb_strlen($managerName)>180 || !preg_match('/^[a-zA-Z0-9_.-]{3,100}$/',$managerUsername) || ($managerPassword!=='' && (strlen($managerPassword)<12 || strlen($managerPassword)>4096))) throw new RuntimeException('مشخصات مدیر یا رمز او معتبر نیست؛ رمز حداقل ۱۲ کاراکتر باشد.');
-                if (!$manager && strlen($managerPassword)<12) throw new RuntimeException('برای ایجاد حساب مدیر، رمز اولیه حداقل ۱۲ کاراکتری الزامی است.');
+                if (mb_strlen($managerName)<2 || mb_strlen($managerName)>180 || !preg_match('/^[a-zA-Z0-9_.-]{3,100}$/',$managerUsername)) throw new RuntimeException('مشخصات مدیر یا رمز او معتبر نیست؛ رمز حداقل ۱۵ کاراکتر باشد.');
+                if (!$manager && $managerPassword==='') throw new RuntimeException('رمز اولیه مدیر الزامی است.');
+                $managerHash=$managerPassword!==''?auth_password_hash($managerPassword,(string)($_POST['manager_password_confirm']??'')):null;
+                $proof=auth_reauthenticate((string)($_POST['admin_current_password']??''),'manager-credentials');
                 db()->beginTransaction();
                 try {
+                    auth_assert_fresh_actor($proof);
                     query('UPDATE companies SET name=?,slug=? WHERE id=?',[$name,$slug,$id]);
                     if ($manager) {
+                        $manager=query('SELECT id,username FROM users WHERE id=? AND company_id=? AND role=? FOR UPDATE',[$managerId,$id,'company_admin'])->fetch();
+                        if(!$manager)throw new RuntimeException('حساب مدیر تغییر کرده است.');
                         $revokeManagerSessions=$managerPassword!=='' || $managerUsername!==$manager['username'];
-                        $sql='UPDATE users SET full_name=?,username=?'.($managerPassword!==''?',password_hash=?':'').($revokeManagerSessions && auth_version_ready()?',auth_version=auth_version+1':'').' WHERE id=? AND company_id=? AND role=?';
+                        $sql='UPDATE users SET full_name=?,username=?'.($managerPassword!==''?',password_hash=?':'').($revokeManagerSessions?',auth_version=auth_version+1':'').' WHERE id=? AND company_id=? AND role=?';
                         $params=[$managerName,$managerUsername];
-                        if ($managerPassword!=='') $params[]=password_hash($managerPassword,PASSWORD_DEFAULT);
+                        if ($managerPassword!=='') $params[]=$managerHash;
                         query($sql,array_merge($params,[$managerId,$id,'company_admin']));
                     } else {
-                        query('INSERT INTO users(company_id,username,password_hash,full_name,role) VALUES(?,?,?,?,?)',[$id,$managerUsername,password_hash($managerPassword,PASSWORD_DEFAULT),$managerName,'company_admin']);
+                        query('INSERT INTO users(company_id,username,password_hash,full_name,role) VALUES(?,?,?,?,?)',[$id,$managerUsername,$managerHash,$managerName,'company_admin']);
                         $managerId=(int)db()->lastInsertId();
                         company_assign_new_user_branch((int)$id,$managerId);
                     }
                     audit('company.update',$slug,$id);
                     audit($manager?'company.manager.update':'company.manager.create',(string)($managerId?:db()->lastInsertId()),$id);
+                    if($managerHash!==null) audit('password.admin_reset',(string)$managerId,$id);
                     db()->commit();
                 } catch(Throwable $ex) { db()->rollBack(); throw $ex; }
                 redirect('companies','مشخصات شرکت و حساب مدیر آن ذخیره شد.');
@@ -439,17 +447,26 @@ try {
             if ($action==='company_status') {
                 if ($archived) throw new RuntimeException('شرکت بایگانی‌شده قابل فعال‌سازی نیست.');
                 $active=(int)$company['is_active']===1?0:1;
-                query('UPDATE companies SET is_active=? WHERE id=?',[$active,$id]);
+                db()->beginTransaction();
+                try{
+                    query('UPDATE companies SET is_active=? WHERE id=?',[$active,$id]);
+                    query('UPDATE users SET auth_version=auth_version+1 WHERE company_id=?',[$id]);
+                    audit($active?'company.activate':'company.deactivate',(string)$id,$id);db()->commit();
+                }catch(Throwable $ex){if(db()->inTransaction())db()->rollBack();throw $ex;}
                 if (!$active && (int)($_SESSION['selected_company']??0)===$id) unset($_SESSION['selected_company']);
-                audit($active?'company.activate':'company.deactivate',(string)$id,$id);
                 redirect('companies',$active?'شرکت فعال شد.':'شرکت غیرفعال شد و ورود کاربران آن متوقف شد.');
             }
             if (!archive_ready('companies')) throw new RuntimeException('برای بایگانی شرکت، ابتدا میگرشن ۰۰۷ را اجرا کنید.');
             if ($action==='archive_company') {
                 if ($archived) throw new RuntimeException('شرکت قبلاً بایگانی شده است.');
-                query('UPDATE companies SET is_active=0,archived_at=CURRENT_TIMESTAMP WHERE id=?',[$id]);
+                db()->beginTransaction();
+                try{
+                    query('UPDATE companies SET is_active=0,archived_at=CURRENT_TIMESTAMP WHERE id=?',[$id]);
+                    query('UPDATE users SET auth_version=auth_version+1 WHERE company_id=?',[$id]);
+                    audit('company.archive',(string)$id,$id);db()->commit();
+                }catch(Throwable $ex){if(db()->inTransaction())db()->rollBack();throw $ex;}
                 if ((int)($_SESSION['selected_company']??0)===$id) unset($_SESSION['selected_company']);
-                audit('company.archive',(string)$id,$id); redirect('companies','شرکت بایگانی شد؛ سوابق مالی آن محفوظ است.');
+                redirect('companies','شرکت بایگانی شد؛ سوابق مالی آن محفوظ است.');
             }
             if (!$archived) throw new RuntimeException('شرکت بایگانی نشده است.');
             query('UPDATE companies SET archived_at=NULL,is_active=0 WHERE id=?',[$id]);
@@ -461,12 +478,15 @@ try {
             $fullName = trim((string)($_POST['full_name'] ?? ''));
             $password = (string)($_POST['password'] ?? '');
             $role = (string)($_POST['role'] ?? 'operator');
-            if (!preg_match('/^[a-zA-Z0-9_.-]{3,100}$/',$username) || mb_strlen($fullName)<2 || strlen($password)<12 || !in_array($role,['operator','company_admin'],true)) throw new RuntimeException('اطلاعات کاربر نامعتبر است؛ رمز حداقل ۱۲ کاراکتر باشد.');
+            if (!preg_match('/^[a-zA-Z0-9_.-]{3,100}$/',$username) || mb_strlen($fullName)<2 || !in_array($role,['operator','company_admin'],true)) throw new RuntimeException('اطلاعات کاربر نامعتبر است؛ رمز حداقل ۱۵ کاراکتر باشد.');
+            $newHash=auth_password_hash($password,(string)($_POST['password_confirm']??''));
+            $proof=auth_reauthenticate((string)($_POST['admin_current_password']??''),'user-create');
             $newPermissions=array_unique((array)($_POST['permissions']??[]));
             foreach($newPermissions as $permission) if (!is_string($permission) || !operator_permission_assignable($permission)) throw new RuntimeException('مجوز نامعتبر است.');
             db()->beginTransaction();
             try {
-            query('INSERT INTO users(company_id,username,password_hash,full_name,role) VALUES(?,?,?,?,?)',[$tenant,$username,password_hash($password,PASSWORD_DEFAULT),$fullName,$role]);
+            auth_assert_fresh_actor($proof);
+            query('INSERT INTO users(company_id,username,password_hash,full_name,role) VALUES(?,?,?,?,?)',[$tenant,$username,$newHash,$fullName,$role]);
             $newUserId=(int)db()->lastInsertId();
             company_assign_new_user_branch($tenant,$newUserId);
             save_user_details($newUserId,(array)($_POST['details']??[]));
@@ -486,7 +506,7 @@ try {
         if ($page === 'users' && $action === 'permissions') {
             require_admin(); $tenant=tenant_id();
             $id=filter_var($_POST['user_id']??null,FILTER_VALIDATE_INT);
-            $target=$id?query('SELECT id,role,is_active'.(archive_ready('users')?',archived_at':'').' FROM users WHERE id=? AND company_id=?',[$id,$tenant])->fetch():false;
+            $target=$id?query('SELECT id,username,role,is_active'.(archive_ready('users')?',archived_at':'').' FROM users WHERE id=? AND company_id=?',[$id,$tenant])->fetch():false;
             if ($target && (!(int)$target['is_active'] || (archive_ready('users') && $target['archived_at']!==null))) throw new RuntimeException('دسترسی حساب غیرفعال یا بایگانی‌شده قابل تغییر نیست.');
             if (!$target || $target['role']!=='operator') throw new RuntimeException('اپراتور مورد نظر معتبر نیست.');
             $permissions=array_unique((array)($_POST['permissions']??[]));
@@ -567,22 +587,25 @@ try {
         if ($page === 'users' && $action === 'edit') {
             require_admin(); $tenant=tenant_id();
             $id=filter_var($_POST['user_id']??null,FILTER_VALIDATE_INT);
-            $target=$id?query('SELECT id,role,is_active'.(archive_ready('users')?',archived_at':'').' FROM users WHERE id=? AND company_id=?',[$id,$tenant])->fetch():false;
+            $target=$id?query('SELECT id,username,role,is_active'.(archive_ready('users')?',archived_at':'').' FROM users WHERE id=? AND company_id=?',[$id,$tenant])->fetch():false;
             $fullName=trim((string)($_POST['full_name']??''));
             $username=trim((string)($_POST['username']??''));
             $active=isset($_POST['is_active'])?1:0;
             $role=(string)($_POST['role']??($target['role']??''));
             $newPassword=(string)($_POST['new_password']??'');
             if (!$target || mb_strlen($fullName)<2 || mb_strlen($fullName)>180 || !preg_match('/^[a-zA-Z0-9_.-]{3,100}$/',$username)) throw new RuntimeException('اطلاعات کاربر معتبر نیست.');
-            if (!in_array($role,['operator','company_admin'],true) || ($newPassword!=='' && (strlen($newPassword)<12 || strlen($newPassword)>4096))) throw new RuntimeException('نقش یا رمز جدید معتبر نیست (حداقل ۱۲ کاراکتر).');
+            if (!in_array($role,['operator','company_admin'],true)) throw new RuntimeException('نقش یا رمز جدید معتبر نیست (حداقل ۱۵ کاراکتر).');
             if (archive_ready('users') && $target['archived_at']!==null) throw new RuntimeException('ابتدا کاربر را از بایگانی بازیابی کنید.');
             if ((int)$id===(int)user()['id'] && (!$active || $role!=='company_admin')) throw new RuntimeException('نمی‌توانید حساب مدیریتی خود را غیرفعال کنید یا نقش آن را تغییر دهید.');
+            $newHash=$newPassword!==''?auth_password_hash($newPassword,(string)($_POST['new_password_confirm']??'')):null;
+            $proof=auth_reauthenticate((string)($_POST['admin_current_password']??''),'user-edit');
             db()->beginTransaction();
             try {
+                auth_assert_fresh_actor($proof);
                 // Serialize admin count checks and writes; otherwise two managers can
                 // concurrently demote one another and leave a company unmanaged.
                 $adminCount=lock_active_company_admins($tenant);
-                $locked=query('SELECT id,role,is_active'.(archive_ready('users')?',archived_at':'').' FROM users WHERE id=? AND company_id=? FOR UPDATE',[$id,$tenant])->fetch();
+                $locked=query('SELECT id,role,is_active,username'.(archive_ready('users')?',archived_at':'').' FROM users WHERE id=? AND company_id=? FOR UPDATE',[$id,$tenant])->fetch();
                 if (!$locked || (archive_ready('users') && $locked['archived_at']!==null)) {
                     throw new RuntimeException('حساب کاربر در حال حاضر قابل ویرایش نیست.');
                 }
@@ -593,18 +616,17 @@ try {
                     && (!$active || $role!=='company_admin') && $adminCount<=1) {
                     throw new RuntimeException('آخرین مدیر فعال شرکت را نمی‌توان غیرفعال کرد یا نقش آن را تغییر داد.');
                 }
-                $revokeSessions=auth_version_ready() && ($newPassword!=='' || $role!==$locked['role'] || $active!==(int)$locked['is_active']);
-                query('UPDATE users SET full_name=?,username=?,is_active=?,role=?'.($newPassword!==''?',password_hash=?':'').($revokeSessions?',auth_version=auth_version+1':'').' WHERE id=? AND company_id=?',array_merge([$fullName,$username,$active,$role],$newPassword!==''?[password_hash($newPassword,PASSWORD_DEFAULT),$id,$tenant]:[$id,$tenant]));
-                if ($revokeSessions && (int)$id===(int)user()['id']) {
-                    $_SESSION['auth_version']=(int)query('SELECT auth_version FROM users WHERE id=?',[$id])->fetchColumn();
-                }
+                $revokeSessions=($newPassword!=='' || $username!==$locked['username'] || $role!==$locked['role'] || $active!==(int)$locked['is_active']);
+                query('UPDATE users SET full_name=?,username=?,is_active=?,role=?'.($newPassword!==''?',password_hash=?':'').($revokeSessions?',auth_version=auth_version+1':'').' WHERE id=? AND company_id=?',array_merge([$fullName,$username,$active,$role],$newPassword!==''?[$newHash,$id,$tenant]:[$id,$tenant]));
+                $selfVersion=$revokeSessions && (int)$id===(int)user()['id']?(int)query('SELECT auth_version FROM users WHERE id=?',[$id])->fetchColumn():null;
                 if ($role==='company_admin') {
                     query('DELETE FROM user_permissions WHERE user_id=?',[$id]);
                     if (company_roles_ready()) query('DELETE FROM user_role_assignments WHERE user_id=? AND company_id=?',[$id,$tenant]);
                 }
                 save_user_details((int)$id,(array)($_POST['details']??[]));
-                audit('user.update',(string)$id); db()->commit();
+                audit('user.update',(string)$id); if($newPassword!=='')audit('password.admin_reset',(string)$id); db()->commit();
             } catch(Throwable $ex) { db()->rollBack(); throw $ex; }
+            if($selfVersion!==null)auth_session_rotate($selfVersion);
             redirect('users','اطلاعات کاربر به‌روزرسانی شد.');
         }
         if ($page==='users' && in_array($action,['user_status','archive_user','restore_user'],true)) {
@@ -620,11 +642,11 @@ try {
             db()->beginTransaction();
             try {
                 $adminCount=lock_active_company_admins($tenant);
-                $target=query('SELECT id,role,is_active'.(archive_ready('users')?',archived_at':'')
+                $target=query('SELECT id,role,is_active,username'.(archive_ready('users')?',archived_at':'')
                     .' FROM users WHERE id=? AND company_id=? FOR UPDATE',[$id,$tenant])->fetch();
                 if (!$target) throw new RuntimeException('کاربر متعلق به این شرکت نیست.');
                 $archived=archive_ready('users') && $target['archived_at']!==null;
-                $versionSql=auth_version_ready()?',auth_version=auth_version+1':'';
+                $versionSql=',auth_version=auth_version+1';
                 if ($action==='user_status') {
                     if ($archived) throw new RuntimeException('ابتدا کاربر را از بایگانی بازیابی کنید.');
                     $active=(int)$target['is_active']===1?0:1;
@@ -1313,7 +1335,7 @@ $subscriptionStats=query("SELECT COUNT(*) total,
     <fieldset class="company-form-panel"><legend>اطلاعات حساب مدیر اولیه</legend><div class="company-form-grid">
       <label>نام و نام خانوادگی مدیر<input name="manager_name" maxlength="180" autocomplete="name" required></label>
       <label>نام کاربری مدیر<input name="manager_username" dir="ltr" pattern="[a-zA-Z0-9_.-]{3,100}" autocomplete="off" required></label>
-      <label class="company-span-2">رمز اولیه مدیر<input type="password" minlength="12" maxlength="4096" autocomplete="new-password" name="manager_password" required><small>حداقل ۱۲ کاراکتر؛ رمز را از مسیر امن در اختیار مدیر قرار دهید.</small></label>
+      <label class="company-span-2">رمز اولیه مدیر<input type="password" minlength="15" maxlength="128" autocomplete="new-password" name="manager_password" required><small>حداقل ۱۵ کاراکتر؛ رمز را از مسیر امن در اختیار مدیر قرار دهید.</small></label><label>تکرار رمز مدیر<input type="password" name="manager_password_confirm" autocomplete="new-password" minlength="15" maxlength="128" required></label><label>رمز فعلی شما<input type="password" name="admin_current_password" autocomplete="current-password" required></label>
     </div></fieldset>
     <div class="company-dialog-footer"><button type="button" class="secondary" data-dialog-close>انصراف</button><button type="submit">ثبت شرکت و مدیر</button></div>
   </form>
@@ -1389,7 +1411,7 @@ foreach(query('SELECT id,company_id,full_name,username,is_active FROM users WHER
     $companyManagers[(int)$adminRow['company_id']]??=$adminRow;
 }
 foreach(query('SELECT * FROM companies ORDER BY id DESC')->fetchAll() as $c): $archived=archive_ready('companies') && $c['archived_at']!==null; ?><tr data-company-row data-company-state="<?=$archived?'archived':((int)$c['is_active']?'active':'inactive')?>"><td><?=e($c['name'])?></td><td><?=e($c['slug'])?></td><td><span class="status-chip <?=!$archived && (int)$c['is_active']?'status-good':'status-muted'?>"><?=$archived?'بایگانی‌شده':((int)$c['is_active']?'فعال':'غیرفعال')?></span></td><td><div class="management-actions"><?php if(!$archived): ?><?php if((int)$c['is_active']): ?><form method="post"><?=csrf_field()?><input type="hidden" name="action" value="select_company"><input type="hidden" name="company_id" value="<?=e($c['id'])?>"><button class="small">ورود</button></form><?php endif; ?><button class="small secondary" type="button" data-dialog-open="companyEdit<?=e($c['id'])?>">ویرایش</button><button class="small secondary" type="button" data-dialog-open="companySmsScope<?=e($c['id'])?>">دسترسی پیامک</button><a class="button-link secondary small" href="?page=sms_reports&amp;company_id=<?=e($c['id'])?>">گزارش پیامک</a><button class="small secondary" type="button" data-dialog-open="companyStatus<?=e($c['id'])?>"><?=(int)$c['is_active']?'غیرفعال‌سازی':'فعال‌سازی'?></button><button class="small danger" type="button" data-dialog-open="companyArchive<?=e($c['id'])?>">حذف</button><?php else: ?><form method="post"><?=csrf_field()?><input type="hidden" name="action" value="restore_company"><input type="hidden" name="company_id" value="<?=e($c['id'])?>"><button class="small secondary">بازیابی</button></form><?php endif; ?></div>
-<?php if(!$archived): $manager=$companyManagers[(int)$c['id']]??false; ?><dialog class="app-dialog company-manage-dialog" id="companyEdit<?=e($c['id'])?>"><form method="post" class="company-dialog-form"><?=csrf_field()?><input type="hidden" name="action" value="edit_company"><input type="hidden" name="company_id" value="<?=e($c['id'])?>"><input type="hidden" name="manager_id" value="<?=e($manager['id']??'')?>"><div class="company-dialog-heading"><div><span class="company-eyebrow">مدیریت اطلاعات شرکت</span><h2>ویرایش شرکت <?=e($c['name'])?></h2><p class="muted">اطلاعات شرکت و حساب مدیر اولیه را با دقت بررسی کنید.</p></div><button type="button" class="secondary small" data-dialog-close aria-label="بستن پنجره">×</button></div><div class="company-form-grid"><label>نام شرکت<input name="name" value="<?=e($c['name'])?>" maxlength="180" required></label><label>شناسه انگلیسی<input name="slug" value="<?=e($c['slug'])?>" pattern="[a-z0-9-]{3,80}" required></label></div><fieldset class="company-form-panel"><legend><?= $manager?'اطلاعات حساب مدیر شرکت':'تعریف مدیر اولیه شرکت' ?></legend><div class="company-form-grid"><label>نام و نام خانوادگی مدیر شرکت<input name="manager_name" value="<?=e($manager['full_name']??'')?>" maxlength="180" autocomplete="name" required></label><label>نام کاربری مدیر شرکت<input name="manager_username" value="<?=e($manager['username']??'')?>" pattern="[a-zA-Z0-9_.-]{3,100}" autocomplete="off" required></label><label class="company-span-2"><?= $manager?'رمز عبور جدید مدیر (اختیاری)':'رمز اولیه مدیر (الزامی)' ?><input type="password" name="manager_password" minlength="12" maxlength="4096" autocomplete="new-password" <?=$manager?'':'required'?>></label><p class="muted company-span-2"><?=$manager?'اگر رمز تغییر نمی‌کند، این کادر را خالی بگذارید.':'رمز اولیه باید حداقل ۱۲ کاراکتر داشته باشد.'?><?php if($manager && !(int)$manager['is_active']): ?> این حساب غیرفعال است؛ برای فعال‌سازی از بخش کاربران شرکت استفاده کنید.<?php endif; ?></p></div></fieldset><div class="company-dialog-footer"><button type="button" class="secondary" data-dialog-close>انصراف</button><button>ذخیره تغییرات</button></div></form></dialog>
+<?php if(!$archived): $manager=$companyManagers[(int)$c['id']]??false; ?><dialog class="app-dialog company-manage-dialog" id="companyEdit<?=e($c['id'])?>"><form method="post" class="company-dialog-form"><?=csrf_field()?><input type="hidden" name="action" value="edit_company"><input type="hidden" name="company_id" value="<?=e($c['id'])?>"><input type="hidden" name="manager_id" value="<?=e($manager['id']??'')?>"><div class="company-dialog-heading"><div><span class="company-eyebrow">مدیریت اطلاعات شرکت</span><h2>ویرایش شرکت <?=e($c['name'])?></h2><p class="muted">اطلاعات شرکت و حساب مدیر اولیه را با دقت بررسی کنید.</p></div><button type="button" class="secondary small" data-dialog-close aria-label="بستن پنجره">×</button></div><div class="company-form-grid"><label>نام شرکت<input name="name" value="<?=e($c['name'])?>" maxlength="180" required></label><label>شناسه انگلیسی<input name="slug" value="<?=e($c['slug'])?>" pattern="[a-z0-9-]{3,80}" required></label></div><fieldset class="company-form-panel"><legend><?= $manager?'اطلاعات حساب مدیر شرکت':'تعریف مدیر اولیه شرکت' ?></legend><div class="company-form-grid"><label>نام و نام خانوادگی مدیر شرکت<input name="manager_name" value="<?=e($manager['full_name']??'')?>" maxlength="180" autocomplete="name" required></label><label>نام کاربری مدیر شرکت<input name="manager_username" value="<?=e($manager['username']??'')?>" pattern="[a-zA-Z0-9_.-]{3,100}" autocomplete="off" required></label><label class="company-span-2"><?= $manager?'رمز عبور جدید مدیر (اختیاری)':'رمز اولیه مدیر (الزامی)' ?><input type="password" name="manager_password" minlength="15" maxlength="128" autocomplete="new-password" <?=$manager?'':'required'?>></label><label>تکرار رمز مدیر<input type="password" name="manager_password_confirm" autocomplete="new-password" minlength="15" maxlength="128"></label><label>رمز فعلی شما<input type="password" name="admin_current_password" autocomplete="current-password" required></label><p class="muted company-span-2"><?=$manager?'اگر رمز تغییر نمی‌کند، این کادر را خالی بگذارید.':'رمز اولیه باید حداقل ۱۵ کاراکتر داشته باشد.'?><?php if($manager && !(int)$manager['is_active']): ?> این حساب غیرفعال است؛ برای فعال‌سازی از بخش کاربران شرکت استفاده کنید.<?php endif; ?></p></div></fieldset><div class="company-dialog-footer"><button type="button" class="secondary" data-dialog-close>انصراف</button><button>ذخیره تغییرات</button></div></form></dialog>
 <dialog class="app-dialog company-manage-dialog" id="companySmsScope<?=e($c['id'])?>"><form method="post" class="stack"><?=csrf_field()?><input type="hidden" name="action" value="save_sms_registry_scope"><input type="hidden" name="company_id" value="<?=e($c['id'])?>"><h2>دسترسی بانک رانندگان — <?=e($c['name'])?></h2><?php $smsGlobal=sms_registry_global(sms_registry_policy((int)$c['id'])); ?><label>محدوده مخاطبان در بانک رانندگان<select name="registry_scope"><option value="company" <?=!$smsGlobal?'selected':''?>>فقط مشتریان ثبت‌شده همین شرکت</option><option value="global" <?=$smsGlobal?'selected':''?>>کل بانک مرکزی رانندگان و مشتریان شرکت</option></select></label><p class="muted">این مجوز بر انتخاب مخاطب از بانک رانندگان، مدارک و یادآوری خودکار اعمال می‌شود؛ ورود دستی شماره و بارگذاری اکسل مستقل است. تغییر آن یادآوری‌های فعال را غیرفعال و پیامک‌های ثبت‌شده با مجوز سراسری قبلی را لغو می‌کند؛ پیامک‌های قبلاً ارسال‌شده قابل بازگشت نیستند.</p><div class="dialog-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button>ذخیره دسترسی</button></div></form></dialog>
 <dialog class="app-dialog company-manage-dialog company-confirm-dialog" id="companyStatus<?=e($c['id'])?>"><form method="post" class="stack"><?=csrf_field()?><input type="hidden" name="action" value="company_status"><input type="hidden" name="company_id" value="<?=e($c['id'])?>"><h2><?=(int)$c['is_active']?'غیرفعال‌سازی':'فعال‌سازی'?> شرکت</h2><p>آیا از تغییر وضعیت «<?=e($c['name'])?>» مطمئن هستید؟ <?=$c['is_active']?'تا زمان فعال‌سازی مجدد، کاربران شرکت امکان ورود نخواهند داشت.':''?></p><div class="dialog-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button>تأیید</button></div></form></dialog>
 <dialog class="app-dialog company-manage-dialog company-confirm-dialog" id="companyArchive<?=e($c['id'])?>"><form method="post" class="stack"><?=csrf_field()?><input type="hidden" name="action" value="archive_company"><input type="hidden" name="company_id" value="<?=e($c['id'])?>"><h2>حذف شرکت</h2><p>شرکت «<?=e($c['name'])?>» بایگانی و دسترسی کاربران آن مسدود می‌شود. اطلاعات و سوابق مالی حذف نمی‌شوند.</p><div class="dialog-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button class="danger">حذف و بایگانی</button></div></form></dialog><?php endif; ?></td></tr><?php endforeach; ?></tbody></table></div></section>
@@ -1453,7 +1475,7 @@ render_dashboard_stat('unreviewed_issues','مغایرت‌های بررسی‌ن
 <?php $assignments=query('SELECT u.id,u.full_name,a.role_id,r.name role_name FROM users u LEFT JOIN user_role_assignments a ON a.user_id=u.id AND a.company_id=u.company_id LEFT JOIN company_roles r ON r.id=a.role_id AND r.company_id=u.company_id WHERE u.company_id=? AND u.role=? AND u.is_active=1 ORDER BY u.full_name',[$tenant,'operator'])->fetchAll(); $availableRoles=query('SELECT id,name FROM company_roles WHERE company_id=? AND is_active=1 ORDER BY name',[$tenant])->fetchAll(); foreach($assignments as $assign): ?>
 <tr><td><?=e($assign['full_name'])?></td><td><?=e((string)($assign['role_name']??'بدون نقش'))?></td><td colspan="2"><form method="post" class="form-grid"><?=csrf_field()?><input type="hidden" name="action" value="assign_role"><input type="hidden" name="user_id" value="<?=e($assign['id'])?>"><label>نقش<select name="company_role_id"><option value="">بدون نقش سفارشی</option><?php foreach($availableRoles as $role): ?><option value="<?=e($role['id'])?>" <?=(int)$assign['role_id']===(int)$role['id']?'selected':''?>><?=e($role['name'])?></option><?php endforeach; ?></select></label><button class="small">ذخیره نقش</button></form></td></tr><?php endforeach; ?>
 <?php if(!$assignments): ?><tr><td colspan="4">اپراتور فعالی برای انتساب نقش وجود ندارد.</td></tr><?php endif; ?></tbody></table></div></div><?php else: ?><div class="alert">برای فعال‌سازی نقش‌های سفارشی، مهاجرت دیتابیس ۰۱۰ را اجرا کنید.</div><?php endif; ?></section><section data-sy-panel="permissions"><?php if(document_scopes_ready()): ?><div class="card"><h2>محدوده اسناد مالی اپراتورها</h2><p class="muted">این سیاست بر مشاهده و عملیات فاکتورها، فیش‌ها و گزارش‌های مالی اعمال می‌شود و تغییری در اطلاعات شرکت‌های دیگر ایجاد نمی‌کند.</p><div class="table-wrap"><table><thead><tr><th>اپراتور</th><th>محدوده دسترسی</th><th>ذخیره</th></tr></thead><tbody><?php $scopeUsers=query("SELECT u.id,u.full_name,COALESCE(s.scope,'company') document_scope FROM users u LEFT JOIN user_document_scopes s ON s.user_id=u.id AND s.company_id=u.company_id WHERE u.company_id=? AND u.role='operator' AND u.is_active=1 ORDER BY u.full_name",[$tenant])->fetchAll(); foreach($scopeUsers as $operator): ?><tr><td><?=e($operator['full_name'])?></td><td colspan="2"><form method="post" class="form-grid"><?=csrf_field()?><input type="hidden" name="action" value="document_scope"><input type="hidden" name="user_id" value="<?=e($operator['id'])?>"><label>دسترسی به اسناد<select name="document_scope"><option value="company" <?=$operator['document_scope']==='company'?'selected':''?>>تمام اسناد شرکت</option><option value="own" <?=$operator['document_scope']==='own'?'selected':''?>>فقط اسناد ثبت‌شده توسط خود کاربر</option></select></label><button class="small">ذخیره محدوده</button></form></td></tr><?php endforeach; ?><?php if(!$scopeUsers): ?><tr><td colspan="3">اپراتور فعالی وجود ندارد.</td></tr><?php endif; ?></tbody></table></div></div><?php else: ?><div class="alert">برای تعریف محدوده اسناد مالی، مهاجرت دیتابیس ۰۱۱ را اجرا کنید.</div><?php endif; ?>
-</section><dialog class="app-dialog sy-user-create" id="syCreateUser" aria-labelledby="syCreateUserTitle" dir="rtl"><div class="heading"><h2 id="syCreateUserTitle">ایجاد کاربر</h2><button type="button" class="secondary small" data-dialog-close>بستن</button></div><form method="post" class="form-grid"><?=csrf_field()?><input type="hidden" name="action" value="add"><label>نام و نام خانوادگی<input name="full_name" required></label><label>نام کاربری<input name="username" pattern="[a-zA-Z0-9_.-]{3,100}" required></label><label>رمز اولیه (حداقل ۱۲ کاراکتر)<input type="password" minlength="12" name="password" autocomplete="new-password" required></label><label>نقش<select name="role"><option value="operator">اپراتور</option><option value="company_admin">مدیر شرکت</option></select></label>
+</section><dialog class="app-dialog sy-user-create" id="syCreateUser" aria-labelledby="syCreateUserTitle" dir="rtl"><div class="heading"><h2 id="syCreateUserTitle">ایجاد کاربر</h2><button type="button" class="secondary small" data-dialog-close>بستن</button></div><form method="post" class="form-grid"><?=csrf_field()?><input type="hidden" name="action" value="add"><label>نام و نام خانوادگی<input name="full_name" required></label><label>نام کاربری<input name="username" pattern="[a-zA-Z0-9_.-]{3,100}" required></label><label>رمز اولیه (حداقل ۱۵ کاراکتر)<input type="password" minlength="15" name="password" autocomplete="new-password" maxlength="128" required></label><label>تکرار رمز اولیه<input type="password" name="password_confirm" minlength="15" maxlength="128" autocomplete="new-password" required></label><label>رمز فعلی شما<input type="password" name="admin_current_password" autocomplete="current-password" required></label><label>نقش<select name="role"><option value="operator">اپراتور</option><option value="company_admin">مدیر شرکت</option></select></label>
 <fieldset class="wide"><legend>اطلاعات تکمیلی کاربر</legend><div class="form-grid"><label>کد ملی<input name="details[national_code]" inputmode="numeric" maxlength="10" pattern="[0-9]{10}"></label><label>تلفن همراه<input name="details[mobile]" type="tel" maxlength="20"></label><label class="wide">آدرس<textarea name="details[address]" rows="2" maxlength="1000"></textarea></label></div></fieldset>
 <fieldset class="wide"><legend>دسترسی‌های اختیاری اپراتور</legend><div class="choices"><?php foreach(permission_catalog() as $key=>$title): if(!operator_permission_assignable($key)) continue; ?><label class="choice"><input type="checkbox" name="permissions[]" value="<?=e($key)?>"><?=e($title)?></label><?php endforeach; ?></div></fieldset><div class="wide dialog-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button>ایجاد کاربر</button></div></form></dialog><section data-sy-panel="accounts">
 <div class="card sy-roster"><div class="heading"><div><h2>فهرست کاربران</h2><p class="muted">مشاهده و مدیریت حساب‌های شرکت</p></div><label class="sy-roster-search">جستجوی کاربر<input type="search" data-sy-user-search placeholder="نام یا نام کاربری…" autocomplete="off"></label></div><div class="table-wrap" role="region" tabindex="0" aria-label="فهرست کاربران؛ برای مشاهده ستون‌های بیشتر افقی پیمایش کنید"><table><thead><tr><th>کاربر</th><th>نام کاربری</th><th>نقش</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody><?php
@@ -1468,7 +1490,7 @@ $userListSQL=user_photo_table_ready()?'SELECT u.id,u.full_name,u.username,u.role
 </section></div><dialog id="userEdit" class="app-dialog"><form method="post" class="stack"><?=csrf_field()?><input type="hidden" name="action" value="edit"><h2>ویرایش مشخصات کاربر</h2>
 <label>جستجوی کاربر<input type="search" id="editUserSearch" placeholder="نام، نام خانوادگی یا نام کاربری…" autocomplete="off" aria-controls="editUserSelect"></label><label>کاربر<select name="user_id" id="editUserSelect" required><option value="">انتخاب کنید</option><?php $detailSelect=database_table_exists('user_profiles')?'SELECT u.id,u.full_name,u.username,u.role,u.is_active,p.national_code,p.mobile,p.address'.(archive_ready('users')?',u.archived_at':'').' FROM users u LEFT JOIN user_profiles p ON p.user_id=u.id WHERE u.company_id=? ORDER BY u.full_name':'SELECT id,full_name,username,role,is_active,NULL national_code,NULL mobile,NULL address'.(archive_ready('users')?',archived_at':'').' FROM users WHERE company_id=? ORDER BY full_name'; foreach(query($detailSelect,[$tenant])->fetchAll() as $u): if(archive_ready('users') && $u['archived_at']!==null) continue; ?><option value="<?=e($u['id'])?>" data-full-name="<?=e($u['full_name'])?>" data-username="<?=e($u['username'])?>" data-role="<?=e($u['role'])?>" data-active="<?=e($u['is_active'])?>" data-national-code="<?=e($u['national_code'])?>" data-mobile="<?=e($u['mobile'])?>" data-address="<?=e($u['address'])?>"><?=e($u['full_name'])?></option><?php endforeach; ?></select></label>
 <label>نام و نام خانوادگی<input id="editUserName" name="full_name" maxlength="180" required></label><label>نام کاربری<input id="editUserUsername" name="username" pattern="[a-zA-Z0-9_.-]{3,100}" required></label><label>کد ملی<input id="editUserNational" name="details[national_code]" maxlength="10" inputmode="numeric" pattern="[0-9]{10}"></label><label>تلفن همراه<input id="editUserMobile" name="details[mobile]" type="tel" maxlength="20"></label><label>آدرس<textarea id="editUserAddress" name="details[address]" maxlength="1000" rows="2"></textarea></label>
-<label>نقش کاربر<select id="editUserRole" name="role"><option value="operator">اپراتور</option><option value="company_admin">مدیر شرکت</option></select></label><label>رمز عبور جدید (اختیاری)<input type="password" name="new_password" minlength="12" autocomplete="new-password" placeholder="در صورت عدم تغییر، خالی بماند"></label><label class="choice"><input id="editUserActive" type="checkbox" name="is_active" value="1" checked>حساب فعال باشد</label><div class="dialog-actions"><button class="secondary" type="button" data-dialog-close>انصراف</button><button>ثبت تغییرات</button></div></form></dialog>
+<label>نقش کاربر<select id="editUserRole" name="role"><option value="operator">اپراتور</option><option value="company_admin">مدیر شرکت</option></select></label><label>رمز عبور جدید (اختیاری)<input type="password" name="new_password" minlength="15" autocomplete="new-password" maxlength="128" placeholder="در صورت عدم تغییر، خالی بماند"></label><label>تکرار رمز جدید<input type="password" name="new_password_confirm" minlength="15" maxlength="128" autocomplete="new-password"></label><label>رمز فعلی شما<input type="password" name="admin_current_password" autocomplete="current-password" required></label><label class="choice"><input id="editUserActive" type="checkbox" name="is_active" value="1" checked>حساب فعال باشد</label><div class="dialog-actions"><button class="secondary" type="button" data-dialog-close>انصراف</button><button>ثبت تغییرات</button></div></form></dialog>
 <?php elseif($page==='customers'): ?>
 <div class="heading sy-page-toolbar"><div><h1>تاکسیرانان</h1><p class="muted">مدیریت پرونده رانندگان شرکت</p></div><?php if(can('customers.create')): ?><div class="management-actions"><button type="button" class="secondary" data-dialog-open="syDriverLink">فراخوانی از بانک مرکزی</button><button type="button" data-dialog-open="syDriverCreate">+ تاکسیران جدید</button></div><?php endif; ?></div>
 <section class="card sy-list-panel"><div class="heading"><h2>فهرست تاکسیرانان</h2></div><div class="table-wrap"><table><thead><tr><th>کد ملی</th><th>نام</th><th>همراه</th><th>خط</th><th>پرونده مالی</th></tr></thead><tbody><?php foreach(query('SELECT * FROM customers WHERE company_id=? ORDER BY id DESC LIMIT 100',[$tenant])->fetchAll() as $r): ?><tr><td><?=e(fa_digits($r['national_code']))?></td><td><?=e($r['first_name'].' '.$r['last_name'])?></td><td><?=e(fa_digits((string)$r['mobile']))?></td><td><?=e($r['line_area'])?></td><td><?php if(can('invoices.view')): ?><a href="?page=driver_account&amp;id=<?=e($r['id'])?>">مشاهده حساب</a><?php endif; ?></td></tr><?php endforeach; ?></tbody></table></div></section>
@@ -1847,3 +1869,4 @@ function render_invoice_collect_dialog(int $tenant,int $invoiceId,int $balance):
         .'<div class="dialog-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button>'
         .'<button type="submit">ثبت دریافت</button></div></form></dialog>';
 }
+
