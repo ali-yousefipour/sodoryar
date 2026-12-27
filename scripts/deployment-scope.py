@@ -19,7 +19,9 @@ DEVELOPMENT_FILES = {
 
 def requires_deployment(paths):
     # Unknown paths deploy: an incomplete allowlist must not hide runtime changes.
-    return any(path not in DEVELOPMENT_FILES and not path.startswith(DEVELOPMENT_DIRS) for path in paths)
+    # A host/workflow correction must retry deployment even when app code is unchanged.
+    return any(path == '.github/workflows/deploy-shared-host.yml' or
+               (path not in DEVELOPMENT_FILES and not path.startswith(DEVELOPMENT_DIRS)) for path in paths)
 
 
 def changed_paths(base, head):
@@ -41,6 +43,9 @@ def check_workflow(path=None):
     for required in ("refs/heads/main", "github.event_name != 'pull_request'", "needs.source-validation.result == 'success'", "needs.database-integration.result == 'success'", "needs.source-validation.outputs.runtime == 'true'"):
         assert required in condition, f"Missing deployment condition: {required}"
     assert jobs["source-validation"]["outputs"]["runtime"] == "${{ steps.scope.outputs.runtime }}", "Missing runtime output"
+    assert deploy.get('env', {}).get('FTP_HOST') == '2193182083.cloudylink.com', 'Unexpected production FTP host'
+    assert requires_deployment(['.github/workflows/deploy-shared-host.yml']), 'Host correction must trigger deployment'
+    assert not requires_deployment(['.github/workflows/php-check.yml', 'docs/readme.md']), 'Unrelated development changes must not deploy'
     steps = deploy["steps"]
     names = [step.get("name", "") for step in steps]
     ownership = names.index("Verify FTP destination belongs to Sodoryar before changing files")
@@ -48,6 +53,7 @@ def check_workflow(path=None):
     assert ownership < upload, "Ownership must be verified before upload"
     for step in steps:
         env = step.get("env", {})
+        assert 'FTP_HOST' not in env, 'All FTP steps must inherit the one deployment host'
         if "FTP_REMOTE_DIR" in env:
             assert env["FTP_REMOTE_DIR"] == "${{ vars.SODORYAR_FTP_REMOTE_DIR || '.' }}", "Unsafe FTP root"
             assert 'if [[ "$FTP_REMOTE_DIR" != "." ]]' in step.get("run", ""), "FTP root needs validation"
