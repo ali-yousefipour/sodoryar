@@ -14,13 +14,13 @@ initial = "Temporary-Test-Passphrase-123!"
 new = "CI-New-Persian-رمز-123!"
 digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 
-def login(ctx, username):
+def login(ctx, username, password=initial):
     page = ctx.new_page()
     page.goto(origin+"/?page=login")
     figures = page.locator("#captchaQuestion span").all_text_contents()
     answer = sum(int(re.sub(r"\D", "", figures[i].translate(digits))) for i in (0, 2))
     page.locator("#loginUsername").fill(username)
-    page.locator("#loginPassword").fill(initial)
+    page.locator("#loginPassword").fill(password)
     page.locator("#loginCaptcha").fill(str(answer))
     page.locator(".login-submit").click()
     page.wait_for_url("**/?page=dashboard", timeout=15000)
@@ -32,7 +32,7 @@ def api(ctx, op, data=None):
         return ctx.request.get(url)
     return ctx.request.post(url, data=json.dumps(data), headers={"Content-Type":"text/plain;charset=UTF-8"})
 
-def extension_login(ctx, username):
+def extension_login(ctx, username, password=initial):
     challenge = api(ctx, "challenge")
     assert challenge.ok and "set-cookie" not in challenge.headers
     c = challenge.json()
@@ -42,7 +42,7 @@ def extension_login(ctx, username):
             break
     else:
         raise AssertionError("proof not solved")
-    login_response = api(ctx, "login", {"username":username, "password":initial, "challenge":c["challenge"], "proof":str(counter)})
+    login_response = api(ctx, "login", {"username":username, "password":password, "challenge":c["challenge"], "proof":str(counter)})
     assert login_response.ok and "set-cookie" not in login_response.headers
     return login_response.json()
 
@@ -118,4 +118,63 @@ with sync_playwright() as pw:
     assert old_form.status == 419
     assert "CI Auth Web A" in page_a.locator(".profile-identity").inner_text()
     print("PASS HTTP extension/web isolation, token logout, cross-tenant catalog, password revocation and CSRF rotation")
+    # The administrator's credential is different from the target's. The reset
+    # dialog requires only the new password twice and the ACTING admin's password.
+    target_old="CI-Target-Original-Password-987!"
+    target_new="CI-Target-Replacement-Password-543!"
+    target_ctx=browser.new_context()
+    target_page=login(target_ctx,"ci_auth_reset_target",target_old)
+    target_token=extension_login(browser.new_context(),"ci_auth_reset_target",target_old)["token"]
+    page_b.goto(origin+"/?page=users")
+    reset_row=page_b.locator("tr[data-sy-user-row]").filter(has_text="ci_auth_reset_target")
+    reset_row.get_by_role("button",name="بازنشانی رمز",exact=True).click()
+    reset_dialog=page_b.locator("dialog[open]").filter(has=page_b.locator('input[name="action"][value="reset_user_password"]'))
+    assert reset_dialog.is_visible()
+    reset_form=reset_dialog.locator("form")
+    assert set(reset_form.locator('input[type="password"]').evaluate_all("(nodes)=>nodes.map(n=>n.name)"))=={"new_password","new_password_confirm","admin_current_password"}
+    reset_id=reset_form.locator('input[name="user_id"]').input_value()
+    reset_csrf=reset_form.locator('input[name="csrf"]').input_value()
+    payload={"action":"reset_user_password","user_id":reset_id,"new_password":target_new,"new_password_confirm":target_new,"csrf":reset_csrf}
+    # Neither a missing admin proof nor supplying the target's old password works.
+    assert b.request.post(origin+"/?page=users",form=dict(payload,admin_current_password="")).status<500
+    assert b.request.post(origin+"/?page=users",form=dict(payload,admin_current_password=target_old)).status<500
+    assert api(target_ctx,"bootstrap",{"extensionToken":target_token}).ok
+    a_csrf=page_a.locator('form').filter(has=page_a.locator('input[name="action"][value="password"]')).locator('input[name="csrf"]').input_value()
+    denied=a.request.post(origin+"/?page=users",form=dict(payload,csrf=a_csrf,admin_current_password=initial,company_id=ext["user"]["companyId"]))
+    assert denied.status<500
+    assert api(target_ctx,"bootstrap",{"extensionToken":target_token}).ok, "cross-company reset modified target"
+    reset_form.locator('input[name="new_password"]').fill(target_new)
+    reset_form.locator('input[name="new_password_confirm"]').fill(target_new)
+    reset_form.locator('input[name="admin_current_password"]').fill(new)
+    reset_form.locator('button[type="submit"]').click()
+    page_b.wait_for_url("**/?page=users",timeout=15000)
+    assert api(target_ctx,"bootstrap",{"extensionToken":target_token}).status==401
+    target_page.goto(origin+"/?page=profile")
+    target_page.wait_for_url("**/?page=login",timeout=15000)
+    target_fresh=browser.new_context()
+    login(target_fresh,"ci_auth_reset_target",target_new)
+    assert extension_login(browser.new_context(),"ci_auth_reset_target",target_new)["user"]["name"]=="CI Reset Target"
+    # The acting admin stays authenticated and their credentials were not overwritten.
+    page_b.goto(origin+"/?page=profile")
+    assert "CI Auth Web B" in page_b.locator(".profile-identity").inner_text()
+    # Global manager reset is restricted to that company's administrator and works
+    # without knowing that manager's previous password.
+    super_ctx=browser.new_context()
+    super_page=login(super_ctx,"ci_sms_super")
+    super_page.goto(origin+"/?page=companies")
+    company_row=super_page.locator("tr[data-company-row]").filter(has_text="ci-tenant-a")
+    company_id=company_row.locator('form input[name="company_id"]').first.input_value()
+    manager_dialog_id=company_row.get_by_role("button",name="بازنشانی رمز مدیر",exact=True).get_attribute("data-dialog-open")
+    manager_username=super_page.locator("#companyEdit"+company_id+' input[name="manager_username"]').input_value()
+    company_row.get_by_role("button",name="بازنشانی رمز مدیر",exact=True).click()
+    manager_form=super_page.locator("#"+manager_dialog_id+" form")
+    assert manager_form.is_visible()
+    manager_new="CI-Global-Manager-Reset-456!"
+    manager_form.locator('input[name="new_password"]').fill(manager_new)
+    manager_form.locator('input[name="new_password_confirm"]').fill(manager_new)
+    manager_form.locator('input[name="admin_current_password"]').fill(initial)
+    manager_form.locator('button[type="submit"]').click()
+    super_page.wait_for_url("**/?page=companies",timeout=15000)
+    login(browser.new_context(),manager_username,manager_new)
+    print("PASS admin reset without target password, distinct admin proof, tenant boundary, web/token revocation, and superadmin manager reset")
     browser.close()

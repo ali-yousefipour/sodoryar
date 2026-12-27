@@ -56,3 +56,9 @@ foreach(['ci-tenant-a'=>'a','ci-tenant-b'=>'b'] as $slug=>$suffix){
     $branch=(int)query('SELECT id FROM branches WHERE company_id=? AND branch_number=1',[$company])->fetchColumn();
     query('INSERT INTO user_branch_assignments(company_id,user_id,branch_id,is_default,is_active) VALUES(?,?,?,1,1)',[$company,$uid,$branch]);
 }
+
+// Separate target with credentials different from the actor; only disposable CI.
+$resetTenant=(int)query("SELECT id FROM companies WHERE slug='ci-tenant-b'")->fetchColumn();
+query('INSERT INTO users(company_id,username,password_hash,full_name,role) VALUES(?,?,?,?,?)',[
+    $resetTenant,'ci_auth_reset_target',password_hash('CI-Target-Original-Password-987!',PASSWORD_DEFAULT),'CI Reset Target','company_admin'
+]);
