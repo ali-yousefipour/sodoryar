@@ -4,3 +4,7 @@
 [data-sodoryar-invoice-button]:disabled{opacity:.65;cursor:wait}
 
 [data-sodoryar-invoice-button]{font-family:Vazirmatn,Tahoma,sans-serif}
+[data-sodoryar-invoice-button]{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 16px;border:1px solid #4a3486;border-radius:8px;background:#4a3486;color:#fff;font-weight:700;line-height:1.6;max-width:100%;white-space:normal;text-align:center;transition:background-color .15s ease}
+[data-sodoryar-invoice-button]:hover:not(:disabled){background:#382465;color:#fff}
+@media(max-width:480px){[data-sodoryar-invoice-button]{margin-block:4px;margin-inline-start:4px;padding-inline:12px}}
+@media(prefers-reduced-motion:reduce){[data-sodoryar-invoice-button]{transition:none}}

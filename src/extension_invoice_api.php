@@ -145,6 +145,42 @@ function extension_api_valid_national_code(string $code): bool {
     $sum=0;for($i=0;$i<9;$i++)$sum+=(int)$code[$i]*(10-$i);
     $remainder=$sum%11;$check=(int)$code[9];return $remainder<2?$check===$remainder:$check===11-$remainder;
 }
+/** The same optional activity-line directory used by the web invoice wizard. */
+function extension_api_driver_lines(): array {
+    return query("SELECT DISTINCT TRIM(line_area) AS line_name FROM global_drivers WHERE line_area IS NOT NULL AND TRIM(line_area) <> '' ORDER BY line_name")->fetchAll(PDO::FETCH_COLUMN);
+}
+
+/** Explicit driver registration, independent of invoice creation. Never overwrites an existing driver. */
+function extension_api_register_driver(int $tenant,int $actor,array $input,string $tokenHash): array {
+    foreach(['nationalCode','first_name','last_name','mobile','line_area'] as $field){
+        if(isset($input[$field])&&!is_string($input[$field]))throw new RuntimeException('اطلاعات راننده معتبر نیست.');
+    }
+    $code=ascii_digits(trim($input['nationalCode']??''));
+    if(!extension_api_valid_national_code($code))throw new RuntimeException('کد ملی ده‌رقمی معتبر وارد کنید.');
+    $fields=['first_name'=>trim($input['first_name']??''),'last_name'=>trim($input['last_name']??''),
+        'mobile'=>normalize_invoice_driver_mobile($input['mobile']??''),'line_area'=>trim($input['line_area']??'')];
+    if($fields['first_name']===''||$fields['last_name']===''||mb_strlen($fields['first_name'])>100||mb_strlen($fields['last_name'])>100||mb_strlen($fields['line_area'])>180
+        ||preg_match('/[\x00-\x1F\x7F]/u',$fields['first_name'].$fields['last_name'].$fields['line_area']))
+        throw new RuntimeException('نام و نام خانوادگی و خط فعالیت معتبر وارد کنید.');
+    db()->beginTransaction();
+    try {
+        $company=query('SELECT is_active FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
+        $identity=AuthRequestContext::extensionActor();
+        $lockedActor=query('SELECT auth_version,is_active,company_id FROM users WHERE id=? FOR UPDATE',[$actor])->fetch();
+        if(!$company||!(int)$company['is_active']||!$identity||!$lockedActor||!(int)$lockedActor['is_active']||(int)$lockedActor['company_id']!==$tenant||!auth_version_matches($identity['auth_version'],$lockedActor['auth_version']))
+            throw new RuntimeException('نشست یا مجوز صدور تغییر کرده است؛ دوباره وارد شوید.');
+        if(!query('SELECT token_hash FROM extension_access_tokens WHERE token_hash=? AND user_id=? AND company_id=? AND auth_version=? AND revoked_at IS NULL AND expires_at>NOW() FOR UPDATE',[$tokenHash,$actor,$tenant,$identity['auth_version']])->fetch())
+            throw new RuntimeException('نشست افزونه لغو شده است.');
+        // Serialize competing registrations of the same national code, including across companies.
+        $existing=query('SELECT id FROM global_drivers WHERE national_code=? FOR UPDATE',[$code])->fetch();
+        register_missing_driver($tenant,$code,$fields,true);
+        $driver=extension_api_driver($tenant,$code);
+        if(!$driver)throw new RuntimeException('ثبت راننده تأیید نشد؛ دوباره بررسی کنید.');
+        db()->commit();
+        return ['driver'=>$driver,'found'=>true,'duplicate'=>(bool)$existing];
+    }catch(Throwable $ex){if(db()->inTransaction())db()->rollBack();throw $ex;}
+}
+
 function extension_api_payment_input(array $input): array {
     $payments=$input['payments']??[];
     if(!is_array($payments)||count($payments)>8)throw new RuntimeException('روش پرداخت معتبر نیست.');
@@ -255,7 +291,13 @@ function sodoryar_extension_api_handle(): never {
         if($op==='lookup'){
             if(($_SERVER['REQUEST_METHOD']??'')!=='POST')extension_api_reply(['error'=>'روش درخواست مجاز نیست.'],405);
             extension_api_limit_driver_lookup($tokenHash);
-            $input=extension_api_input();$driver=extension_api_driver($tenant,(string)($input['nationalCode']??''));extension_api_reply(['found'=>(bool)$driver,'driver'=>$driver]);
+            $input=extension_api_input();$driver=extension_api_driver($tenant,(string)($input['nationalCode']??''));extension_api_reply(['found'=>(bool)$driver,'driver'=>$driver,'lines'=>$driver?[]:extension_api_driver_lines()]);
+        }
+        if($op==='register_driver'){
+            if(($_SERVER['REQUEST_METHOD']??'')!=='POST')extension_api_reply(['error'=>'روش درخواست مجاز نیست.'],405);
+            extension_api_limit_driver_lookup($tokenHash);
+            $result=extension_api_register_driver($tenant,$actor,extension_api_input(),$tokenHash);
+            extension_api_reply($result,$result['duplicate']?200:201);
         }
         if($op==='preview'){
             if(($_SERVER['REQUEST_METHOD']??'')!=='POST')extension_api_reply(['error'=>'روش درخواست مجاز نیست.'],405);
