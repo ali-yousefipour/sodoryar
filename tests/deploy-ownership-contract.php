@@ -8,7 +8,7 @@ if($marker===false||$upload===false||$check===false||!($marker<$check&&$check<$u
     throw new RuntimeException('FTP target ownership verification must run before every upload.');
 }
 if (substr_count($workflow, 'FTP_HOST: 2193182083.cloudylink.com') !== 1
-    || substr_count($workflow, 'FTP_HOST:') !== 1
+    || preg_match_all('/^\s*FTP_HOST:/m', $workflow) !== 1
     || str_contains($workflow, '2870352177.cloudylink.com')
     || !str_contains($workflow, 'A copied/stale marker alone cannot prove the current public origin.')) {
     throw new RuntimeException('Use one current Sodoryar host and always verify public ownership.');
