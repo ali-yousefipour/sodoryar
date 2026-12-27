@@ -210,7 +210,7 @@ jobs:
         env:
           FTP_USER: ${{ secrets.ftp }}
           FTP_PASS: ${{ secrets.pass }}
-          FTP_HOST: 2870352177.cloudylink.com
+          FTP_HOST: 2193182083.cloudylink.com
           FTP_REMOTE_DIR: ${{ vars.SODORYAR_FTP_REMOTE_DIR || '.' }}
         run: |
           set -euo pipefail
@@ -233,7 +233,9 @@ jobs:
           marker_file="$RUNNER_TEMP/sodoryar-ftp-target-marker"
           lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF || true
           set cmd:fail-exit no
-          set ftp:ssl-allow false
+          set ftp:ssl-force true
+          set ftp:ssl-protect-data true
+          set ssl:verify-certificate true
           set ftp:passive-mode true
           set ftp:prefer-epsv false
           set net:max-retries 3
@@ -252,7 +254,9 @@ jobs:
             printf '%s\n' "$challenge_value" > "$RUNNER_TEMP/$challenge"
             lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
           set cmd:fail-exit yes
-          set ftp:ssl-allow false
+          set ftp:ssl-force true
+          set ftp:ssl-protect-data true
+          set ssl:verify-certificate true
           set ftp:passive-mode true
           set ftp:prefer-epsv false
           set net:max-retries 3
@@ -260,7 +264,7 @@ jobs:
           put "$RUNNER_TEMP/$challenge" -o "$challenge"
           bye
           EOF
-            trap 'lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" -e "set ftp:ssl-allow false; rm $challenge; bye" >/dev/null 2>&1 || true' EXIT
+            trap 'lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" -e "set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; rm $challenge; bye" >/dev/null 2>&1 || true' EXIT
             observed="$(curl --fail --silent --show-error --max-time 30 --retry 2 --retry-delay 2 "https://taxiranico.ir/$challenge" || true)"
             if [[ "$observed" != "$challenge_value" ]]; then
               echo "::error::FTP root does not serve the declared Sodoryar HTTPS domain. No application files were uploaded."
@@ -269,7 +273,9 @@ jobs:
             printf '%s\n' 'SODORYAR_DEPLOY_ROOT' > "$RUNNER_TEMP/sodoryar-marker"
             lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
           set cmd:fail-exit yes
-          set ftp:ssl-allow false
+          set ftp:ssl-force true
+          set ftp:ssl-protect-data true
+          set ssl:verify-certificate true
           set ftp:passive-mode true
           set ftp:prefer-epsv false
           set net:max-retries 3
@@ -291,7 +297,7 @@ jobs:
         env:
           FTP_USER: ${{ secrets.ftp }}
           FTP_PASS: ${{ secrets.pass }}
-          FTP_HOST: 2870352177.cloudylink.com
+          FTP_HOST: 2193182083.cloudylink.com
           FTP_REMOTE_DIR: ${{ vars.SODORYAR_FTP_REMOTE_DIR || '.' }}
         run: |
           set -euo pipefail
@@ -318,7 +324,9 @@ jobs:
           previous_autoload="$RUNNER_TEMP/sodoryar-live-vendor-autoload.php"
           lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF || true
           set cmd:fail-exit no
-          set ftp:ssl-allow false
+          set ftp:ssl-force true
+          set ftp:ssl-protect-data true
+          set ssl:verify-certificate true
           set ftp:passive-mode true
           set ftp:prefer-epsv false
           set net:max-retries 2
@@ -346,7 +354,9 @@ jobs:
             echo "Composer lock or runtime changed; refreshing protected vendor dependencies."
             lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
           set cmd:fail-exit yes
-          set ftp:ssl-allow false
+          set ftp:ssl-force true
+          set ftp:ssl-protect-data true
+          set ssl:verify-certificate true
           set ftp:passive-mode true
           set ftp:prefer-epsv false
           set net:max-retries 3
@@ -357,7 +367,9 @@ jobs:
             printf '%s\n' "$composer_lock_sha" > "$RUNNER_TEMP/sodoryar-vendor-lock.sha256"
             lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
           set cmd:fail-exit yes
-          set ftp:ssl-allow false
+          set ftp:ssl-force true
+          set ftp:ssl-protect-data true
+          set ssl:verify-certificate true
           set ftp:passive-mode true
           set ftp:prefer-epsv false
           put "$RUNNER_TEMP/sodoryar-vendor-lock.sha256" -o "_private/.sodoryar-vendor-lock.sha256"
@@ -367,7 +379,9 @@ jobs:
           # Force freshly built PHP source. This is deliberately separate from vendor.
           lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
           set cmd:fail-exit yes
-          set ftp:ssl-allow false
+          set ftp:ssl-force true
+          set ftp:ssl-protect-data true
+          set ssl:verify-certificate true
           set ftp:passive-mode true
           set ftp:prefer-epsv false
           set net:max-retries 3
@@ -387,14 +401,16 @@ jobs:
         env:
           FTP_USER: ${{ secrets.ftp }}
           FTP_PASS: ${{ secrets.pass }}
-          FTP_HOST: 2870352177.cloudylink.com
+          FTP_HOST: 2193182083.cloudylink.com
         run: |
           set -euo pipefail
           test -s deploy-payload/public/index.php
           php -l deploy-payload/public/index.php
           lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
           set cmd:fail-exit yes
-          set ftp:ssl-allow false
+          set ftp:ssl-force true
+          set ftp:ssl-protect-data true
+          set ssl:verify-certificate true
           set ftp:passive-mode true
           set ftp:prefer-epsv false
           set net:max-retries 3
@@ -413,7 +429,7 @@ jobs:
         env:
           FTP_USER: ${{ secrets.ftp }}
           FTP_PASS: ${{ secrets.pass }}
-          FTP_HOST: 2870352177.cloudylink.com
+          FTP_HOST: 2193182083.cloudylink.com
         run: |
           set -euo pipefail
           # Read-only FTP readback: verify the critical private source that
@@ -423,7 +439,9 @@ jobs:
           done
           lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
           set cmd:fail-exit yes
-          set ftp:ssl-allow false
+          set ftp:ssl-force true
+          set ftp:ssl-protect-data true
+          set ssl:verify-certificate true
           set ftp:passive-mode true
           set ftp:prefer-epsv false
           set net:max-retries 3
