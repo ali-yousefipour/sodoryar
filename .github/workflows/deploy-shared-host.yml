@@ -91,13 +91,23 @@ jobs:
         run: composer install --no-dev --prefer-dist --no-interaction --no-scripts --no-progress
       - name: Verify expense migrations and financial isolation
         run: php integration/expense-ledger-smoke.php
-      - name: Install MariaDB client for isolated backup and recovery verification
+      - name: Use isolated MariaDB container clients for backup verification
         run: |
-          if ! command -v mariadb-dump >/dev/null; then
-            sudo apt-get update -qq -o Acquire::Retries=3 || true
-            sudo apt-get install -y -qq -o Acquire::Retries=3 mariadb-client
-          fi
-          command -v mariadb-dump
+          mapfile -t containers < <(docker ps --filter ancestor=mariadb:11.4 --format '{{.ID}}')
+          test "${#containers[@]}" -eq 1
+          printf 'SODORYAR_DB_CONTAINER=%s\n' "${containers[0]}" >> "$GITHUB_ENV"
+          client_dir="$RUNNER_TEMP/sodoryar-db-clients"
+          mkdir -p "$client_dir"
+          cat > "$client_dir/mariadb" <<'SH'
+          #!/usr/bin/env bash
+          exec docker exec -i -e "MYSQL_PWD=${MYSQL_PWD:?}" "$SODORYAR_DB_CONTAINER" mariadb "$@"
+          SH
+          cat > "$client_dir/mariadb-dump" <<'SH'
+          #!/usr/bin/env bash
+          exec docker exec -i -e "MYSQL_PWD=${MYSQL_PWD:?}" "$SODORYAR_DB_CONTAINER" mariadb-dump "$@"
+          SH
+          chmod +x "$client_dir/mariadb" "$client_dir/mariadb-dump"
+          printf '%s\n' "$client_dir" >> "$GITHUB_PATH"
       - name: Verify complete restore and financial checksums on disposable database
         run: bash scripts/verify-disposable-restore.sh
       - name: Verify shared registry and SMS isolation using mock provider
