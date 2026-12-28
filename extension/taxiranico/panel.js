@@ -244,7 +244,7 @@ async function doPreview(){
   try{const result=await request('preview',{method:'POST',body:input});state.preview=result.preview;state.requestKey=crypto.randomUUID().replaceAll('-','');previewRows(state.preview);state.stage=3;updateStep();showStatus('پیش‌نمایش آماده است. همهٔ موارد را بررسی کنید.',false,true);}
   catch(error){showStatus(error.message,true);}finally{$('nextButton').disabled=false;form.classList.remove('loading');form.setAttribute('aria-busy','false');}
 }
-async function loadInvoiceView(tokenData){
+async function loadInvoiceView(tokenData,allowSessionRecovery=true){
   const review=state.review;resetAccountView();state.review=review;state.token=tokenData.token;
   const generation=authGeneration,token=state.token,key=identityKey(tokenData.user);
   const current=()=>currentRequest(generation,token);
@@ -272,7 +272,18 @@ async function loadInvoiceView(tokenData){
     }).catch(error=>{if(!current())return false;state.catalogError=error.message;renderServices();if(error.permissionRequired)showApiPermissionPrompt(()=>loadInvoiceView(tokenData));throw error;});
     state.catalogPromise.catch(()=>{});
     if(SodoryarSourceParser.validIranianNationalCode(fields.nationalCode||'')&&current())await lookupDriver();
-  }catch(error){if(!current())return;if(error.permissionRequired){showApiPermissionPrompt(initialize);return;}await clearToken();showLogin(error.message);}
+  }catch(error){
+    if(error.message==='نشست افزونه منقضی شده است.'&&allowSessionRecovery){
+      try{
+        const session=await chrome.runtime.sendMessage({type:'AUTHENTICATE_FROM_OPEN_WEB_SESSION'});
+        const renewed=session?.authenticated?await chrome.runtime.sendMessage({type:'GET_EXTENSION_TOKEN'}):null;
+        if(renewed?.token){await loadInvoiceView(renewed,false);return;}
+      }catch{}
+    }
+    if(!current())return;
+    if(error.permissionRequired){showApiPermissionPrompt(initialize);return;}
+    await clearToken();showLogin(error.message);
+  }
 }
 async function initialize(){
   $('extensionVersion').textContent=chrome.runtime.getManifest().version.replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]).replaceAll('.','٫');
