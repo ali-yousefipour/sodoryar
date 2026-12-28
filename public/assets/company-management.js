@@ -3,6 +3,18 @@
 document.addEventListener('DOMContentLoaded',()=>{
   const root=document.querySelector('[data-company-console]');
   if(!root)return;
+  root.querySelectorAll('[data-company-manager-select]').forEach(select=>{
+    const form=select.closest('form');
+    const name=form?.querySelector('[name="manager_name"]');
+    const username=form?.querySelector('[name="manager_username"]');
+    const password=form?.querySelector('[name="manager_password"]');
+    select.addEventListener('change',()=>{
+      const option=select.selectedOptions[0];
+      if(name)name.value=option?.dataset.managerName||'';
+      if(username)username.value=option?.dataset.managerUsername||'';
+      if(password)password.value='';
+    });
+  });
   const digits='۰۱۲۳۴۵۶۷۸۹';
   const fa=value=>String(value).replace(/[0-9]/g,d=>digits[Number(d)]);
   const calendar=new Intl.DateTimeFormat('en-US-u-ca-persian',{
