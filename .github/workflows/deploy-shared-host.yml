@@ -394,7 +394,8 @@ jobs:
           set net:timeout 30
           mirror -R --verbose --no-perms --transfer-all --parallel=2 deploy-payload/_private/src "$FTP_REMOTE_DIR/_private/src"
           mirror -R --verbose --no-perms --transfer-all --parallel=2 deploy-payload/_private/releases/$GITHUB_SHA "$FTP_REMOTE_DIR/_private/releases/$GITHUB_SHA"
-          put deploy-payload/_private/sodoryar-runtime-release -o "_private/sodoryar-runtime-release"
+          put deploy-payload/_private/sodoryar-runtime-release -o "_private/sodoryar-runtime-release.next"
+          mv "_private/sodoryar-runtime-release.next" "_private/sodoryar-runtime-release"
           put deploy-payload/_private/.htaccess -o "_private/.htaccess"
           put deploy-payload/_private/.env.example -o "_private/.env.example"
           # Exclude the router from the bulk mirror: a failed transfer must not truncate production PHP.
