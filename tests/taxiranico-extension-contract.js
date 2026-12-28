@@ -102,6 +102,7 @@ test('invoice API enforces login, tenant, permission, current tariff, branch and
   assert.match(fs.readFileSync(path.join(__dirname,'..','src','auth.php'),'utf8'),/password_verify\(\$password/);
   assert.match(api,/\$_SESSION\['auth_version'\]/);
   assert.match(api,/function extension_api_web_session/);
+  assert.match(fs.readFileSync(path.join(__dirname,'..','src','auth.php'),'utf8'),/\$_GET\['op'\].*web_session/);
   assert.match(api,/\$input\['extensionToken'\]/);
   assert.match(api,/op==='web_session'/);
   assert.match(api,/function extension_api_bootstrap\(\): never \{[\s\S]*?REQUEST_METHOD[\s\S]*?'POST'/);
