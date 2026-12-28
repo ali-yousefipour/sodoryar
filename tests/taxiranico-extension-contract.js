@@ -158,6 +158,7 @@ test('expired extension token automatically renews from any authenticated Sodory
   assert.match(panel,/async function loadInvoiceView\(tokenData,allowSessionRecovery=true\)/);
   assert.match(panel,/error\.message==='نشست افزونه منقضی شده است\.'&&allowSessionRecovery/);
   assert.match(panel,/type:'AUTHENTICATE_FROM_OPEN_WEB_SESSION'[\s\S]*?type:'GET_EXTENSION_TOKEN'[\s\S]*?loadInvoiceView\(renewed,false\)/);
+  assert.match(panel,/AUTHENTICATE_FROM_OPEN_WEB_SESSION[\s\S]*?let tokenData=await chrome\.runtime\.sendMessage\(\{type:'GET_EXTENSION_TOKEN'\}\)/,'each panel open must prefer the active web account before reusing a cached extension token');
   const worker=read('service-worker.js');
   assert.match(worker,/chrome\.tabs\.query\(\{url:/);
   assert.match(worker,/for\(const candidate of candidates\)[\s\S]*?authenticateFromWebSession\(candidate\.id\)/);
