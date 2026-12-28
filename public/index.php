@@ -274,8 +274,9 @@ if ($page==='invoice_manager' && ($_GET['amount_editor']??'')==='1') {
     exit;
 }
 if ($page==='driver_lookup') {
+    // The driver registry is a shared directory: every authenticated tenant user,
+    // regardless of company role or branch assignment, may search it.
     require_login(); tenant_id();
-    if (!can('customers.view') && !can('invoices.create')) { http_response_code(403); exit; }
     header('Content-Type: application/json; charset=utf-8');
     if ($_SERVER['REQUEST_METHOD']!=='POST') { http_response_code(405); echo json_encode(['error'=>'روش درخواست مجاز نیست.'],JSON_UNESCAPED_UNICODE); exit; }
     verify_csrf();
@@ -284,8 +285,8 @@ if ($page==='driver_lookup') {
     if (time()-$window>=60) { $_SESSION['driver_lookup_window']=time(); $_SESSION['driver_lookup_count']=0; }
     if ((int)($_SESSION['driver_lookup_count']??0)>=60) { http_response_code(429); header('Retry-After: 60'); echo json_encode(['error'=>'تعداد جست‌وجو زیاد است؛ کمی بعد دوباره تلاش کنید.'],JSON_UNESCAPED_UNICODE); exit; }
     $_SESSION['driver_lookup_count']=(int)($_SESSION['driver_lookup_count']??0)+1;
-    // Invoice autocomplete: only permitted users, prefixes of at least 6 digits,
-    // strictly bounded prefix search and a small response. Never expose other-company records.
+    // Shared registry autocomplete: prefixes of at least 6 digits, strictly bounded
+    // prefix search and a small response. Tenant/branch scope does not apply to this directory.
     $prefix=ascii_digits(trim((string)($_POST['prefix']??'')));
     if (isset($_POST['prefix'])) {
         if (!can('invoices.create')) { http_response_code(403); echo json_encode(['error'=>'دسترسی مجاز نیست.'],JSON_UNESCAPED_UNICODE); exit; }

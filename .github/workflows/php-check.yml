@@ -58,6 +58,8 @@ jobs:
         run: php tests/driver-national-input-digits.php
       - name: Verify safe national-code prefix rules
         run: php tests/driver-lookup-validation.php
+      - name: Verify shared driver registry access for all authenticated users
+        run: php tests/shared-driver-registry-access.php
       - name: Verify numeric login CAPTCHA
         run: php tests/login-captcha.php
       - name: Verify environment configuration overrides including zero values
