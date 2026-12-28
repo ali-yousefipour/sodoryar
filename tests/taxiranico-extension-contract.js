@@ -80,6 +80,9 @@ test('extension keeps auth and temporary driver data in session memory and never
   assert.doesNotMatch(worker,/chrome\.storage\.local\.(get|set)\([^)]*(TOKEN_KEY|REVIEW_KEY)/);
   assert.match(worker,/SODORYAR_API_REQUEST/);
   assert.match(worker,/credentials:'omit'/);
+  assert.match(worker,/authenticateFromWebSession/);
+  assert.match(worker,/world:'MAIN'/);
+  assert.match(worker,/op=web_session/);
   assert.match(worker,/chrome\.permissions\.contains/);
   assert.match(panel,/chrome\.permissions\.request/);
   assert.match(panel,/در حال آزمون ارتباط امن با صدوریار/);
@@ -97,8 +100,10 @@ test('invoice API enforces login, tenant, permission, current tariff, branch and
   const api=fs.readFileSync(path.join(__dirname,'..','src','extension_invoice_api.php'),'utf8');
   assert.match(api,/auth_login_user\(\$login,\$password,true\)/);
   assert.match(fs.readFileSync(path.join(__dirname,'..','src','auth.php'),'utf8'),/password_verify\(\$password/);
-  assert.doesNotMatch(api,/\$_SESSION/);
+  assert.match(api,/\$_SESSION\['auth_version'\]/);
+  assert.match(api,/function extension_api_web_session/);
   assert.match(api,/\$input\['extensionToken'\]/);
+  assert.match(api,/op==='web_session'/);
   assert.match(api,/function extension_api_bootstrap\(\): never \{[\s\S]*?REQUEST_METHOD[\s\S]*?'POST'/);
   assert.match(api,/function extension_api_catalog\(\): never \{[\s\S]*?effective_service_rows/);
   assert.match(api,/defaultBranchId/);
@@ -156,8 +161,11 @@ test('modal invoice window explains automatic challenge state and exposes access
   assert.match(read('panel.html'),/تقویم شمسی/);
   assert.match(read('panel.html'),/id="grantApiAccess"/);
   assert.doesNotMatch(read('panel.html'),/id="invoiceDate" type="date"/);
-  assert.match(html,/releases\/latest\/download\/taxiranico-extension-latest-x64\.msi/);
-  assert.match(html,/releases\/latest\/download\/taxiranico-extension-latest-x86\.msi/);
+  assert.match(html,/id="downloadExtension"/);
+  assert.doesNotMatch(html,/MSI ویندوز ۶۴ بیتی/);
+  assert.doesNotMatch(html,/MSI ویندوز ۳۲ بیتی/);
+  assert.match(panel,/getHighEntropyValues\(\['architecture','bitness'\]\)/);
+  assert.match(panel,/taxiranico-extension-latest-\$\{arch\}\.msi/);
   assert.match(html,/releases\/latest\/download\/taxiranico-extension-latest-manual\.zip/);
   assert.match(panel,/defaultBranchId/);
   assert.match(panel,/serviceSearch/);
@@ -168,8 +176,7 @@ test('modal invoice window explains automatic challenge state and exposes access
   assert.match(html,/icons\/sodoryar\.png/);
   assert.match(html,/ذخیره و ثبت سند جدید/);
   assert.match(html,/ذخیره و چاپ/);
-  assert.match(read('panel.html'),/MSI ویندوز ۶۴ بیتی/);
-  assert.match(read('panel.html'),/MSI ویندوز ۳۲ بیتی/);
+  assert.match(read('panel.html'),/دانلود نصب‌کننده Windows/);
   assert.match(read('panel.html'),/ZIP نصب دستی/);
   assert.match(css,/grid-template-columns: minmax\(0, 1fr\)/);
   assert.match(css,/max-width: 380px/);
@@ -186,6 +193,14 @@ test('modal invoice window explains automatic challenge state and exposes access
 });
 
 test('Windows installer copies an unpacked extension to a stable per-user folder and opens the update guide',()=>{
+  const index=fs.readFileSync(path.join(__dirname,'..','public','index.php'),'utf8');
+  const bootstrap=fs.readFileSync(path.join(__dirname,'..','src','bootstrap.php'),'utf8');
+  const deployWorkflow=fs.readFileSync(path.join(__dirname,'..','.github','workflows','deploy-shared-host.yml'),'utf8');
+  assert.match(index,/sodoryar-runtime-release/);
+  assert.match(index,/SODORYAR_APP_ROOT/);
+  assert.match(bootstrap,/sodoryar_app_root\(\)/);
+  assert.match(deployWorkflow,/releases\/\$GITHUB_SHA/);
+  assert.match(deployWorkflow,/sodoryar-runtime-release/);
   const setup=path.join(__dirname,'..','setup');
   const wix=fs.readFileSync(path.join(setup,'TaxiranicoInstaller.wxs'),'utf8');
   const project=fs.readFileSync(path.join(setup,'TaxiranicoInstaller.wixproj'),'utf8');
