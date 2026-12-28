@@ -44,10 +44,11 @@ function extension_api_pow_valid(string $challenge,string $counter,int $difficul
 function extension_api_ephemeral_actor(array $row): void {
     AuthRequestContext::setExtensionActor($row);
 }
-function extension_api_issue_token(array $u,string $auditEvent): array {
+function extension_api_issue_token(array $u,string $auditEvent,?array $rateAttempt=null): array {
     if(!auth_version_ready())extension_api_reply(['error'=>'مهاجرت امنیت نشست ۰۱۴ برای ورود افزونه لازم است.'],503);
     extension_api_ephemeral_actor($u);
     if(!can('invoices.create'))extension_api_reply(['error'=>'حساب شما مجوز صدور فاکتور ندارد.'],403);
+    if($rateAttempt!==null)auth_rate_success($rateAttempt);
     $plain=bin2hex(random_bytes(32));$hash=hash('sha256',$plain);$authVersion=(int)$u['auth_version'];
     if((int)$u['id']<1||(int)$u['company_id']<1||$authVersion<1)extension_api_reply(['error'=>'نشست سامانه معتبر نیست.'],401);
     query('DELETE FROM extension_access_tokens WHERE expires_at<NOW() OR revoked_at IS NOT NULL');
@@ -87,8 +88,7 @@ function extension_api_login(array $input): never {
     }catch(Throwable $ex){if(db()->inTransaction())db()->rollBack();throw $ex;}
     try{$u=auth_login_user($login,$password,true);}catch(RuntimeException){extension_api_reply(['error'=>'ورود ناموفق بود. اطلاعات حساب را بررسی کنید.'],403);}
     if(!$u)extension_api_reply(['error'=>'ورود ناموفق بود. اطلاعات را بررسی و چالش تازه‌ای دریافت کنید.'],401);
-    auth_rate_success($attempt);
-    extension_api_reply(extension_api_issue_token($u,'extension.login'));
+    extension_api_reply(extension_api_issue_token($u,'extension.login',$attempt));
 }
 function extension_api_bearer(): array {
     $header=(string)($_SERVER['HTTP_AUTHORIZATION']??'');
