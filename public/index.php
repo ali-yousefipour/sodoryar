@@ -2,8 +2,7 @@
 declare(strict_types=1);
 // Load the immutable bootstrap/auth runtime staged by deployment before switching the router.
 ini_set('display_errors','0');
-$runtimeReleaseFile=__DIR__.'/_private/sodoryar-runtime-release';
-$runtimeRelease=is_readable($runtimeReleaseFile)?trim((string)file_get_contents($runtimeReleaseFile)):'';
+$runtimeRelease='__SODORYAR_RELEASE_SHA__';
 $versionedBootstrap=__DIR__.'/_private/releases/'.$runtimeRelease.'/src/bootstrap.php';
 $bootstrapPath=preg_match('/^[a-f0-9]{40}$/D',$runtimeRelease)&&is_file($versionedBootstrap)
     ?$versionedBootstrap:__DIR__.'/_private/src/bootstrap.php';
