@@ -156,7 +156,9 @@ test('modal invoice window explains automatic challenge state and exposes access
   assert.match(read('panel.html'),/تقویم شمسی/);
   assert.match(read('panel.html'),/id="grantApiAccess"/);
   assert.doesNotMatch(read('panel.html'),/id="invoiceDate" type="date"/);
-  assert.match(html,/releases\/latest\/download\/taxiranico-extension-latest\.msi/);
+  assert.match(html,/releases\/latest\/download\/taxiranico-extension-latest-x64\.msi/);
+  assert.match(html,/releases\/latest\/download\/taxiranico-extension-latest-x86\.msi/);
+  assert.match(html,/releases\/latest\/download\/taxiranico-extension-latest-manual\.zip/);
   assert.match(panel,/defaultBranchId/);
   assert.match(panel,/serviceSearch/);
   assert.match(panel,/serviceTotal/);
@@ -166,7 +168,9 @@ test('modal invoice window explains automatic challenge state and exposes access
   assert.match(html,/icons\/sodoryar\.png/);
   assert.match(html,/ذخیره و ثبت سند جدید/);
   assert.match(html,/ذخیره و چاپ/);
-  assert.match(read('panel.html'),/دانلود نصب‌کنندهٔ افزونه \(MSI\)/);
+  assert.match(read('panel.html'),/MSI ویندوز ۶۴ بیتی/);
+  assert.match(read('panel.html'),/MSI ویندوز ۳۲ بیتی/);
+  assert.match(read('panel.html'),/ZIP نصب دستی/);
   assert.match(css,/grid-template-columns: minmax\(0, 1fr\)/);
   assert.match(css,/max-width: 380px/);
   assert.match(css,/min-width: 0/);
@@ -205,9 +209,12 @@ test('Windows installer copies an unpacked extension to a stable per-user folder
   assert.match(guide,/Load unpacked/);
   assert.match(guide,/%LOCALAPPDATA%\\Sodoryar\\TaxiranicoChromeExtension/);
   assert.match(build,/dotnet build/);
-  assert.match(project,/<InstallerPlatform>x86<\/InstallerPlatform>/);
-  assert.match(project,/<Platform>x86<\/Platform>/);
-  assert.match(build,/bin\\x86\\\$Configuration\\taxiranico-extension-installer\.msi/);
+  assert.match(project,/<InstallerPlatform>\$\(Platform\)<\/InstallerPlatform>/);
+  assert.match(project,/<OutputName>taxiranico-extension-installer-\$\(Platform\)<\/OutputName>/);
+  assert.match(build,/foreach \(\$platform in @\('x64', 'x86'\)\)/);
+  assert.match(build,/taxiranico-extension-\$version-\$platform\.msi/);
+  assert.match(build,/taxiranico-extension-\$version-manual\.zip/);
+  assert.match(build,/Compress-Archive/);
   assert.match(release,/runs-on: windows-latest/);
   assert.match(release,/taxiranico-extension-latest\.msi/);
   assert.match(release,/workflow_run:/);
@@ -231,7 +238,10 @@ test('Windows installer copies an unpacked extension to a stable per-user folder
   assert.match(release,/ProductVersion/);
   assert.match(release,/gh release edit \$tag --draft=false/);
   assert.doesNotMatch(release,/git push origin HEAD:main/);
-  assert.doesNotMatch(release,/\.zip/);
+  assert.match(release,/taxiranico-extension-\$env:RELEASE_VERSION-manual\.zip/);
+  assert.match(release,/taxiranico-extension-latest-x64\.msi/);
+  assert.match(release,/taxiranico-extension-latest-x86\.msi/);
+  assert.match(release,/taxiranico-extension-latest-manual\.zip/);
 });
 
 test('Jalali calendar converts Persian dates to the ISO Gregorian dates required by the invoice API',()=>{
@@ -325,7 +335,7 @@ test('driver registration is explicit, scoped, transactional and available indep
 
 test('legacy Windows and x86 compatibility targets the supported Chrome 102+ API baseline',()=>{
   assert.equal(manifest.minimum_chrome_version,'102');
-  assert.equal(manifest.version,'0.6.11');
+  assert.equal(manifest.version,'0.6.12');
   const worker=read('service-worker.js');
   assert.match(worker,/chrome\.storage\.session\.setAccessLevel/);
   assert.match(worker,/chrome\.scripting\.executeScript/);
