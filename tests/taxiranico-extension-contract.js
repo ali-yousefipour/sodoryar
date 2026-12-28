@@ -153,6 +153,29 @@ test('invoice API enforces login, tenant, permission, current tariff, branch and
   assert.match(fs.readFileSync(path.join(__dirname,'..','src','modules.php'),'utf8'),/audit\('global_driver\.create','source=invoice'\)/);
 });
 
+test('expired extension token automatically renews from any authenticated Sodoryar tab',()=>{
+  const panel=read('panel.js');
+  assert.match(panel,/async function loadInvoiceView\(tokenData,allowSessionRecovery=true\)/);
+  assert.match(panel,/error\.message==='نشست افزونه منقضی شده است\.'&&allowSessionRecovery/);
+  assert.match(panel,/type:'AUTHENTICATE_FROM_OPEN_WEB_SESSION'[\s\S]*?type:'GET_EXTENSION_TOKEN'[\s\S]*?loadInvoiceView\(renewed,false\)/);
+  assert.match(panel,/AUTHENTICATE_FROM_OPEN_WEB_SESSION[\s\S]*?let tokenData=await chrome\.runtime\.sendMessage\(\{type:'GET_EXTENSION_TOKEN'\}\)/,'each panel open must prefer the active web account before reusing a cached extension token');
+  const worker=read('service-worker.js');
+  assert.match(worker,/chrome\.tabs\.query\(\{url:/);
+  assert.match(worker,/for\(const candidate of candidates\)[\s\S]*?authenticateFromWebSession\(candidate\.id\)/);
+});
+
+test('driver bank lookup is global and branch-independent while company attachment remains tenant-scoped',()=>{
+  const api=fs.readFileSync(path.join(__dirname,'..','src','extension_invoice_api.php'),'utf8');
+  const modules=fs.readFileSync(path.join(__dirname,'..','src','modules.php'),'utf8');
+  const lookup=api.match(/function extension_api_driver\([\s\S]*?\n\}/)?.[0]||'';
+  const attach=modules.match(/function attach_global_driver\([\s\S]*?\n\}/)?.[0]||'';
+  assert.match(lookup,/FROM global_drivers WHERE national_code=\?/);
+  assert.doesNotMatch(lookup,/company_id|branch_id|customers/);
+  assert.match(attach,/FROM global_drivers WHERE national_code=\?/);
+  assert.match(attach,/INSERT INTO customers\(company_id,national_code/);
+  assert.match(attach,/\$tenant/);
+});
+
 test('login uses proof of work instead of a trivially solvable arithmetic answer',async()=>{
   const worker=read('pow-worker.js');const panel=read('panel.js');const html=read('panel.html');
   assert.match(panel,/solveProof\(challengeId,challengeDifficulty\)/);
