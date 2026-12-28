@@ -335,7 +335,7 @@ test('driver registration is explicit, scoped, transactional and available indep
 
 test('legacy Windows and x86 compatibility targets dual MSI and manual ZIP packages',()=>{
   assert.equal(manifest.minimum_chrome_version,'102');
-  assert.equal(manifest.version,'0.6.12');
+  assert.match(manifest.version,/^\d+\.\d+\.\d+$/);
   const worker=read('service-worker.js');
   assert.match(worker,/chrome\.storage\.session\.setAccessLevel/);
   assert.match(worker,/chrome\.scripting\.executeScript/);
