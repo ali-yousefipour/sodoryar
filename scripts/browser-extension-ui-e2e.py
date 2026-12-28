@@ -23,7 +23,7 @@ mock = r"""
       if(!allowed)throw Error('API request before permission');
       const ok=data=>({status:200,data});
       if(m.op==='bootstrap')return ok({user,branches:[{id:1,name:'شعبه آزمایشی'}],branchRequired:true,defaultBranchId:1,terminals:[],today:'2026-12-28',canViewPrint:true});
-      if(m.op==='catalog')return ok({services:[{id:5,title:'خدمت آزمایشی',price:1000}]});
+      if(m.op==='catalog')return ok({services:[{id:5,branch_id:1,title:'خدمت آزمایشی',price:1000}]});
       if(m.op==='lookup'){
         const code=m.body.nationalCode;
         if(code==='1000000001')return new Promise(resolve=>{window.resolveOld=()=>resolve(ok({found:true,driver:{national_code:code,first_name:'قديم',last_name:'آزمايشی'}}));});
