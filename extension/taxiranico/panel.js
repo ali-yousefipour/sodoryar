@@ -282,7 +282,11 @@ async function initialize(){
   if(!await chrome.permissions.contains({origins:['https://taxiranico.ir/*']})){showApiPermissionPrompt();return;}
   $('permissionView').hidden=true;
   state.review=await chrome.runtime.sendMessage({type:'GET_DRIVER_REVIEW'});
-  const tokenData=await chrome.runtime.sendMessage({type:'GET_EXTENSION_TOKEN'});
+  let tokenData=await chrome.runtime.sendMessage({type:'GET_EXTENSION_TOKEN'});
+  if(!tokenData){
+    const session=await chrome.runtime.sendMessage({type:'AUTHENTICATE_FROM_OPEN_WEB_SESSION'});
+    if(session?.authenticated)tokenData=await chrome.runtime.sendMessage({type:'GET_EXTENSION_TOKEN'});
+  }
   if(tokenData)await loadInvoiceView(tokenData);else showLogin('');
 }
 async function loadUpdateNotice(){
