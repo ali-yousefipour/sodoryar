@@ -146,7 +146,8 @@ function invoice_revision_save(int $tenant,int $invoiceId,array $input): void {
             if($sid===''&&$title===''&&$raw==='')continue;
             if($sid!==''){
                 $id=filter_var($sid,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
-                $service=$id?query('SELECT id,title,price FROM services WHERE company_id=? AND id=?',[$tenant,$id])->fetch():false;
+                $service=$id?query('SELECT id,title,price FROM services WHERE company_id=? AND id=?'.(branch_service_rates_ready()&&!empty($invoice['branch_id'])?' AND (branch_id=? OR id IN (SELECT service_id FROM invoice_items WHERE company_id=? AND invoice_id=?))':''),
+                    branch_service_rates_ready()&&!empty($invoice['branch_id'])?[$tenant,$id,$invoice['branch_id'],$tenant,$invoiceId]:[$tenant,$id])->fetch():false;
                 if(!$service)throw new RuntimeException('خدمت متعلق به این شرکت نیست.');
                 $rate=service_rates_ready()?query('SELECT service_title,rate FROM service_rate_versions WHERE company_id=? AND service_id=? AND effective_from<=? ORDER BY effective_from DESC,id DESC LIMIT 1',[$tenant,$id,$date])->fetch():false;
                 $expected=invoice_checked_total($rate['rate']??$service['price']);
@@ -233,10 +234,17 @@ function render_invoice_revision_form(int $tenant,array $invoice,bool $embedded=
     if(function_exists('branches_ready')&&branches_ready()&&!empty($invoice['branch_id'])){
         $branch=(string)query('SELECT name FROM branches WHERE company_id=? AND id=?',[$tenant,$invoice['branch_id']])->fetchColumn();
     }
-    static $serviceOptions=[];
-    if(!isset($serviceOptions[$tenant]))
-        $serviceOptions[$tenant]=query('SELECT id,title FROM services WHERE company_id=? AND is_active=1 ORDER BY title',[$tenant])->fetchAll();
-    $options=$serviceOptions[$tenant];
+    $branchScope=branch_service_rates_ready()&&!empty($invoice['branch_id']);
+    $options=query('SELECT id,title FROM services WHERE company_id=? AND is_active=1'.($branchScope?' AND branch_id=?':'').' ORDER BY title',
+        $branchScope?[$tenant,$invoice['branch_id']]:[$tenant])->fetchAll();
+    $known=array_column($options,null,'id');
+    foreach($items as $item){
+        $sid=(int)($item['service_id']??0);
+        if($sid&&!isset($known[$sid])){
+            $historical=query('SELECT id,title FROM services WHERE company_id=? AND id=?',[$tenant,$sid])->fetch();
+            if($historical){$options[]=$historical;$known[$sid]=$historical;}
+        }
+    }
     $payments=get_invoice_payment_rows($tenant,$id);
     $paid=invoice_payment_totals($tenant,$id,(int)$invoice['total_amount'])['paid'];
     $terminals=query('SELECT id,brand FROM pos_settings WHERE company_id=? ORDER BY brand,id',[$tenant])->fetchAll();

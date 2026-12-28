@@ -88,9 +88,11 @@ function renderBranches(){
 }
 function serviceSearchKey(value){return String(value||'').trim().toLocaleLowerCase('fa').replace(/[ي]/g,'ی').replace(/[ك]/g,'ک');}
 function renderServices(selectedIds=[]){
+  if(!Array.isArray(selectedIds))selectedIds=[...document.querySelectorAll('input[name="serviceIds"]:checked')].map(input=>input.value);
   const list=$('serviceList'),query=serviceSearchKey($('serviceSearch').value);list.replaceChildren();let visible=0;
   if(!state.catalogReady){const pending=document.createElement('p');pending.className='service-empty';pending.setAttribute('role','status');pending.setAttribute('aria-live','polite');pending.textContent=state.catalogError||'شعب آماده‌اند؛ فهرست خدمات در پس‌زمینه دریافت می‌شود…';list.append(pending);$('serviceCount').textContent='';updateLocalTotal();return;}
-  for(const service of state.business.services||[]){
+  const services=(state.business.services||[]).filter(service=>!state.business.branchRequired||String(service.branch_id)===String($('branch').value));
+  for(const service of services){
     const label=document.createElement('label');label.className='service-option';
     const check=document.createElement('input');check.type='checkbox';check.name='serviceIds';check.value=String(service.id);check.checked=selectedIds.includes(String(service.id));check.dataset.price=String(service.price);check.addEventListener('change',updateLocalTotal);
     const title=document.createElement('span');title.textContent=service.title;
@@ -99,7 +101,7 @@ function renderServices(selectedIds=[]){
   }
   if(!list.children.length){const empty=document.createElement('p');empty.className='service-empty';empty.textContent='خدمتی برای صدور در این شرکت در دسترس نیست.';list.append(empty);}
   else if(!visible){const empty=document.createElement('p');empty.className='service-empty';empty.dataset.searchEmpty='true';empty.textContent='خدمتی با این عبارت پیدا نشد.';list.append(empty);}
-  $('serviceCount').textContent=`${numberText(visible)} خدمت از ${numberText((state.business.services||[]).length)} خدمت`;
+  $('serviceCount').textContent=`${numberText(visible)} خدمت از ${numberText(services.length)} خدمت`;
   updateLocalTotal();
 }
 function renderTerminals(){
@@ -323,7 +325,7 @@ $('jalaliCalendar').addEventListener('keydown',event=>{if(event.key==='Escape'){
 $('lookupButton').addEventListener('click',lookupDriver);
 $('nationalCode').addEventListener('input',()=>{state.driverFound=false;state.preview=null;state.requestKey='';resetDriverFlow();$('driverName').value='';if(SodoryarSourceParser.validIranianNationalCode(nationalCodeValue()))lookupTimer=setTimeout(lookupDriver,350);$('driverStatus').textContent='';$('driverStatus').dataset.error='false';$('driverStatus').dataset.success='false';showStatus('');});
 $('invoiceForm').addEventListener('submit',event=>event.preventDefault());
-$('branch').addEventListener('change',renderTerminals);
+$('branch').addEventListener('change',()=>{renderTerminals();renderServices();});
 $('serviceSearch').addEventListener('input',renderServices);
 $('paymentAmount').addEventListener('input',()=>{$('paymentAmount').dataset.edited='1';});
 $('paymentMethod').addEventListener('change',()=>{const pos=$('paymentMethod').value==='pos'&&!$('noPayment').checked;$('terminal').hidden=!pos;$('terminalLabel').hidden=!pos;$('tracking').hidden=!pos;$('trackingLabel').hidden=!pos;});

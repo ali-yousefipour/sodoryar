@@ -3,8 +3,9 @@ document.addEventListener('DOMContentLoaded',()=>{
   const form=document.getElementById('invoiceCreateForm');
   if(!form)return;
   const date=form.querySelector('[name="invoice_date"]');
+  const branch=form.querySelector('[name="branch_id"]');
   const options=[...form.querySelectorAll('[data-service-option]')];
-  if(!date||!options.length)return;
+  if(!date)return;
   const status=document.getElementById('invoiceRateStatus');
   const submit=form.querySelector('.invoice-submit');
   const fmt=new Intl.NumberFormat('fa-IR');
@@ -20,10 +21,11 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(!/^\d{4}-\d{2}-\d{2}$/.test(date.value)){
       mark(false,'تاریخ فاکتور معتبر نیست.');return;
     }
+    if(branch&&!branch.value){mark(false,'ابتدا شعبه فاکتور را انتخاب کنید.');return;}
     ctrl=new AbortController();
     mark(false,'در حال دریافت تعرفه معتبر تاریخ فاکتور…');
     try{
-      const response=await fetch('?page=service_rate_quotes&date='+encodeURIComponent(date.value),{
+      const response=await fetch('?page=service_rate_quotes&date='+encodeURIComponent(date.value)+(branch?'&branch_id='+encodeURIComponent(branch.value):''),{
         credentials:'same-origin',cache:'no-store',signal:ctrl.signal
       });
       if(!response.ok)throw new Error('quote unavailable');
@@ -64,6 +66,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     }
   };
   date.addEventListener('change',update);
+  branch?.addEventListener('change',update);
   form.addEventListener('submit',event=>{
     if(!ready){
       event.preventDefault();

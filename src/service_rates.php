@@ -8,7 +8,18 @@ function service_rates_ready(): bool {
     return $ready;
 }
 
-function effective_service_rows(int $tenant,string $date,array $selected=[]): array {
+function branch_service_rates_ready(): bool {
+    static $ready=null;
+    if($ready!==true) $ready=(int)query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='services' AND COLUMN_NAME IN ('branch_id','catalog_key')")->fetchColumn()===2;
+    return $ready;
+}
+
+function redirect_service_branch(int $branchId,string $message): never {
+    $_SESSION['flash']=$message;
+    header('Location: ?page=services&branch_id='.$branchId);exit;
+}
+
+function effective_service_rows(int $tenant,string $date,array $selected=[],?int $branchId=null): array {
     $parsed=DateTimeImmutable::createFromFormat('!Y-m-d',$date);
     if(!$parsed||$parsed->format('Y-m-d')!==$date) throw new RuntimeException('تاریخ تعرفه نامعتبر است.');
     if(count($selected)>1000) throw new RuntimeException('تعداد خدمات انتخابی نامعتبر است.');
@@ -27,6 +38,10 @@ function effective_service_rows(int $tenant,string $date,array $selected=[]): ar
     }
     $sql.=' FROM services s'.$join.' WHERE s.company_id=? AND s.is_active=1';
     $params[]=$tenant;
+    if($branchId!==null){
+        if(!branch_service_rates_ready())throw new RuntimeException('ابتدا مهاجرت ۰۶۱ تعرفه شعب را اجرا کنید.');
+        $sql.=' AND s.branch_id=?';$params[]=$branchId;
+    }
     if($selected){
         $sql.=' AND s.id IN ('.implode(',',array_fill(0,count($selected),'?')).')';
         $params=array_merge($params,$selected);
@@ -43,10 +58,10 @@ function register_initial_service_rate(int $tenant,int $serviceId,int $actor,str
 
 /** Must be called inside an explicit database transaction after locking the tenant's service row. */
 function update_service_with_rates(int $tenant,int $serviceId,string $title,int $price,int $active,
-    string $jalaliEffective,string $reason,int $actor): void {
+    string $jalaliEffective,string $reason,int $actor,?int $branchId=null): void {
     if(!db()->inTransaction()) throw new LogicException('Service update requires a transaction.');
-    $old=query('SELECT id,title,price,is_active FROM services WHERE company_id=? AND id=? FOR UPDATE',
-        [$tenant,$serviceId])->fetch();
+    $old=query('SELECT id,title,price,is_active FROM services WHERE company_id=? AND id=?'.($branchId!==null?' AND branch_id=?':'').' FOR UPDATE',
+        $branchId!==null?[$tenant,$serviceId,$branchId]:[$tenant,$serviceId])->fetch();
     if(!$old) throw new RuntimeException('خدمت متعلق به این شرکت نیست.');
     $changed=$title!==(string)$old['title'] || $price!==(int)$old['price'];
     if($changed && service_rates_ready()){
@@ -68,6 +83,47 @@ function update_service_with_rates(int $tenant,int $serviceId,string $title,int 
     if($active!==(int)$old['is_active']){
         audit('service.activation.change',json_encode(['service_id'=>$serviceId,'is_active'=>$active],JSON_THROW_ON_ERROR));
     }
+}
+
+/** Replace the destination's active catalog with today's effective source rates. Caller owns the transaction. */
+function copy_branch_service_rates(int $tenant,int $sourceBranch,int $targetBranch,int $actor): int {
+    if(!db()->inTransaction())throw new LogicException('Branch tariff copy requires a transaction.');
+    if(!branch_service_rates_ready()||!service_rates_ready())throw new RuntimeException('ابتدا مهاجرت ۰۶۱ تعرفه شعب را اجرا کنید.');
+    if($sourceBranch===$targetBranch)throw new RuntimeException('شعبه مبدأ و مقصد باید متفاوت باشند.');
+    $valid=query('SELECT id FROM branches WHERE company_id=? AND id IN (?,?) AND is_active=1 FOR UPDATE',[$tenant,$sourceBranch,$targetBranch])->fetchAll();
+    if(count($valid)!==2)throw new RuntimeException('شعبه مبدأ یا مقصد فعال و متعلق به این شرکت نیست.');
+    $today=date('Y-m-d');
+    $source=query('SELECT s.catalog_key,s.id FROM services s WHERE s.company_id=? AND s.branch_id=? AND s.is_active=1 ORDER BY s.id FOR UPDATE',[$tenant,$sourceBranch])->fetchAll();
+    $sourceRates=effective_service_rows($tenant,$today,[],$sourceBranch);
+    $ratesById=array_column($sourceRates,null,'id');
+    $target=query('SELECT id,catalog_key,is_active FROM services WHERE company_id=? AND branch_id=? FOR UPDATE',[$tenant,$targetBranch])->fetchAll();
+    $targetByKey=array_column($target,null,'catalog_key');
+    $sourceKeys=[];$copied=0;
+    foreach($source as $row){
+        $key=(int)$row['catalog_key'];$sourceKeys[$key]=true;
+        $rate=$ratesById[$row['id']]??null;
+        if(!$rate)continue;
+        if(isset($targetByKey[$key])){
+            $id=(int)$targetByKey[$key]['id'];
+            // A replacement discards pending target schedules; past rates and issued invoices stay intact.
+            query('DELETE FROM service_rate_versions WHERE company_id=? AND service_id=? AND effective_from>?',[$tenant,$id,$today]);
+            update_service_with_rates($tenant,$id,(string)$rate['title'],(int)$rate['price'],1,'','کپی تعرفه جاری از شعبه دیگر',$actor,$targetBranch);
+            $current=effective_service_rows($tenant,$today,[$id],$targetBranch)[0]??null;
+            if(!$current||(string)$current['title']!==(string)$rate['title']||(int)$current['price']!==(int)$rate['price'])
+                query('INSERT INTO service_rate_versions(company_id,service_id,effective_from,service_title,rate,changed_by,reason) VALUES(?,?,?,?,?,?,?)',[$tenant,$id,$today,$rate['title'],$rate['price'],$actor,'کپی تعرفه جاری از شعبه دیگر']);
+        }else{
+            query('INSERT INTO services(company_id,branch_id,catalog_key,title,price,is_active) VALUES(?,?,?,?,?,1)',[$tenant,$targetBranch,$key,$rate['title'],$rate['price']]);
+            $id=(int)db()->lastInsertId();
+            register_initial_service_rate($tenant,$id,$actor,(string)$rate['title'],(int)$rate['price']);
+        }
+        $copied++;
+    }
+    foreach($target as $row){
+        if(!isset($sourceKeys[(int)$row['catalog_key']])&&(int)$row['is_active']===1)
+            query('UPDATE services SET is_active=0 WHERE id=? AND company_id=? AND branch_id=?',[$row['id'],$tenant,$targetBranch]);
+    }
+    audit('service.branch.copy',json_encode(['source_branch_id'=>$sourceBranch,'target_branch_id'=>$targetBranch,'copied'=>$copied],JSON_THROW_ON_ERROR));
+    return $copied;
 }
 
 function render_service_rate_history(int $tenant,int $serviceId): string {
