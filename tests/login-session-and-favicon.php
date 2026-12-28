@@ -5,7 +5,8 @@ $bootstrap=(string)file_get_contents(__DIR__.'/../src/bootstrap.php');
 $index=(string)file_get_contents(__DIR__.'/../public/index.php');
 $htaccess=(string)file_get_contents(__DIR__.'/../public/.htaccess');
 
-if (!str_contains($bootstrap, "dirname(__DIR__) . '/sessions'")
+if (!str_contains($bootstrap, "sodoryar_app_root() . '/sessions'")
+    || !str_contains($bootstrap, 'function sodoryar_app_root()')
     || !str_contains($bootstrap, 'session_save_path($privateSessionDirectory)')
     || !str_contains($bootstrap, 'is_writable($privateSessionDirectory)')
     || !str_contains($bootstrap, "session_status() !== PHP_SESSION_ACTIVE")) {
