@@ -82,6 +82,8 @@ test('extension keeps auth and temporary driver data in session memory and never
   assert.match(worker,/credentials:'omit'/);
   assert.match(worker,/authenticateFromWebSession/);
   assert.match(worker,/authenticateFromOpenWebSession/);
+  assert.match(worker,/for\(const candidate of candidates\)[\s\S]*?authenticateFromWebSession\(candidate\.id\)/,'every open Sodoryar tab must be tried until an authenticated session is found');
+  assert.match(worker,/authenticateFromOpenWebSession\(sender\.tab\.id\)/,'the taxi-site invoice button must also reuse an open Sodoryar session');
   assert.match(worker,/chrome\.tabs\.query\(\{url:/);
   assert.match(worker,/world:'MAIN'/);
   assert.match(worker,/op=web_session/);
