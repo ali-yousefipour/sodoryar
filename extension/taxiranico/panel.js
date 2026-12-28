@@ -290,7 +290,7 @@ async function loadUpdateNotice(){
     const update=await chrome.runtime.sendMessage({type:'GET_EXTENSION_UPDATE_STATUS'});
     if(!update?.available||!update.latestVersion)return;
     $('updateMessage').textContent=`نسخهٔ ${update.latestVersion} منتشر شده است. برای نصب، دریافت‌کننده را دانلود و اجرا کنید؛ سپس راهنمای نصب را دنبال کنید.`;
-    $('updateDownload').href=update.downloadUrl||'https://github.com/ali-yousefipour/sodoryar/releases/latest/download/taxiranico-extension-latest.msi';
+    $('updateDownload').href=$('downloadExtension').href||update.downloadUrl||'https://github.com/ali-yousefipour/sodoryar/releases/latest/download/taxiranico-extension-latest-x86.msi';
     $('updateBanner').hidden=false;
   }catch{}
 }
