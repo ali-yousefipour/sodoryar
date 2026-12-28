@@ -1024,7 +1024,7 @@ def main() -> None:
         manager_a.goto(f"{ORIGIN}/?page=invoices")
         manager_a.locator('#invoiceWizardOpen').click()
         manager_a.locator('#invoiceBranch').select_option(target_branch)
-        expect(manager_a.locator('[data-service-option]').filter(has_text='CI source QA service')).to_be_visible()
+        expect(manager_a.locator('[data-service-option]:visible').filter(has_text='CI source QA service')).to_have_count(1)
         assert manager_a.locator('[data-service-option]').filter(has_text='CI target-only QA service').is_hidden(), (
             'Inactive destination-only service was offered for invoice creation'
         )
