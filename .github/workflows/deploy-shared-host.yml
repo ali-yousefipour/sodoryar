@@ -392,7 +392,8 @@ jobs:
           set ftp:prefer-epsv false
           set net:max-retries 3
           set net:timeout 30
-          mirror -R --verbose --no-perms --transfer-all --parallel=2 deploy-payload/_private/src "$FTP_REMOTE_DIR/_private/src"
+          # Keep the active bootstrap/auth trio untouched: old front controllers must never see a mixed trio.
+          mirror -R --verbose --no-perms --transfer-all --exclude "^(bootstrap|auth|subscriptions)[.]php$" --parallel=2 deploy-payload/_private/src "$FTP_REMOTE_DIR/_private/src"
           mirror -R --verbose --no-perms --transfer-all --parallel=2 deploy-payload/_private/releases/$GITHUB_SHA "$FTP_REMOTE_DIR/_private/releases/$GITHUB_SHA"
           put deploy-payload/_private/sodoryar-runtime-release -o "_private/sodoryar-runtime-release.next"
           mv "_private/sodoryar-runtime-release.next" "_private/sodoryar-runtime-release"
@@ -439,7 +440,7 @@ jobs:
           set -euo pipefail
           # Read-only FTP readback: verify the critical private source that
           # the public PHP router uses; never expose PHP source over HTTPS.
-          for file in bootstrap.php modules.php localization.php reporting.php invoice_numbers.php cashbox.php expenses.php expenses_page.php expense_workflow.php expense_settlement.php expense_returns.php expense_reports.php expense_report_center.php expense_pdf.php finance_schema_health.php registry_import.php registry_import_page.php registry_reference.php registry_queue.php registry_mapping.php sms_settings.php sms_center.php sms_center_page.php sms_reminders.php correspondence.php correspondence_page.php correspondence_rich.php correspondence_organization.php; do
+          for file in modules.php localization.php reporting.php invoice_numbers.php cashbox.php expenses.php expenses_page.php expense_workflow.php expense_settlement.php expense_returns.php expense_reports.php expense_report_center.php expense_pdf.php finance_schema_health.php registry_import.php registry_import_page.php registry_reference.php registry_queue.php registry_mapping.php sms_settings.php sms_center.php sms_center_page.php sms_reminders.php correspondence.php correspondence_page.php correspondence_rich.php correspondence_organization.php; do
             test -s "deploy-payload/_private/src/$file"
           done
           lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
@@ -449,7 +450,6 @@ jobs:
           set ftp:prefer-epsv false
           set net:max-retries 3
           set net:timeout 30
-          get "_private/src/bootstrap.php" -o "$RUNNER_TEMP/sodoryar-readback-bootstrap.php"
           get "_private/releases/$GITHUB_SHA/src/bootstrap.php" -o "$RUNNER_TEMP/sodoryar-readback-versioned-bootstrap.php"
           get "_private/releases/$GITHUB_SHA/src/auth.php" -o "$RUNNER_TEMP/sodoryar-readback-versioned-auth.php"
           get "_private/releases/$GITHUB_SHA/src/subscriptions.php" -o "$RUNNER_TEMP/sodoryar-readback-versioned-subscriptions.php"
@@ -492,7 +492,7 @@ jobs:
             actual="$(sha256sum "$RUNNER_TEMP/sodoryar-readback-versioned-$file" | cut -d' ' -f1)"
             test "$expected" = "$actual" || { echo "::error::Versioned runtime $file does not match the commit."; exit 1; }
           done
-          for file in bootstrap.php modules.php localization.php reporting.php invoice_numbers.php cashbox.php expenses.php expenses_page.php expense_workflow.php expense_settlement.php expense_returns.php expense_reports.php expense_report_center.php expense_pdf.php finance_schema_health.php registry_import.php registry_import_page.php registry_reference.php registry_queue.php registry_mapping.php sms_settings.php sms_center.php sms_center_page.php sms_reminders.php correspondence.php correspondence_page.php correspondence_rich.php correspondence_organization.php; do
+          for file in modules.php localization.php reporting.php invoice_numbers.php cashbox.php expenses.php expenses_page.php expense_workflow.php expense_settlement.php expense_returns.php expense_reports.php expense_report_center.php expense_pdf.php finance_schema_health.php registry_import.php registry_import_page.php registry_reference.php registry_queue.php registry_mapping.php sms_settings.php sms_center.php sms_center_page.php sms_reminders.php correspondence.php correspondence_page.php correspondence_rich.php correspondence_organization.php; do
             expected="$(sha256sum "deploy-payload/_private/src/$file" | cut -d' ' -f1)"
             actual="$(sha256sum "$RUNNER_TEMP/sodoryar-readback-$file" | cut -d' ' -f1)"
             if [[ "$expected" != "$actual" ]]; then
