@@ -202,6 +202,8 @@ test('Windows installer copies an unpacked extension to a stable per-user folder
   assert.match(bootstrap,/sodoryar_app_root\(\)/);
   assert.match(deployWorkflow,/releases\/\$GITHUB_SHA/);
   assert.match(deployWorkflow,/sodoryar-runtime-release/);
+  assert.match(deployWorkflow,/sodoryar-runtime-release\.next/);
+  assert.match(deployWorkflow,/mv "_private\/sodoryar-runtime-release\.next" "_private\/sodoryar-runtime-release"/);
   const setup=path.join(__dirname,'..','setup');
   const wix=fs.readFileSync(path.join(setup,'TaxiranicoInstaller.wxs'),'utf8');
   const project=fs.readFileSync(path.join(setup,'TaxiranicoInstaller.wixproj'),'utf8');
