@@ -12,7 +12,8 @@ final class AuthRequestContext {
     public static function extensionActor(): ?array { return self::$extensionActor; }
 }
 function auth_is_extension_request(): bool {
-    return isset($_GET['page']) && $_GET['page']==='extension_api' && PHP_SAPI!=='cli';
+    return isset($_GET['page']) && $_GET['page']==='extension_api'
+        && (string)($_GET['op']??'')!=='web_session' && PHP_SAPI!=='cli';
 }
 function auth_require_version_schema(): void {
     if (!auth_version_ready()) throw new RuntimeException('مهاجرت امنیت نشست ۰۱۴ لازم است.');
