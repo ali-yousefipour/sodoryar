@@ -322,15 +322,16 @@ test('driver registration is explicit, scoped, transactional and available indep
   assert.match(api,/SELECT DISTINCT TRIM\(line_area\)/);
 });
 
+
 test('legacy Windows and x86 compatibility targets the supported Chrome 102+ API baseline',()=>{
   assert.equal(manifest.minimum_chrome_version,'102');
   assert.equal(manifest.version,'0.6.11');
   const worker=read('service-worker.js');
-  assert.match(worker,/chrome\\.storage\\.session\\.setAccessLevel/);
-  assert.match(worker,/chrome\\.scripting\\.executeScript/);
+  assert.match(worker,/chrome\.storage\.session\.setAccessLevel/);
+  assert.match(worker,/chrome\.scripting\.executeScript/);
   const project=fs.readFileSync(path.join(__dirname,'..','setup','TaxiranicoInstaller.wixproj'),'utf8');
   const build=fs.readFileSync(path.join(__dirname,'..','setup','build-installer.ps1'),'utf8');
-  assert.match(project,/<InstallerPlatform>x86<\\/InstallerPlatform>/);
-  assert.match(project,/<Platform>x86<\\/Platform>/);
-  assert.match(build,/bin\\\\x86\\\\\\$Configuration\\\\taxiranico-extension-installer\\.msi/);
+  assert.match(project,/<InstallerPlatform>x86<\/InstallerPlatform>/);
+  assert.match(project,/<Platform>x86<\/Platform>/);
+  assert.match(build,/bin\\x86\\\$Configuration\\taxiranico-extension-installer\.msi/);
 });
