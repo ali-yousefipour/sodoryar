@@ -81,6 +81,8 @@ test('extension keeps auth and temporary driver data in session memory and never
   assert.match(worker,/SODORYAR_API_REQUEST/);
   assert.match(worker,/credentials:'omit'/);
   assert.match(worker,/authenticateFromWebSession/);
+  assert.match(worker,/authenticateFromOpenWebSession/);
+  assert.match(worker,/chrome\.tabs\.query\(\{url:/);
   assert.match(worker,/world:'MAIN'/);
   assert.match(worker,/op=web_session/);
   assert.match(worker,/chrome\.permissions\.contains/);
