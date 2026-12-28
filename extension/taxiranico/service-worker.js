@@ -76,8 +76,12 @@ chrome.alarms.onAlarm.addListener(alarm=>{if(alarm?.name===UPDATE_ALARM)void che
 
 async function authenticateFromOpenWebSession(excludedTabId){
   let tabs=[];try{tabs=await chrome.tabs.query({url:`${API_SITE_ORIGIN}/*`});}catch{return false;}
-  const candidate=tabs.find(tab=>Number.isInteger(tab.id)&&tab.id!==excludedTabId)||tabs.find(tab=>Number.isInteger(tab.id));
-  return candidate?authenticateFromWebSession(candidate.id):false;
+  const candidates=tabs.filter(tab=>Number.isInteger(tab.id)).sort((a,b)=>Number(!!b.active)-Number(!!a.active)||(Number(b.lastAccessed)||0)-(Number(a.lastAccessed)||0));
+  for(const candidate of candidates){
+    if(candidate.id===excludedTabId)continue;
+    if(await authenticateFromWebSession(candidate.id))return true;
+  }
+  return false;
 }
 async function authenticateFromWebSession(tabId){
   let injected;
@@ -140,7 +144,7 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
   if(message?.type==='START_INVOICE_FROM_TAXI'){
     let trusted=false;try{trusted=new URL(sender.url||'').origin===TAXI_ORIGIN;}catch{}
     if(!trusted||!Number.isInteger(sender.tab?.id)){sendResponse({ok:false});return;}
-    requestApiPermission().then(()=>startReview(message.fields,()=>openInvoiceWindow())).then(()=>sendResponse({ok:true})).catch(()=>sendResponse({ok:false}));return true;
+    requestApiPermission().then(async()=>{await authenticateFromOpenWebSession(sender.tab.id);await startReview(message.fields,()=>openInvoiceWindow());}).then(()=>sendResponse({ok:true})).catch(()=>sendResponse({ok:false}));return true;
   }
   if(message?.type==='GET_DRIVER_REVIEW'&&extensionPage(sender)){
     chrome.storage.session.get(REVIEW_KEY).then(stored=>{
