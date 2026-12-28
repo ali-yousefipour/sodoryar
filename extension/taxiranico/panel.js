@@ -18,6 +18,19 @@ function showStatus(message,error=false,success=false){status.textContent=messag
 function showLoginStatus(message,error=false){const el=$('loginStatus');el.textContent=message||'';el.dataset.error=error?'true':'false';el.setAttribute('role',error?'alert':'status');el.setAttribute('aria-live',error?'assertive':'polite');}
 function showChallengeStatus(message,error=false){const el=$('challengeText');el.textContent=message;el.setAttribute('role',error?'alert':'status');el.setAttribute('aria-live',error?'assertive':'polite');}
 function numberText(value){return new Intl.NumberFormat('fa-IR').format(Number(value||0));}
+async function configureWindowsInstaller(){
+  const link=$('downloadExtension'),update=$('updateDownload'),manual='https://github.com/ali-yousefipour/sodoryar/releases/latest/download/taxiranico-extension-latest-manual.zip';
+  const ua=String(navigator.userAgent||''),platform=String(navigator.userAgentData?.platform||navigator.platform||ua);
+  const windows=/windows|win32|win64/i.test(platform)||/Windows NT/i.test(ua);
+  if(!windows){link.hidden=true;update.href=manual;return;}
+  let bitness='';
+  try{const hints=await navigator.userAgentData?.getHighEntropyValues(['architecture','bitness']);bitness=String(hints?.bitness||'');}catch{}
+  const is64=bitness==='64'||/WOW64|Win64|x64|amd64|x86_64/i.test(ua);
+  const arch=is64?'x64':'x86';
+  const url=`https://github.com/ali-yousefipour/sodoryar/releases/latest/download/taxiranico-extension-latest-${arch}.msi`;
+  link.href=url;link.textContent=`دانلود نصب‌کننده Windows ${arch==='x64'?'۶۴':'۳۲'} بیتی`;
+  link.dataset.arch=arch;update.href=url;
+}
 let calendarYear=0,calendarMonth=0;
 function setInvoiceDate(iso){if(!iso)return;$('invoiceDate').value=iso;$('invoiceDateText').value=SodoryarJalali.formatIso(iso);const ymd=$('invoiceDateText').value.replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).split('/');calendarYear=Number(ymd[0]);calendarMonth=Number(ymd[1]);}
 function closeCalendar(){ $('jalaliCalendar').hidden=true;$('calendarToggle').setAttribute('aria-expanded','false'); }
@@ -263,6 +276,7 @@ async function loadInvoiceView(tokenData){
 }
 async function initialize(){
   $('extensionVersion').textContent=chrome.runtime.getManifest().version.replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]).replaceAll('.','٫');
+  void configureWindowsInstaller();
   setInvoiceDate(SodoryarJalali.todayIso());
   void loadUpdateNotice();
   if(!await chrome.permissions.contains({origins:['https://taxiranico.ir/*']})){showApiPermissionPrompt();return;}
