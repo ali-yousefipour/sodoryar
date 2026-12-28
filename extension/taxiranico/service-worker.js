@@ -147,6 +147,9 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
     if(!trusted||!Number.isInteger(sender.tab?.id)){sendResponse({ok:false});return;}
     requestApiPermission().then(async()=>{await authenticateFromOpenWebSession(sender.tab.id);await startReview(message.fields,()=>openInvoiceWindow());}).then(()=>sendResponse({ok:true})).catch(()=>sendResponse({ok:false}));return true;
   }
+  if(message?.type==='AUTHENTICATE_FROM_OPEN_WEB_SESSION'&&extensionPage(sender)){
+    authenticateFromOpenWebSession().then(authenticated=>sendResponse({authenticated})).catch(()=>sendResponse({authenticated:false}));return true;
+  }
   if(message?.type==='GET_DRIVER_REVIEW'&&extensionPage(sender)){
     chrome.storage.session.get(REVIEW_KEY).then(stored=>{
       const review=stored[REVIEW_KEY];sendResponse(review&&Date.now()-review.createdAt<=TOKEN_TTL_MS?review:null);
