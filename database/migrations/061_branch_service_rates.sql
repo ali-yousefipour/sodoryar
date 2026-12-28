@@ -5,9 +5,7 @@ ALTER TABLE services
   ADD COLUMN branch_id BIGINT UNSIGNED NULL,
   ADD COLUMN catalog_key BIGINT UNSIGNED NULL,
   ADD KEY idx_service_branch (company_id,branch_id,is_active),
-  ADD UNIQUE KEY uq_service_branch_catalog (company_id,branch_id,catalog_key),
-  ADD CONSTRAINT fk_service_branch FOREIGN KEY (branch_id,company_id)
-    REFERENCES branches(id,company_id) ON DELETE RESTRICT;
+  ADD UNIQUE KEY uq_service_branch_catalog (company_id,branch_id,catalog_key);
 
 UPDATE services s JOIN branches b ON b.company_id=s.company_id AND b.is_default=1
 SET s.branch_id=b.id,s.catalog_key=s.id WHERE s.branch_id IS NULL;
@@ -27,3 +25,7 @@ JOIN branches root ON root.id=original.branch_id AND root.company_id=original.co
 JOIN services copy ON copy.company_id=original.company_id AND copy.catalog_key=original.catalog_key AND copy.branch_id<>root.id;
 
 ALTER TABLE services MODIFY branch_id BIGINT UNSIGNED NOT NULL;
+
+-- MySQL cannot change branch_id to NOT NULL while its foreign key is active.
+ALTER TABLE services ADD CONSTRAINT fk_service_branch FOREIGN KEY (branch_id,company_id)
+  REFERENCES branches(id,company_id) ON DELETE RESTRICT;
