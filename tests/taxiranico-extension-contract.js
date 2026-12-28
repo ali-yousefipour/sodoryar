@@ -33,7 +33,7 @@ test('Chrome side panel package is isolated from the Windows 7 compatible manife
   assert.ok(sidepanel.permissions.includes('sidePanel'));
   assert.equal(sidepanel.side_panel.default_path,'panel.html');
   assert.equal(sidepanel.version,manifest.version);
-  assert.match(worker,/chrome\.sidePanel\?\.setPanelBehavior\(\{openPanelOnActionClick:true\}\)/);
+  assert.match(worker,/if\(chrome\.sidePanel\?\.setPanelBehavior\)\{void chrome\.sidePanel\.setPanelBehavior\(\{openPanelOnActionClick:true\}\)/);
   assert.match(panel,/chrome\.sidePanel\?\.open/);
   assert.match(html,/id="pinSidePanel"/);
   assert.match(html,/taxiranico-extension-latest-sidepanel\.zip/);
