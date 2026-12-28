@@ -23,6 +23,25 @@ test('MV3 extension is limited to the approved taxi source and SodorYar origins'
   assert.deepEqual(manifest.web_accessible_resources,[{resources:['fonts/Vazirmatn-Regular.ttf'],matches:['https://taxirani.mashhad.ir/*']}]);
 });
 
+test('Chrome side panel package is isolated from the Windows 7 compatible manifest',()=>{
+  const sidepanel=JSON.parse(read('manifest.sidepanel.json'));
+  const worker=read('service-worker.js');
+  const panel=read('panel.js');
+  const html=read('panel.html');
+  assert.equal(manifest.minimum_chrome_version,'102');
+  assert.equal(sidepanel.minimum_chrome_version,'114');
+  assert.ok(sidepanel.permissions.includes('sidePanel'));
+  assert.equal(sidepanel.side_panel.default_path,'panel.html');
+  assert.equal(sidepanel.version,manifest.version);
+  assert.match(worker,/chrome\.sidePanel\?\.setPanelBehavior\(\{openPanelOnActionClick:true\}\)/);
+  assert.match(panel,/chrome\.sidePanel\?\.open/);
+  assert.match(html,/id="pinSidePanel"/);
+  assert.match(html,/taxiranico-extension-latest-sidepanel\.zip/);
+  assert.match(read('panel.css'),/font-family:\s*Vazirmatn/);
+  assert.ok(fs.existsSync(path.join(root,'fonts','Vazirmatn-Regular.ttf')));
+  assert.ok(fs.existsSync(path.join(root,'fonts','Vazirmatn-Bold.ttf')));
+});
+
 test('taxi driver fields are read only in the explicit invoice-button click handler',async()=>{
   const source=read('taxi-invoice-button.js');
   const requestButton={innerText:'درخواست جدید',textContent:'درخواست جدید',className:'action',offsetWidth:30,offsetHeight:20,
