@@ -1,11 +1,15 @@
 <?php
 declare(strict_types=1);
 
+function sodoryar_app_root(): string {
+    return defined('SODORYAR_APP_ROOT') ? (string)SODORYAR_APP_ROOT : dirname(__DIR__);
+}
+
 function config(string $key, string $default = ''): string {
     static $values = null;
     if ($values === null) {
         $values = [];
-        $path = dirname(__DIR__) . '/.env';
+        $path = sodoryar_app_root() . '/.env';
         if (is_readable($path)) {
             foreach (file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
                 if (str_starts_with(trim($line), '#') || !str_contains($line, '=')) continue;
@@ -31,7 +35,7 @@ ini_set('session.use_trans_sid', '0');
 // PHP session directory. Keep production sessions in the protected application
 // directory when it is writable, never inside the public document root.
 if (PHP_SAPI !== 'cli') {
-    $privateSessionDirectory = dirname(__DIR__) . '/sessions';
+    $privateSessionDirectory = sodoryar_app_root() . '/sessions';
     if ((is_dir($privateSessionDirectory)
             || @mkdir($privateSessionDirectory, 0700, true))
         && is_writable($privateSessionDirectory)) {
