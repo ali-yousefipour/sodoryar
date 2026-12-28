@@ -205,6 +205,8 @@ jobs:
           mkdir -p deploy-payload/public deploy-payload/_private/src deploy-payload/_private/releases/$GITHUB_SHA/src
           cp -a public/. deploy-payload/public/
           python3 -c 'from pathlib import Path; import os; p=Path("deploy-payload/public/index.php"); p.write_text(p.read_text().replace("__SODORYAR_RELEASE_SHA__", os.environ["GITHUB_SHA"]))'
+          grep -Fq "$GITHUB_SHA" deploy-payload/public/index.php
+          if grep -Fq "__SODORYAR_RELEASE_SHA__" deploy-payload/public/index.php; then echo "::error::Runtime SHA placeholder was not replaced."; exit 1; fi
           cp -a src/. deploy-payload/_private/src/
           cp deploy-payload/_private/src/bootstrap.php deploy-payload/_private/src/auth.php deploy-payload/_private/src/subscriptions.php deploy-payload/_private/releases/$GITHUB_SHA/src/
           cp -a vendor deploy-payload/_private/vendor
