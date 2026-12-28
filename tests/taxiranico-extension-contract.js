@@ -341,7 +341,10 @@ test('legacy Windows and x86 compatibility targets the supported Chrome 102+ API
   assert.match(worker,/chrome\.scripting\.executeScript/);
   const project=fs.readFileSync(path.join(__dirname,'..','setup','TaxiranicoInstaller.wixproj'),'utf8');
   const build=fs.readFileSync(path.join(__dirname,'..','setup','build-installer.ps1'),'utf8');
-  assert.match(project,/<InstallerPlatform>x86<\/InstallerPlatform>/);
-  assert.match(project,/<Platform>x86<\/Platform>/);
-  assert.match(build,/bin\\x86\\\$Configuration\\taxiranico-extension-installer\.msi/);
+  assert.match(project,/<InstallerPlatform>\$\(Platform\)<\/InstallerPlatform>/);
+  assert.match(project,/<OutputName>taxiranico-extension-installer-\$\(Platform\)<\/OutputName>/);
+  assert.match(build,/foreach \(\$platform in @\('x64', 'x86'\)\)/);
+  assert.match(build,/taxiranico-extension-\$version-\$platform\.msi/);
+  assert.match(build,/taxiranico-extension-\$version-manual\.zip/);
+  assert.match(build,/Compress-Archive/);
 });

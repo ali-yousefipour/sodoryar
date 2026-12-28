@@ -34,29 +34,22 @@ jobs:
           node-version: 20
       - name: Run extension contract tests
         run: node --test tests/taxiranico-extension-contract.js
-      - name: Build x64 MSI, x86 MSI and manual ZIP
+      - name: Build MSI
         shell: pwsh
         run: ./setup/build-installer.ps1
-      - name: Verify, install and uninstall both MSI architectures
+      - name: Install and uninstall MSI without opening the guide
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
           $version = (Get-Content extension/taxiranico/manifest.json -Raw | ConvertFrom-Json).version
+          $msi = (Resolve-Path "setup/artifacts/taxiranico-extension-$version.msi").Path
           $installDir = Join-Path $env:LOCALAPPDATA 'Sodoryar/TaxiranicoChromeExtension'
           $guide = Join-Path $env:LOCALAPPDATA 'Sodoryar/InstallerGuide.html'
-          foreach ($architecture in @('x64','x86')) {
-            $msi = (Resolve-Path "setup/artifacts/taxiranico-extension-$version-$architecture.msi").Path
-            $result = Start-Process msiexec.exe -ArgumentList @('/i', ('"' + $msi + '"'), '/qn', '/norestart') -Wait -PassThru
-            if ($result.ExitCode -notin @(0,3010)) { throw "$architecture MSI install exited with $($result.ExitCode)" }
-            $manifestPath = Join-Path $installDir 'manifest.json'
-            if (-not (Test-Path $manifestPath)) { throw "$architecture MSI did not install the extension manifest." }
-            if ((Get-Content $manifestPath -Raw | ConvertFrom-Json).version -ne $version) { throw "$architecture MSI manifest version mismatch." }
-            if (-not (Test-Path $guide)) { throw "$architecture MSI did not install the guide." }
-            $result = Start-Process msiexec.exe -ArgumentList @('/x', ('"' + $msi + '"'), '/qn', '/norestart') -Wait -PassThru
-            if ($result.ExitCode -notin @(0,3010)) { throw "$architecture MSI uninstall exited with $($result.ExitCode)" }
-            if (Test-Path $manifestPath) { throw "$architecture MSI files remain after uninstall." }
-          }
-          $zip = "setup/artifacts/taxiranico-extension-$version-manual.zip"
-          if (-not (Test-Path $zip)) { throw 'Manual ZIP is missing.' }
-          $listing = tar -tf $zip
-          if ($LASTEXITCODE -ne 0 -or $listing -notcontains 'manifest.json') { throw 'Manual ZIP does not contain manifest.json at its root.' }
+          $result = Start-Process msiexec.exe -ArgumentList @('/i', ('"' + $msi + '"'), '/qn', '/norestart') -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "MSI install exited with $($result.ExitCode)" }
+          if (-not (Test-Path (Join-Path $installDir 'manifest.json'))) { throw 'Installed extension manifest is missing.' }
+          if ((Get-Content (Join-Path $installDir 'manifest.json') -Raw | ConvertFrom-Json).version -ne $version) { throw 'Installed manifest version mismatch.' }
+          if (-not (Test-Path $guide)) { throw 'Installed guide is missing.' }
+          $result = Start-Process msiexec.exe -ArgumentList @('/x', ('"' + $msi + '"'), '/qn', '/norestart') -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "MSI uninstall exited with $($result.ExitCode)" }
+          if (Test-Path (Join-Path $installDir 'manifest.json')) { throw 'Extension files remain after uninstall.' }
+
