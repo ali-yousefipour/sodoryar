@@ -192,6 +192,7 @@ jobs:
           $listing = tar -tf $zip
           if ($LASTEXITCODE -ne 0 -or $listing -notcontains 'manifest.json') { throw 'Manual ZIP is invalid or does not contain manifest.json at its root.' }
           Copy-Item $zip setup/artifacts/taxiranico-extension-latest-manual.zip
+          Copy-Item "setup/artifacts/taxiranico-extension-$env:RELEASE_VERSION-sidepanel.zip" setup/artifacts/taxiranico-extension-latest-sidepanel.zip
           Copy-Item "setup/artifacts/taxiranico-extension-latest-x64.msi" setup/artifacts/taxiranico-extension-latest.msi
       - name: Publish verified release atomically from a draft
         if: steps.version.outputs.skip != 'true'
@@ -216,7 +217,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or (git rev-parse "$tag^{commit}").Trim() -ne $sha) { throw 'Release tag points to another commit' }
           gh release view $tag --json isDraft
           if ($LASTEXITCODE -eq 0) { throw 'Release already exists; inspect draft rather than replacing published assets' }
-          gh release create $tag "setup/artifacts/taxiranico-extension-$env:RELEASE_VERSION-x64.msi" "setup/artifacts/taxiranico-extension-$env:RELEASE_VERSION-x86.msi" "setup/artifacts/taxiranico-extension-$env:RELEASE_VERSION-manual.zip" setup/artifacts/taxiranico-extension-latest-x64.msi setup/artifacts/taxiranico-extension-latest-x86.msi setup/artifacts/taxiranico-extension-latest-manual.zip setup/artifacts/taxiranico-extension-latest.msi --verify-tag --draft --title "افزونهٔ تاکسیرانی $env:RELEASE_VERSION" --generate-notes
+          gh release create $tag "setup/artifacts/taxiranico-extension-$env:RELEASE_VERSION-x64.msi" "setup/artifacts/taxiranico-extension-$env:RELEASE_VERSION-x86.msi" "setup/artifacts/taxiranico-extension-$env:RELEASE_VERSION-manual.zip" "setup/artifacts/taxiranico-extension-$env:RELEASE_VERSION-sidepanel.zip" setup/artifacts/taxiranico-extension-latest-x64.msi setup/artifacts/taxiranico-extension-latest-x86.msi setup/artifacts/taxiranico-extension-latest-manual.zip setup/artifacts/taxiranico-extension-latest-sidepanel.zip setup/artifacts/taxiranico-extension-latest.msi --verify-tag --draft --title "افزونهٔ تاکسیرانی $env:RELEASE_VERSION" --generate-notes
           if ($LASTEXITCODE -ne 0) { throw 'Draft or asset upload failed' }
           $release = gh release view $tag --json assets,isDraft | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or !$release.isDraft) { throw 'Could not verify draft' }
@@ -224,9 +225,11 @@ jobs:
             "taxiranico-extension-$env:RELEASE_VERSION-x64.msi",
             "taxiranico-extension-$env:RELEASE_VERSION-x86.msi",
             "taxiranico-extension-$env:RELEASE_VERSION-manual.zip",
+            "taxiranico-extension-$env:RELEASE_VERSION-sidepanel.zip",
             'taxiranico-extension-latest-x64.msi',
             'taxiranico-extension-latest-x86.msi',
             'taxiranico-extension-latest-manual.zip',
+            'taxiranico-extension-latest-sidepanel.zip',
             'taxiranico-extension-latest.msi'
           )) {
             if (!($release.assets | Where-Object { $_.name -eq $name -and $_.size -gt 0 })) { throw "Missing asset $name" }

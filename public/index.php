@@ -1,8 +1,13 @@
 <?php
 declare(strict_types=1);
-// Fail closed when a cancelled FTP deployment leaves an incomplete bootstrap.
+// Load the immutable bootstrap/auth runtime staged by deployment before switching the router.
 ini_set('display_errors','0');
-require __DIR__ . '/_private/src/bootstrap.php';
+$runtimeRelease='__SODORYAR_RELEASE_SHA__';
+$versionedBootstrap=__DIR__.'/_private/releases/'.$runtimeRelease.'/src/bootstrap.php';
+$bootstrapPath=preg_match('/^[a-f0-9]{40}$/D',$runtimeRelease)&&is_file($versionedBootstrap)
+    ?$versionedBootstrap:__DIR__.'/_private/src/bootstrap.php';
+if(!defined('SODORYAR_APP_ROOT'))define('SODORYAR_APP_ROOT',__DIR__);
+require $bootstrapPath;
 foreach (['user','is_super','can','require_login','require_permission','tenant_id','query','verify_csrf'] as $requiredFunction) {
     if (!function_exists($requiredFunction)) {
         error_log('Sodoryar incomplete bootstrap: missing '.$requiredFunction);

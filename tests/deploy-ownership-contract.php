@@ -71,9 +71,12 @@ if (!str_contains($workflow, 'login-experience.css workspace-refresh.css login-u
 $verifyPrivate=strpos($workflow,'Verify deployed private PHP files match the triggering commit');
 $verifyPublic=strpos($workflow,'Verify deployed application commit manifest');
 if ($verifyPrivate===false || $verifyPublic===false || !($upload<$verifyPrivate && $verifyPrivate<$verifyPublic)
-    || !str_contains($workflow, 'mirror -R --verbose --no-perms --transfer-all --parallel=2 deploy-payload/_private/src')
+    || !str_contains($workflow, 'mirror -R --verbose --no-perms --transfer-all --exclude "^(bootstrap|auth|subscriptions)[.]php$" --parallel=2 deploy-payload/_private/src')
+    || !str_contains($workflow, 'get "_private/releases/$GITHUB_SHA/src/bootstrap.php"')
+    || !str_contains($workflow, 'get "_private/releases/$GITHUB_SHA/src/auth.php"')
+    || !str_contains($workflow, 'get "_private/releases/$GITHUB_SHA/src/subscriptions.php"')
+    || !str_contains($workflow, 'os.environ["GITHUB_SHA"]')
     || !str_contains($workflow, 'get "_private/src/modules.php"')
-    || !str_contains($workflow, 'get "_private/src/bootstrap.php"')
     || !str_contains($workflow, 'get "_private/src/localization.php"')
     || !str_contains($workflow, 'get "_private/src/reporting.php"')
     || !str_contains($workflow, 'Private PHP file $file does not match the commit after FTP upload.')) {

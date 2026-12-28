@@ -1,0 +1,67 @@
+{
+  "manifest_version": 3,
+  "minimum_chrome_version": "114",
+  "name": "صدوریار برای سامانه تاکسیرانی",
+  "version": "0.6.15",
+  "description": "صدور فاکتور صدوریار از سامانه جامع تاکسیرانی مشهد؛ با پنل کناری Chrome",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "windows",
+    "storage",
+    "alarms",
+    "sidePanel"
+  ],
+  "host_permissions": [
+    "https://taxirani.mashhad.ir/*",
+    "https://api.github.com/*"
+  ],
+  "optional_host_permissions": [
+    "https://taxiranico.ir/*"
+  ],
+  "icons": {
+    "16": "icons/sodoryar.png",
+    "32": "icons/sodoryar.png",
+    "48": "icons/sodoryar.png",
+    "128": "icons/sodoryar.png"
+  },
+  "action": {
+    "default_title": "بازکردن پنل کناری صدوریار",
+    "default_icon": {
+      "16": "icons/sodoryar.png",
+      "32": "icons/sodoryar.png",
+      "48": "icons/sodoryar.png",
+      "128": "icons/sodoryar.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "panel.html"
+  },
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://taxirani.mashhad.ir/*"
+      ],
+      "js": [
+        "taxi-invoice-button.js"
+      ],
+      "css": [
+        "taxi-invoice-button.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "fonts/Vazirmatn-Regular.ttf"
+      ],
+      "matches": [
+        "https://taxirani.mashhad.ir/*"
+      ]
+    }
+  ]
+}
