@@ -202,9 +202,11 @@ jobs:
       - name: Build isolated host payload
         run: |
           set -euo pipefail
-          mkdir -p deploy-payload/public deploy-payload/_private/src
+          mkdir -p deploy-payload/public deploy-payload/_private/src deploy-payload/_private/releases/$GITHUB_SHA/src
           cp -a public/. deploy-payload/public/
           cp -a src/. deploy-payload/_private/src/
+          cp deploy-payload/_private/src/bootstrap.php deploy-payload/_private/src/auth.php deploy-payload/_private/src/subscriptions.php deploy-payload/_private/releases/$GITHUB_SHA/src/
+          printf '%s\n' "$GITHUB_SHA" > deploy-payload/_private/sodoryar-runtime-release
           cp -a vendor deploy-payload/_private/vendor
           cp -a deploy/private.htaccess deploy-payload/_private/.htaccess
           cp .env.example deploy-payload/_private/.env.example
@@ -391,6 +393,8 @@ jobs:
           set net:max-retries 3
           set net:timeout 30
           mirror -R --verbose --no-perms --transfer-all --parallel=2 deploy-payload/_private/src "$FTP_REMOTE_DIR/_private/src"
+          mirror -R --verbose --no-perms --transfer-all --parallel=2 deploy-payload/_private/releases/$GITHUB_SHA "$FTP_REMOTE_DIR/_private/releases/$GITHUB_SHA"
+          put deploy-payload/_private/sodoryar-runtime-release -o "_private/sodoryar-runtime-release"
           put deploy-payload/_private/.htaccess -o "_private/.htaccess"
           put deploy-payload/_private/.env.example -o "_private/.env.example"
           # Exclude the router from the bulk mirror: a failed transfer must not truncate production PHP.
