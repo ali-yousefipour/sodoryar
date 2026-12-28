@@ -75,7 +75,7 @@ if ($verifyPrivate===false || $verifyPublic===false || !($upload<$verifyPrivate 
     || !str_contains($workflow, 'get "_private/releases/$GITHUB_SHA/src/bootstrap.php"')
     || !str_contains($workflow, 'get "_private/releases/$GITHUB_SHA/src/auth.php"')
     || !str_contains($workflow, 'get "_private/releases/$GITHUB_SHA/src/subscriptions.php"')
-    || !str_contains($workflow, 'get "_private/sodoryar-runtime-release"')
+    || !str_contains($workflow, 'os.environ["GITHUB_SHA"]')
     || !str_contains($workflow, 'get "_private/src/modules.php"')
     || !str_contains($workflow, 'get "_private/src/localization.php"')
     || !str_contains($workflow, 'get "_private/src/reporting.php"')
