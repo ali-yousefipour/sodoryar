@@ -13,7 +13,7 @@ $project = Join-Path $PSScriptRoot 'TaxiranicoInstaller.wixproj'
 dotnet build $project --configuration $Configuration "-p:ExtensionVersion=$version"
 if ($LASTEXITCODE -ne 0) { throw "WiX build failed with exit code $LASTEXITCODE" }
 
-$builtMsi = Join-Path $PSScriptRoot "bin\x64\$Configuration\taxiranico-extension-installer.msi"
+$builtMsi = Join-Path $PSScriptRoot "bin\x86\$Configuration\taxiranico-extension-installer.msi"
 if (-not (Test-Path -LiteralPath $builtMsi -PathType Leaf)) { throw "WiX did not produce the expected MSI: $builtMsi" }
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $target = Join-Path $OutputDirectory "taxiranico-extension-$version.msi"

@@ -2,8 +2,8 @@
   <PropertyGroup>
     <OutputType>Package</OutputType>
     <OutputName>taxiranico-extension-installer</OutputName>
-    <InstallerPlatform>x64</InstallerPlatform>
-    <Platform>x64</Platform>
+    <InstallerPlatform>x86</InstallerPlatform>
+    <Platform>x86</Platform>
     <DefineConstants>ExtensionRoot=$(MSBuildProjectDirectory)\..\extension\taxiranico;SetupGuide=$(MSBuildProjectDirectory)\InstallerGuide.html;ExtensionVersion=$(ExtensionVersion)</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
