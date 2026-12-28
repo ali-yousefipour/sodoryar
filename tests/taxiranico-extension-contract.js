@@ -333,7 +333,7 @@ test('driver registration is explicit, scoped, transactional and available indep
 });
 
 
-test('legacy Windows and x86 compatibility targets the supported Chrome 102+ API baseline',()=>{
+test('legacy Windows and x86 compatibility targets dual MSI and manual ZIP packages',()=>{
   assert.equal(manifest.minimum_chrome_version,'102');
   assert.equal(manifest.version,'0.6.12');
   const worker=read('service-worker.js');
@@ -341,10 +341,13 @@ test('legacy Windows and x86 compatibility targets the supported Chrome 102+ API
   assert.match(worker,/chrome\.scripting\.executeScript/);
   const project=fs.readFileSync(path.join(__dirname,'..','setup','TaxiranicoInstaller.wixproj'),'utf8');
   const build=fs.readFileSync(path.join(__dirname,'..','setup','build-installer.ps1'),'utf8');
+  const workflow=fs.readFileSync(path.join(__dirname,'..','.github','workflows','taxiranico-msi-check.yml'),'utf8');
   assert.match(project,/<InstallerPlatform>\$\(Platform\)<\/InstallerPlatform>/);
   assert.match(project,/<OutputName>taxiranico-extension-installer-\$\(Platform\)<\/OutputName>/);
   assert.match(build,/foreach \(\$platform in @\('x64', 'x86'\)\)/);
   assert.match(build,/taxiranico-extension-\$version-\$platform\.msi/);
   assert.match(build,/taxiranico-extension-\$version-manual\.zip/);
   assert.match(build,/Compress-Archive/);
+  assert.match(workflow,/foreach \(\$architecture in @\('x64','x86'\)\)/);
+  assert.match(workflow,/manifest\.json/);
 });
