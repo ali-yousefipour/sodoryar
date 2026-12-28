@@ -387,6 +387,15 @@ $('logoutButton').addEventListener('click',async()=>{
   await clearToken();$('password').value='';showLogin('از افزونه خارج شدید.');
 });
 $('openSodoryar').addEventListener('click',()=>chrome.tabs.create({url:'https://taxiranico.ir/'}));
+const pinSidePanelButton=$('pinSidePanel');
+if(pinSidePanelButton&&chrome.sidePanel?.open){
+  pinSidePanelButton.hidden=false;
+  pinSidePanelButton.addEventListener('click',()=>{
+    chrome.sidePanel.open({windowId:chrome.windows.WINDOW_ID_CURRENT}).catch(()=>{
+      showStatus('بازکردن پنل کناری ممکن نشد؛ از آیکون افزونه در نوار ابزار Chrome استفاده کنید.',true);
+    });
+  });
+}
 chrome.storage.onChanged.addListener((changes,area)=>{
   if(area==='session'&&changes['extension-access-token']&&state.token&&changes['extension-access-token'].newValue?.token!==state.token){state.token=null;showLogin('حساب کاربری تغییر کرده است؛ دوباره وارد شوید.');return;}
   if(area!=='session'||!changes['pending-driver-review']||!changes['pending-driver-review'].newValue)return;
