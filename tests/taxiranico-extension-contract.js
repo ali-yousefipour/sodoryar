@@ -34,6 +34,8 @@ test('Chrome side panel package is isolated from the Windows 7 compatible manife
   assert.equal(sidepanel.side_panel.default_path,'panel.html');
   assert.equal(sidepanel.version,manifest.version);
   assert.match(worker,/if\(chrome\.sidePanel\?\.setPanelBehavior\)\{void chrome\.sidePanel\.setPanelBehavior\(\{openPanelOnActionClick:true\}\)/);
+  assert.match(worker,/AUTHENTICATE_FROM_OPEN_WEB_SESSION[\s\S]*?authenticateFromOpenWebSession\(\)/);
+  assert.match(panel,/type:'AUTHENTICATE_FROM_OPEN_WEB_SESSION'/,'opening the panel must reuse an active Sodoryar web session before showing login');
   assert.match(panel,/chrome\.sidePanel\?\.open/);
   assert.match(html,/id="pinSidePanel"/);
   assert.match(html,/taxiranico-extension-latest-sidepanel\.zip/);
