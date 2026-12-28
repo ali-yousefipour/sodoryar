@@ -27,8 +27,14 @@ foreach (['ci-tenant-a'=>'a','ci-tenant-b'=>'b'] as $slug=>$suffix) {
     query('INSERT INTO pos_settings(company_id,brand,is_active) VALUES(?,?,1)',[$tenant,'CI E2E Terminal']);
     $terminal=(int)db()->lastInsertId();
     query('INSERT INTO pos_branch_assignments(company_id,terminal_id,branch_id,effective_from) VALUES(?,?,?,NOW())',[$tenant,$terminal,$branch]);
-    query('INSERT INTO services(company_id,title,price,is_active) VALUES(?,?,?,1)',
-        [$tenant,'CI E2E Service '.strtoupper($suffix),$suffix==='a'?45000:99999]);
+    $serviceTitle='CI E2E Service '.strtoupper($suffix);
+    $servicePrice=$suffix==='a'?45000:99999;
+    query('INSERT INTO services(company_id,branch_id,title,price,is_active) VALUES(?,?,?,?,1)',
+        [$tenant,$branch,$serviceTitle,$servicePrice]);
+    $serviceId=(int)db()->lastInsertId();
+    query('UPDATE services SET catalog_key=? WHERE id=? AND company_id=?',[$serviceId,$serviceId,$tenant]);
+    query("INSERT INTO service_rate_versions(company_id,service_id,effective_from,service_title,rate,changed_by,reason) VALUES(?,?,'1000-01-01',?,?,?,'تعرفه اولیه آزمون مرورگر')",
+        [$tenant,$serviceId,$serviceTitle,$servicePrice,$manager]);
 }
 query('INSERT INTO global_drivers(national_code,first_name,last_name,mobile,line_area) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE national_code=VALUES(national_code)',
     ['1234567890','CI','Driver','09123456789','خط آزمایشی']);
