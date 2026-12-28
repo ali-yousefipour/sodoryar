@@ -10,7 +10,7 @@ function service_rates_ready(): bool {
 
 function branch_service_rates_ready(): bool {
     static $ready=null;
-    if($ready!==true) $ready=(int)query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='services' AND COLUMN_NAME IN ('branch_id','catalog_key')")->fetchColumn()===2;
+    if($ready!==true) $ready=(int)query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='services' AND (COLUMN_NAME='catalog_key' OR (COLUMN_NAME='branch_id' AND IS_NULLABLE='NO'))")->fetchColumn()===2;
     return $ready;
 }
 
