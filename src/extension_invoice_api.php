@@ -44,6 +44,27 @@ function extension_api_pow_valid(string $challenge,string $counter,int $difficul
 function extension_api_ephemeral_actor(array $row): void {
     AuthRequestContext::setExtensionActor($row);
 }
+function extension_api_issue_token(array $u,string $auditEvent): array {
+    if(!auth_version_ready())extension_api_reply(['error'=>'مهاجرت امنیت نشست ۰۱۴ برای ورود افزونه لازم است.'],503);
+    extension_api_ephemeral_actor($u);
+    if(!can('invoices.create'))extension_api_reply(['error'=>'حساب شما مجوز صدور فاکتور ندارد.'],403);
+    $plain=bin2hex(random_bytes(32));$hash=hash('sha256',$plain);$authVersion=(int)$u['auth_version'];
+    if((int)$u['id']<1||(int)$u['company_id']<1||$authVersion<1)extension_api_reply(['error'=>'نشست سامانه معتبر نیست.'],401);
+    query('DELETE FROM extension_access_tokens WHERE expires_at<NOW() OR revoked_at IS NOT NULL');
+    query('INSERT INTO extension_access_tokens(token_hash,user_id,company_id,auth_version,expires_at) VALUES(?,?,?,?,DATE_ADD(NOW(),INTERVAL 30 MINUTE))',[$hash,$u['id'],$u['company_id'],$authVersion]);
+    audit($auditEvent);
+    return ['token'=>$plain,'expiresIn'=>1800,'user'=>['name'=>$u['full_name'],'companyId'=>(int)$u['company_id'],'userId'=>(int)$u['id'],'authVersion'=>$authVersion]];
+}
+function extension_api_web_session(): never {
+    if(($_SERVER['REQUEST_METHOD']??'')!=='POST')extension_api_reply(['error'=>'روش درخواست مجاز نیست.'],405);
+    if(!hash_equals('https://taxiranico.ir',(string)($_SERVER['HTTP_ORIGIN']??'')))extension_api_reply(['error'=>'مبدأ درخواست مجاز نیست.'],403);
+    if(!user())extension_api_reply(['error'=>'برای اتصال افزونه ابتدا وارد صدوریار شوید.'],401);
+    $u=require_login();
+    if(($u['role']??'')==='superadmin'||(int)($u['company_id']??0)<1)extension_api_reply(['error'=>'برای اتصال افزونه یک حساب فعال شرکت لازم است.'],403);
+    $u['auth_version']=(int)($_SESSION['auth_version']??0);
+    if($u['auth_version']<1||tenant_id()!==(int)$u['company_id'])extension_api_reply(['error'=>'نشست سامانه معتبر نیست؛ دوباره وارد شوید.'],401);
+    extension_api_reply(extension_api_issue_token($u,'extension.login.web_session'));
+}
 function extension_api_login(array $input): never {
     if(($_SERVER['REQUEST_METHOD']??'')!=='POST')extension_api_reply(['error'=>'روش درخواست مجاز نیست.'],405);
     if(!auth_version_ready())extension_api_reply(['error'=>'مهاجرت نشست امن ۰۱۴ برای ورود افزونه لازم است.'],503);
@@ -66,15 +87,8 @@ function extension_api_login(array $input): never {
     }catch(Throwable $ex){if(db()->inTransaction())db()->rollBack();throw $ex;}
     try{$u=auth_login_user($login,$password,true);}catch(RuntimeException){extension_api_reply(['error'=>'ورود ناموفق بود. اطلاعات حساب را بررسی کنید.'],403);}
     if(!$u)extension_api_reply(['error'=>'ورود ناموفق بود. اطلاعات را بررسی و چالش تازه‌ای دریافت کنید.'],401);
-    extension_api_ephemeral_actor($u);
-    if(!can('invoices.create'))extension_api_reply(['error'=>'حساب شما مجوز صدور فاکتور ندارد.'],403);
     auth_rate_success($attempt);
-    $plain=bin2hex(random_bytes(32));$hash=hash('sha256',$plain);$authVersion=(int)$u['auth_version'];
-    query('DELETE FROM extension_access_tokens WHERE expires_at<NOW() OR revoked_at IS NOT NULL');
-    query('INSERT INTO extension_access_tokens(token_hash,user_id,company_id,auth_version,expires_at) VALUES(?,?,?,?,DATE_ADD(NOW(),INTERVAL 30 MINUTE))',
-        [$hash,$u['id'],$u['company_id'],$authVersion]);
-    audit('extension.login');
-    extension_api_reply(['token'=>$plain,'expiresIn'=>1800,'user'=>['name'=>$u['full_name'],'companyId'=>(int)$u['company_id'],'userId'=>(int)$u['id'],'authVersion'=>$authVersion]]);
+    extension_api_reply(extension_api_issue_token($u,'extension.login'));
 }
 function extension_api_bearer(): array {
     $header=(string)($_SERVER['HTTP_AUTHORIZATION']??'');
@@ -279,6 +293,7 @@ function sodoryar_extension_api_handle(): never {
     $op=(string)($_GET['op']??'');
     try{
         if($op==='challenge')extension_api_challenge();
+        if($op==='web_session')extension_api_web_session();
         if($op==='login')extension_api_login(extension_api_input());
         if($op==='logout'){
             if(($_SERVER['REQUEST_METHOD']??'')!=='POST')extension_api_reply(['error'=>'روش درخواست مجاز نیست.'],405);
