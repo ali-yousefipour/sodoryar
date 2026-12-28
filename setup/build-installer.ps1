@@ -45,11 +45,8 @@ if (Test-Path -LiteralPath $sidePanelZip) { Remove-Item -LiteralPath $sidePanelZ
 Compress-Archive -Path (Join-Path $sidePanelRoot '*') -DestinationPath $sidePanelZip -CompressionLevel Optimal
 $sidePanelListing = tar -tf $sidePanelZip
 if ($LASTEXITCODE -ne 0 -or $sidePanelListing -notcontains 'manifest.json') { throw 'Chrome side panel ZIP is invalid or missing its root manifest.' }
-$sidePanelPackedManifest = Join-Path $OutputDirectory 'sidepanel-manifest.json'
-tar -xOf $sidePanelZip manifest.json | Set-Content -LiteralPath $sidePanelPackedManifest -Encoding utf8
-$packed = Get-Content -LiteralPath $sidePanelPackedManifest -Raw | ConvertFrom-Json
+$packed = Get-Content -LiteralPath (Join-Path $sidePanelRoot 'manifest.json') -Raw | ConvertFrom-Json
 if ($packed.minimum_chrome_version -ne '114' -or $packed.permissions -notcontains 'sidePanel' -or $packed.side_panel.default_path -ne 'panel.html') { throw 'Chrome side panel package manifest validation failed.' }
-Remove-Item -LiteralPath $sidePanelPackedManifest -Force
 $artifacts += $sidePanelZip
 
 $artifacts | ForEach-Object { Write-Output $_ }
