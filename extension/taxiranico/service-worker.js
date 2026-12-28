@@ -74,6 +74,11 @@ chrome.runtime.onInstalled.addListener(()=>{scheduleUpdateCheck();void checkForE
 chrome.runtime.onStartup.addListener(()=>{scheduleUpdateCheck();void checkForExtensionUpdate(false);});
 chrome.alarms.onAlarm.addListener(alarm=>{if(alarm?.name===UPDATE_ALARM)void checkForExtensionUpdate(true);});
 
+async function authenticateFromOpenWebSession(excludedTabId){
+  let tabs=[];try{tabs=await chrome.tabs.query({url:`${API_SITE_ORIGIN}/*`});}catch{return false;}
+  const candidate=tabs.find(tab=>Number.isInteger(tab.id)&&tab.id!==excludedTabId)||tabs.find(tab=>Number.isInteger(tab.id));
+  return candidate?authenticateFromWebSession(candidate.id):false;
+}
 async function authenticateFromWebSession(tabId){
   let injected;
   try{injected=await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},world:'MAIN',func:async()=>{
@@ -98,6 +103,7 @@ chrome.action.onClicked.addListener(async tab=>{
   if(origin===API_SITE_ORIGIN){await authenticateFromWebSession(tab.id);await openInvoiceWindow();return;}
   const trusted=origin===TAXI_ORIGIN;
   if(!trusted){await chrome.storage.session.remove(REVIEW_KEY);await openInvoiceWindow();return;}
+  await authenticateFromOpenWebSession(tab.id);
   const read=chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},func:()=>String(window.getSelection()?.toString()||'').slice(0,4000)}).catch(()=>null);
   const result=await read;
   const parsed=result?SodoryarSourceParser.parseVisibleSelection(result[0]?.result||''):{nationalCode:'',driverName:''};
