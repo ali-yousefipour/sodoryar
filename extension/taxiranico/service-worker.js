@@ -19,6 +19,7 @@ const UPDATE_STATUS_KEY='taxiranico-extension-update-status-v1';
 const UPDATE_ALARM='taxiranico-daily-update-check';
 const UPDATE_INTERVAL_MS=24*60*60*1000;
 chrome.storage.session.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
+if(chrome.sidePanel?.setPanelBehavior){void chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:true}).catch(()=>{});}
 
 function extensionPage(sender){return sender.id===chrome.runtime.id&&typeof sender.url==='string'&&sender.url.startsWith(chrome.runtime.getURL('/'));}
 function validReview(value){
