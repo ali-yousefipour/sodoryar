@@ -11,6 +11,7 @@ function authStorage(task){const next=authStorageQueue.then(task);authStorageQue
 const TOKEN_TTL_MS=30*60*1000;
 const TAXI_ORIGIN='https://taxirani.mashhad.ir';
 const API='https://taxiranico.ir/?page=extension_api&op=';
+const API_SITE_ORIGIN='https://taxiranico.ir';
 const API_ORIGIN='https://taxiranico.ir/*';
 const API_METHODS={challenge:'GET',login:'POST',logout:'POST',bootstrap:'POST',catalog:'POST',lookup:'POST',register_driver:'POST',preview:'POST',create:'POST'};
 const UPDATE_API='https://api.github.com/repos/ali-yousefipour/sodoryar/releases/latest';
@@ -73,12 +74,30 @@ chrome.runtime.onInstalled.addListener(()=>{scheduleUpdateCheck();void checkForE
 chrome.runtime.onStartup.addListener(()=>{scheduleUpdateCheck();void checkForExtensionUpdate(false);});
 chrome.alarms.onAlarm.addListener(alarm=>{if(alarm?.name===UPDATE_ALARM)void checkForExtensionUpdate(true);});
 
+async function authenticateFromWebSession(tabId){
+  let injected;
+  try{injected=await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},world:'MAIN',func:async()=>{
+    try{const response=await fetch('/?page=extension_api&op=web_session',{method:'POST',credentials:'same-origin',headers:{Accept:'application/json'},cache:'no-store'});
+      let data=null;try{data=await response.json();}catch{}return {status:response.status,data};
+    }catch{return {status:0,data:null};}
+  }});}catch{return false;}
+  const result=injected?.[0]?.result,data=result?.data,key=identityKey(data?.user),token=String(data?.token||''),expiresIn=Number(data?.expiresIn)||0;
+  if(result?.status!==200||!key||!/^[a-f0-9]{64}$/.test(token)||expiresIn<1||expiresIn>1800)return false;
+  return authStorage(async()=>{
+    const previous=(await chrome.storage.session.get(TOKEN_KEY))[TOKEN_KEY];
+    await chrome.storage.session.remove([BUSINESS_CACHE_KEY,LEGACY_CACHE_KEY,...(previous&&identityKey(previous.user)!==key?[REVIEW_KEY]:[])]);
+    await chrome.storage.session.set({[TOKEN_KEY]:{token,expiresAt:Date.now()+expiresIn*1000,user:data.user}});return true;
+  }).catch(()=>false);
+}
 // Must be invoked directly in the Chrome toolbar gesture, before any await.
 function requestApiPermission(){try{return chrome.permissions.request({origins:[API_ORIGIN]}).catch(()=>false);}catch{return Promise.resolve(false);}}
 chrome.action.onClicked.addListener(async tab=>{
   await requestApiPermission();
-  let trusted=false;try{trusted=!!tab.url&&new URL(tab.url).origin===TAXI_ORIGIN;}catch{}
-  if(!Number.isInteger(tab.id)||!trusted){await chrome.storage.session.remove(REVIEW_KEY);await openInvoiceWindow();return;}
+  let origin='';try{origin=tab.url?new URL(tab.url).origin:'';}catch{}
+  if(!Number.isInteger(tab.id)){await openInvoiceWindow();return;}
+  if(origin===API_SITE_ORIGIN){await authenticateFromWebSession(tab.id);await openInvoiceWindow();return;}
+  const trusted=origin===TAXI_ORIGIN;
+  if(!trusted){await chrome.storage.session.remove(REVIEW_KEY);await openInvoiceWindow();return;}
   const read=chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},func:()=>String(window.getSelection()?.toString()||'').slice(0,4000)}).catch(()=>null);
   const result=await read;
   const parsed=result?SodoryarSourceParser.parseVisibleSelection(result[0]?.result||''):{nationalCode:'',driverName:''};
