@@ -204,9 +204,9 @@ jobs:
           set -euo pipefail
           mkdir -p deploy-payload/public deploy-payload/_private/src deploy-payload/_private/releases/$GITHUB_SHA/src
           cp -a public/. deploy-payload/public/
+          python3 -c 'from pathlib import Path; import os; p=Path("deploy-payload/public/index.php"); p.write_text(p.read_text().replace("__SODORYAR_RELEASE_SHA__", os.environ["GITHUB_SHA"]))'
           cp -a src/. deploy-payload/_private/src/
           cp deploy-payload/_private/src/bootstrap.php deploy-payload/_private/src/auth.php deploy-payload/_private/src/subscriptions.php deploy-payload/_private/releases/$GITHUB_SHA/src/
-          printf '%s\n' "$GITHUB_SHA" > deploy-payload/_private/sodoryar-runtime-release
           cp -a vendor deploy-payload/_private/vendor
           cp -a deploy/private.htaccess deploy-payload/_private/.htaccess
           cp .env.example deploy-payload/_private/.env.example
@@ -395,8 +395,6 @@ jobs:
           # Keep the active bootstrap/auth trio untouched: old front controllers must never see a mixed trio.
           mirror -R --verbose --no-perms --transfer-all --exclude "^(bootstrap|auth|subscriptions)[.]php$" --parallel=2 deploy-payload/_private/src "$FTP_REMOTE_DIR/_private/src"
           mirror -R --verbose --no-perms --transfer-all --parallel=2 deploy-payload/_private/releases/$GITHUB_SHA "$FTP_REMOTE_DIR/_private/releases/$GITHUB_SHA"
-          put deploy-payload/_private/sodoryar-runtime-release -o "_private/sodoryar-runtime-release.next"
-          mv "_private/sodoryar-runtime-release.next" "_private/sodoryar-runtime-release"
           put deploy-payload/_private/.htaccess -o "_private/.htaccess"
           put deploy-payload/_private/.env.example -o "_private/.env.example"
           # Exclude the router from the bulk mirror: a failed transfer must not truncate production PHP.
@@ -453,7 +451,6 @@ jobs:
           get "_private/releases/$GITHUB_SHA/src/bootstrap.php" -o "$RUNNER_TEMP/sodoryar-readback-versioned-bootstrap.php"
           get "_private/releases/$GITHUB_SHA/src/auth.php" -o "$RUNNER_TEMP/sodoryar-readback-versioned-auth.php"
           get "_private/releases/$GITHUB_SHA/src/subscriptions.php" -o "$RUNNER_TEMP/sodoryar-readback-versioned-subscriptions.php"
-          get "_private/sodoryar-runtime-release" -o "$RUNNER_TEMP/sodoryar-readback-runtime-release"
           get "_private/src/modules.php" -o "$RUNNER_TEMP/sodoryar-readback-modules.php"
           get "_private/src/localization.php" -o "$RUNNER_TEMP/sodoryar-readback-localization.php"
           get "_private/src/reporting.php" -o "$RUNNER_TEMP/sodoryar-readback-reporting.php"
@@ -486,7 +483,6 @@ jobs:
           get "_private/src/fonts/Vazirmatn-Bold.ttf" -o "$RUNNER_TEMP/sodoryar-readback-Vazirmatn-Bold.ttf"
           bye
           EOF
-          test "$(cat "$RUNNER_TEMP/sodoryar-readback-runtime-release")" = "$GITHUB_SHA"
           for file in bootstrap.php auth.php subscriptions.php; do
             expected="$(sha256sum "deploy-payload/_private/releases/$GITHUB_SHA/src/$file" | cut -d' ' -f1)"
             actual="$(sha256sum "$RUNNER_TEMP/sodoryar-readback-versioned-$file" | cut -d' ' -f1)"
