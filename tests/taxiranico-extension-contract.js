@@ -199,7 +199,7 @@ test('Windows installer copies an unpacked extension to a stable per-user folder
   const index=fs.readFileSync(path.join(__dirname,'..','public','index.php'),'utf8');
   const bootstrap=fs.readFileSync(path.join(__dirname,'..','src','bootstrap.php'),'utf8');
   const deployWorkflow=fs.readFileSync(path.join(__dirname,'..','.github','workflows','deploy-shared-host.yml'),'utf8');
-  assert.match(index,/sodoryar-runtime-release/);
+  assert.match(index,/__SODORYAR_RELEASE_SHA__/);
   assert.match(index,/SODORYAR_APP_ROOT/);
   assert.match(bootstrap,/sodoryar_app_root\(\)/);
   assert.match(deployWorkflow,/releases\/\$GITHUB_SHA/);
