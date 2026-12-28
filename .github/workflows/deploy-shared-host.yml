@@ -449,6 +449,10 @@ jobs:
           set net:max-retries 3
           set net:timeout 30
           get "_private/src/bootstrap.php" -o "$RUNNER_TEMP/sodoryar-readback-bootstrap.php"
+          get "_private/releases/$GITHUB_SHA/src/bootstrap.php" -o "$RUNNER_TEMP/sodoryar-readback-versioned-bootstrap.php"
+          get "_private/releases/$GITHUB_SHA/src/auth.php" -o "$RUNNER_TEMP/sodoryar-readback-versioned-auth.php"
+          get "_private/releases/$GITHUB_SHA/src/subscriptions.php" -o "$RUNNER_TEMP/sodoryar-readback-versioned-subscriptions.php"
+          get "_private/sodoryar-runtime-release" -o "$RUNNER_TEMP/sodoryar-readback-runtime-release"
           get "_private/src/modules.php" -o "$RUNNER_TEMP/sodoryar-readback-modules.php"
           get "_private/src/localization.php" -o "$RUNNER_TEMP/sodoryar-readback-localization.php"
           get "_private/src/reporting.php" -o "$RUNNER_TEMP/sodoryar-readback-reporting.php"
@@ -481,6 +485,12 @@ jobs:
           get "_private/src/fonts/Vazirmatn-Bold.ttf" -o "$RUNNER_TEMP/sodoryar-readback-Vazirmatn-Bold.ttf"
           bye
           EOF
+          test "$(cat "$RUNNER_TEMP/sodoryar-readback-runtime-release")" = "$GITHUB_SHA"
+          for file in bootstrap.php auth.php subscriptions.php; do
+            expected="$(sha256sum "deploy-payload/_private/releases/$GITHUB_SHA/src/$file" | cut -d' ' -f1)"
+            actual="$(sha256sum "$RUNNER_TEMP/sodoryar-readback-versioned-$file" | cut -d' ' -f1)"
+            test "$expected" = "$actual" || { echo "::error::Versioned runtime $file does not match the commit."; exit 1; }
+          done
           for file in bootstrap.php modules.php localization.php reporting.php invoice_numbers.php cashbox.php expenses.php expenses_page.php expense_workflow.php expense_settlement.php expense_returns.php expense_reports.php expense_report_center.php expense_pdf.php finance_schema_health.php registry_import.php registry_import_page.php registry_reference.php registry_queue.php registry_mapping.php sms_settings.php sms_center.php sms_center_page.php sms_reminders.php correspondence.php correspondence_page.php correspondence_rich.php correspondence_organization.php; do
             expected="$(sha256sum "deploy-payload/_private/src/$file" | cut -d' ' -f1)"
             actual="$(sha256sum "$RUNNER_TEMP/sodoryar-readback-$file" | cut -d' ' -f1)"
