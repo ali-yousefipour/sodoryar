@@ -414,13 +414,13 @@ document.addEventListener('DOMContentLoaded',()=>{
       let visible=0,chosen=0,sum=0n;
       options.forEach(option=>{
         const checkbox=option.querySelector('input[type="checkbox"]');
-        const matches=normalize(option.dataset.serviceTitle).includes(term);
+        const matches=!checkbox.disabled&&normalize(option.dataset.serviceTitle).includes(term);
         option.hidden=!matches;
         if(matches)visible++;
         option.classList.toggle('is-selected',checkbox.checked);
         if(checkbox.checked){chosen++;sum+=BigInt(checkbox.dataset.servicePrice||'0');}
       });
-      count.textContent=`${moneyFormat.format(visible)} خدمت از ${moneyFormat.format(options.length)} خدمت`;
+      count.textContent=`${moneyFormat.format(visible)} خدمت از ${moneyFormat.format(options.filter(option=>!option.querySelector('input[type="checkbox"]').disabled).length)} خدمت`;
       selected.textContent=`${moneyFormat.format(chosen)} خدمت انتخاب شده`;
       // The preview must not interpret invalid "1.5" or "1,5" as 15 toman.
       // Invalid amounts stay visible as an error until the user corrects them.

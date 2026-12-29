@@ -38,14 +38,20 @@ function default_company_services(): array {
 
 /** Add only missing catalog titles; preserve company-specific prices and states. */
 function add_missing_default_services(int $companyId): int {
-    $existing = query('SELECT title FROM services WHERE company_id=?',[$companyId])->fetchAll(PDO::FETCH_COLUMN);
+    $branchId=branch_service_rates_ready()?(int)query('SELECT id FROM branches WHERE company_id=? AND is_default=1 LIMIT 1',[$companyId])->fetchColumn():null;
+    if(branch_service_rates_ready()&&!$branchId)throw new RuntimeException('شعبه پیش‌فرض شرکت تعریف نشده است.');
+    $existing = query('SELECT title FROM services WHERE company_id=?'.($branchId?' AND branch_id=?':''),$branchId?[$companyId,$branchId]:[$companyId])->fetchAll(PDO::FETCH_COLUMN);
     $known = [];
     foreach ($existing as $title) $known[mb_strtolower(trim((string)$title),'UTF-8')] = true;
     $added = 0;
     foreach (default_company_services() as [$title,$price]) {
         $key = mb_strtolower(trim($title),'UTF-8');
         if (isset($known[$key])) continue;
-        query('INSERT INTO services(company_id,title,price) VALUES(?,?,?)',[$companyId,$title,$price]);
+        if($branchId){
+            query('INSERT INTO services(company_id,branch_id,title,price) VALUES(?,?,?,?)',[$companyId,$branchId,$title,$price]);
+            $id=(int)db()->lastInsertId();
+            query('UPDATE services SET catalog_key=? WHERE id=? AND company_id=?',[$id,$id,$companyId]);
+        }else query('INSERT INTO services(company_id,title,price) VALUES(?,?,?)',[$companyId,$title,$price]);
         $known[$key] = true;
         $added++;
     }

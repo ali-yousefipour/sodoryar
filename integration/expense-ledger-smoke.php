@@ -705,3 +705,32 @@ integration_assert((int)$netReport['summary']['cash_paid']===700,'Receipt summar
 $revisionDetails=array_values(array_filter($netDetails,static fn($row)=>$row[0]===display_financial_reference('CI-REVISION')));
 integration_assert(count($revisionDetails)===1&&$revisionDetails[0][5]===money(700),'Monthly cash detail must show retained amount after refund');
 echo "PASS: dashboard cash drill-down and receipt report gross/refund/net amounts agree.\n";
+
+// Branch catalogs start as independent copies of the legacy company catalog.
+$rootBranch=(int)query('SELECT id FROM branches WHERE company_id=? AND is_default=1',[$companyA])->fetchColumn();
+$secondBranch=insert_fixture("INSERT INTO branches(company_id,branch_number,branch_code,name,is_active) VALUES(?,2,'002','CI second branch',1)",[$companyA]);
+apply_sql_fixture($root.'/database/migrations/061_branch_service_rates.sql');
+integration_assert(branch_service_rates_ready(),'Branch catalog migration did not install');
+$clonedService=(int)query('SELECT id FROM services WHERE company_id=? AND branch_id=? AND catalog_key=?',[$companyA,$secondBranch,$tariffService])->fetchColumn();
+integration_assert($clonedService>0&&$clonedService!==$tariffService,'Legacy service was not copied into the second branch');
+integration_assert((int)effective_service_rows($companyA,date('Y-m-d'),[$clonedService],$secondBranch)[0]['price']===500,'Migrated current rate changed');
+integration_assert((int)effective_service_rows($companyA,$futureDate,[$clonedService],$secondBranch)[0]['price']===750,'Migrated future rate history changed');
+$_SESSION['user']=['id'=>$managerA,'company_id'=>$companyA,'full_name'=>'CI manager','role'=>'company_admin'];
+$targetOnly=insert_fixture('INSERT INTO services(company_id,branch_id,title,price) VALUES(?,?,?,?)',[$companyA,$secondBranch,'Target only',123]);
+query('UPDATE services SET catalog_key=? WHERE id=?',[$targetOnly,$targetOnly]);
+register_initial_service_rate($companyA,$targetOnly,$managerA,'Target only',123);
+db()->beginTransaction();
+try{
+    update_service_with_rates($companyA,$tariffService,'CI Branch Source',900,1,'','CI source tariff change',$managerA,$rootBranch);
+    $copied=copy_branch_service_rates($companyA,$rootBranch,$secondBranch,$managerA);
+    db()->commit();
+}catch(Throwable $ex){db()->rollBack();throw $ex;}
+integration_assert($copied>0,'Copy reported no active source services');
+$copiedToday=effective_service_rows($companyA,date('Y-m-d'),[$clonedService],$secondBranch);
+$copiedFuture=effective_service_rows($companyA,$futureDate,[$clonedService],$secondBranch);
+integration_assert((int)$copiedToday[0]['price']===900&&$copiedToday[0]['title']==='CI Branch Source','Destination current tariff differs from source');
+integration_assert((int)$copiedFuture[0]['price']===900,'Obsolete destination future schedule overrode copied rate');
+integration_assert((int)query('SELECT is_active FROM services WHERE id=?',[$targetOnly])->fetchColumn()===0,'Target-only service stayed active after replacement');
+integration_assert(effective_service_rows($companyA,date('Y-m-d'),[$tariffService],$secondBranch)===[],'Another branch service ID was accepted for invoice pricing');
+integration_assert(effective_service_rows($companyB,date('Y-m-d'),[$clonedService],$secondBranch)===[],'Cross-tenant service leaked into branch quotation');
+echo "PASS: branch catalog migration, preserved history, current tariff copy, replacement and tenant isolation.\n";

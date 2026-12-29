@@ -710,6 +710,20 @@ def main() -> None:
             if width > viewport + 2:
                 manager_a.screenshot(path=str(OUTPUT / f"route-{route}-overflow.png"), full_page=True)
                 raise AssertionError(f"{route} overflows 390px viewport ({width}px > {viewport}px)")
+        # Sweep the remaining tenant screens with the same disposable manager account.
+        for route in (
+            "expenses", "expense_reports", "branches", "branch_users", "bank_accounts",
+            "invoice_manager", "finance_health", "registry_import", "registry_reference",
+            "correspondence", "sms_center", "sms_reports", "sms_settings",
+        ):
+            response = manager_a.goto(f"{ORIGIN}/?page={route}", wait_until="domcontentloaded")
+            body = manager_a.locator("body").inner_text()
+            assert response and response.status == 200 and "Fatal error:" not in body and "Uncaught " not in body, (
+                f"{route} failed for the disposable manager: HTTP {response.status if response else 0}, {body[:500]}"
+            )
+            assert manager_a.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), (
+                f"{route} overflows the 390px viewport"
+            )
         # IAM permission categories should stay compact and keyboard-expandable.
         manager_a.goto(f"{ORIGIN}/?page=roles", wait_until="domcontentloaded")
         permission_groups = manager_a.locator(".permission-matrix").first.locator(
@@ -977,6 +991,43 @@ def main() -> None:
         manager_a.goto(f"{ORIGIN}/?page=receipt&id={cash_id}")
         expect(manager_a.locator('.receipt')).to_contain_text('۵۵٬۰۰۰')
         expect(manager_a.locator('.receipt')).to_contain_text('۴۰٬۰۰۰')
+        # Create two distinct branch catalogs, then replace only the destination.
+        manager_a.goto(f"{ORIGIN}/?page=services")
+        branch_select = manager_a.locator('form[method="get"] select[name="branch_id"]')
+        branch_ids = branch_select.locator('option').evaluate_all('(options) => options.map(o => o.value)')
+        assert len(branch_ids) >= 2, 'The fixture needs two active branches for tariff QA'
+        source_branch, target_branch = branch_ids[0], branch_ids[1]
+        manager_a.goto(f"{ORIGIN}/?page=services&branch_id={target_branch}")
+        manager_a.locator('[data-dialog-open="serviceCreate"]').click()
+        target_form = manager_a.locator('#serviceCreate form')
+        target_form.locator('[name="title"]').fill('CI target-only QA service')
+        target_form.locator('[name="price"]').fill('321')
+        target_form.locator('button').last.click()
+        expect(manager_a.locator('tbody tr').filter(has_text='CI target-only QA service')).to_contain_text('فعال')
+        manager_a.goto(f"{ORIGIN}/?page=services&branch_id={source_branch}")
+        manager_a.locator('[data-dialog-open="serviceCreate"]').click()
+        source_form = manager_a.locator('#serviceCreate form')
+        source_form.locator('[name="title"]').fill('CI source QA service')
+        source_form.locator('[name="price"]').fill('432')
+        source_form.locator('button').last.click()
+        source_row = manager_a.locator('tbody tr').filter(has_text='CI source QA service')
+        expect(source_row).to_contain_text('فعال')
+        manager_a.goto(f"{ORIGIN}/?page=services&branch_id={target_branch}")
+        assert manager_a.locator('tbody tr').filter(has_text='CI source QA service').count() == 0, (
+            'A new source service appeared in the destination before copying'
+        )
+        copy_form = manager_a.locator('form').filter(has=manager_a.locator('[name="action"][value="copy_branch"]'))
+        copy_form.locator('[name="source_branch_id"]').select_option(source_branch)
+        copy_form.get_by_role('button', name='کپی در شعبهٔ انتخاب‌شده').click()
+        expect(manager_a.locator('tbody tr').filter(has_text='CI source QA service')).to_contain_text('۴۳۲')
+        expect(manager_a.locator('tbody tr').filter(has_text='CI target-only QA service')).to_contain_text('غیرفعال')
+        manager_a.goto(f"{ORIGIN}/?page=invoices")
+        manager_a.locator('#invoiceWizardOpen').click()
+        manager_a.locator('#invoiceBranch').select_option(target_branch)
+        expect(manager_a.locator('[data-service-option]').filter(has_text='CI source QA service').locator('input:not([disabled])')).to_have_count(1)
+        assert manager_a.locator('[data-service-option]').filter(has_text='CI target-only QA service').is_hidden(), (
+            'Inactive destination-only service was offered for invoice creation'
+        )
         context_b.close()
         context_a.close()
         browser.close()

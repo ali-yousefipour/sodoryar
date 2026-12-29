@@ -145,8 +145,16 @@ function extension_api_bootstrap(): never {
 }
 function extension_api_catalog(): never {
     if(($_SERVER['REQUEST_METHOD']??'')!=='POST')extension_api_reply(['error'=>'روش درخواست مجاز نیست.'],405);
-    [$tenant]=extension_api_context();
-    extension_api_reply(['services'=>effective_service_rows($tenant,date('Y-m-d'))]);
+    [$tenant,$actor]=extension_api_context();
+    if(branches_ready()){
+        $services=[];
+        foreach(branch_choices($tenant,$actor) as $branch){
+            foreach(effective_service_rows($tenant,date('Y-m-d'),[],(int)$branch['id']) as $row){
+                $row['branch_id']=(int)$branch['id'];$services[]=$row;
+            }
+        }
+    }else $services=effective_service_rows($tenant,date('Y-m-d'));
+    extension_api_reply(['services'=>$services]);
 }
 function extension_api_driver(int $tenant,string $code): array {
     $code=ascii_digits(trim($code));
@@ -214,7 +222,7 @@ function extension_api_quote(int $tenant,int $actor,array $input): array {
     $titles=[];$prices=[];foreach($extrasInput as $item){if(!is_array($item))throw new RuntimeException('خدمت موردی معتبر نیست.');$titles[]=$item['title']??'';$prices[]=$item['price']??'';}
     $extras=normalize_invoice_extra_rows($titles,$prices);
     if(!$selected&&!$extras)throw new RuntimeException('حداقل یک خدمت یا آیتم موردی انتخاب کنید.');
-    $items=$selected?effective_service_rows($tenant,$date,$selected):[];
+    $items=$selected?effective_service_rows($tenant,$date,$selected,$branch):[];
     if(count($items)!==count($selected))throw new RuntimeException('یک یا چند خدمت معتبر نیست؛ فهرست را تازه‌سازی کنید.');
     $total=sum_invoice_line_amounts(array_merge($items,$extras));
     $payments=invoice_payment_rows(extension_api_payment_input($input),$total,($input['allowPartial']??false)===true,($input['approveCredit']??false)===true);
