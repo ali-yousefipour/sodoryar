@@ -60,6 +60,7 @@ require __DIR__ . '/_private/src/financial_issue_reviews.php';
 require __DIR__ . '/_private/src/dashboard_finance.php';
 require __DIR__ . '/_private/src/finance_schema_health.php';
 require __DIR__ . '/_private/src/default_services.php';
+require __DIR__ . '/_private/src/appointments.php';
 require __DIR__ . '/_private/src/registry_import.php';
 require __DIR__ . '/_private/src/registry_import_page.php';
 require __DIR__ . '/_private/src/registry_reference.php';
@@ -104,8 +105,16 @@ function admin_password_reset_dialog(string $dialogId,int $target,string $name,?
 </form></dialog>
 <?php }
 $page = (string) ($_GET['page'] ?? 'dashboard');
-$valid = ['extension_api','registry_reference','correspondence','sms_center','sms_reports','sms_settings','registry_import','expense_reports','expense_attachment','expenses','branches','branch_users','bank_accounts','login','logout','dashboard','companies','users','roles','customers','driver_account','payment_receipt','services','service_rate_history','invoices','invoice_manager','cashbox','periods','finance_health','reports','finance_center','receipt','bills','pos','commissions','templates','settings','activity','profile','driver_lookup','global_search','dashboard_detail','service_rate_quotes','user_preferences','user_photo','my_photo','template_logo'];
+$valid = ['extension_api','registry_reference','correspondence','sms_center','sms_reports','sms_settings','registry_import','expense_reports','expense_attachment','expenses','branches','branch_users','bank_accounts','login','logout','dashboard','companies','users','roles','customers','driver_account','payment_receipt','services','service_rate_history','invoices','invoice_manager','cashbox','periods','finance_health','reports','finance_center','receipt','bills','pos','commissions','templates','settings','activity','profile','driver_lookup','global_search','dashboard_detail','service_rate_quotes','user_preferences','user_photo','my_photo','template_logo','appointments','queue_public','queue_pager','queue_events','queue_heartbeat'];
 if (!in_array($page, $valid, true)) { http_response_code(404); exit('صفحه پیدا نشد'); }
+if($page==='queue_heartbeat') appointment_pager_heartbeat();
+if (in_array($page,['queue_public','queue_pager','queue_events'],true)) {
+    if ($_SERVER['REQUEST_METHOD']!=='GET') { http_response_code(405); exit; }
+    if ($page==='queue_events') appointment_public_api();
+    header("Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+    header('Cache-Control: no-store, private');header('Referrer-Policy: no-referrer');
+    $mode=$page==='queue_pager'?'pager':'display'; ?><!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>نمایش وضعیت نوبت</title><link rel="stylesheet" href="assets/appointments.css"></head><body><?php render_appointment_public($mode,(string)($_GET['token']??'')); ?></body></html><?php exit;
+}
 if ($page==='extension_api') sodoryar_extension_api_handle();
 if ($page==='user_photo') {
     if ($_SERVER['REQUEST_METHOD']!=='GET') { http_response_code(405); exit; }
@@ -1082,6 +1091,7 @@ try {
         if (in_array($page,['branches','branch_users','bank_accounts'],true)) company_resources_post($page,$action);
         if ($page==='expenses') expense_handle_post($action);
         if ($page==='cashbox') cashbox_handle_post($action);
+        if ($page==='appointments' && str_starts_with($action,'appointment_')) { appointment_handle($action,tenant_id()); redirect('appointments','تغییر نوبت‌دهی ثبت شد.'); }
         if ($page==='periods' && $action==='lock_period') {
             require_permission('periods.manage');
             accounting_lock_period(tenant_id(),(int)user()['id'],
@@ -1112,6 +1122,7 @@ if ($page === 'customers') require_permission('customers.view');
 if ($page==='driver_account') { require_permission('customers.view'); require_permission('invoices.view'); }
 if ($page==='invoice_manager') require_permission('invoices.view');
 if ($page==='cashbox') require_permission('cashbox.view');
+if ($page==='appointments') require_permission('invoices.create');
 if ($page==='periods'||$page==='finance_health') require_permission('periods.manage');
 if ($page==='invoices' && !can('invoices.view') && !can('invoices.create')) { http_response_code(403); exit('دسترسی مجاز نیست'); }
 if ($page==='receipt'||$page==='payment_receipt') require_permission('invoices.view');
@@ -1279,6 +1290,7 @@ if ($tenant) {
     if (can('customers.view')) $navItems[]=['customers','تاکسیرانان','drivers','عملیات و صدور'];
     if (can('services.view')) $navItems[]=['services','خدمات و تعرفه‌ها','services','عملیات و صدور'];
     if (can('invoices.create')) $navItems[]=['invoices','صدور فاکتور جدید','invoices','عملیات روزانه'];
+    if (can('invoices.create')) $navItems[]=['appointments','نوبت‌دهی مراجعین','dashboard','عملیات روزانه'];
     if (can('invoices.view')) $navItems[]=['invoice_manager','مدیریت و گزارش فاکتورها','invoice_manager','عملیات روزانه'];
     if (can('expenses.view')) { $navItems[]=['expenses','هزینه‌ها','expenses','عملیات روزانه']; $navItems[]=['expense_reports','گزارش هزینه‌ها','expense_reports','گزارش‌ها و نظارت']; }
     if (can('cashbox.view')) $navItems[]=['cashbox','صندوق و تسویه روزانه','cashbox','عملیات روزانه'];
@@ -1692,6 +1704,8 @@ $voidRecord=database_table_exists('invoice_voids')?query('SELECT reason,voided_a
 <?php render_expenses(tenant_id()); ?>
 <?php elseif($page==='cashbox'): ?>
 <?php render_cashbox((int)$tenant); ?>
+<?php elseif($page==='appointments'): ?>
+<?php render_appointments((int)$tenant); ?>
 <?php elseif($page==='periods'): ?>
 <?php render_accounting_periods((int)$tenant); ?>
 <?php elseif($page==='finance_health'): ?>
