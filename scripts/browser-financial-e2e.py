@@ -744,7 +744,7 @@ def main() -> None:
         # field inside one CSRF-protected form, without exposing new routes.
         manager_a.goto(f"{ORIGIN}/?page=settings", wait_until="domcontentloaded")
         expect(manager_a.locator(".settings-workspace")).to_be_visible()
-        expect(manager_a.locator(".settings-index-link")).to_have_count(3)
+        expect(manager_a.locator(".settings-index-link")).to_have_count(4)
         for section in ("settings-company", "settings-commission", "settings-invoice"):
             expect(manager_a.locator(f"#{section}")).to_be_visible()
         settings_form = manager_a.locator(".settings-form")
