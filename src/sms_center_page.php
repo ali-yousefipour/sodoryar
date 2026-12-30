@@ -87,12 +87,35 @@ function sms_render_line_options(array $catalog,array $chosen=[]):void {
     }
     foreach($chosen as $value)if(is_string($value)&&!in_array($value,$rendered,true))echo '<option value="'.e($value).'" selected>خط ذخیره‌شده (دیگر در فهرست موجود نیست)</option>';
 }
+function sms_campaign_progress_response(int $company,int $actor,int $id):never {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: private, no-store, max-age=0');
+    if($_SERVER['REQUEST_METHOD']!=='GET'){http_response_code(405);exit;}
+    if(!can('sms.send')&&!can('sms.reports.view')){http_response_code(403);echo '{"error":"دسترسی مجاز نیست."}';exit;}
+    $scope=can('sms.reports.view')?'':' AND actor_id=?';
+    $args=can('sms.reports.view')?[$id,$company]:[$id,$company,$actor];
+    $campaign=query('SELECT id,title,recipient_count FROM sms_campaigns WHERE id=? AND company_id=?'.$scope,$args)->fetch();
+    if(!$campaign){http_response_code(404);echo '{"error":"عملیات در دسترس نیست."}';exit;}
+    $counts=['queued'=>0,'processing'=>0,'accepted'=>0,'delivered'=>0,'delivery_failed'=>0,'failed'=>0,'unknown'=>0,'cancelled'=>0];
+    foreach(query('SELECT status,COUNT(*) n FROM sms_queue WHERE campaign_id=? AND company_id=? GROUP BY status',[$id,$company])->fetchAll() as $row){
+        if(array_key_exists($row['status'],$counts))$counts[$row['status']]=(int)$row['n'];
+    }
+    $total=array_sum($counts);$sent=$counts['accepted']+$counts['delivered']+$counts['delivery_failed'];
+    $remaining=$counts['queued']+$counts['processing'];$resolved=$total-$remaining;$retryable=0;
+    if(sms_recovery_ready())$retryable=(int)query("SELECT COUNT(*) FROM sms_queue WHERE company_id=? AND campaign_id=? AND status='failed' AND failure_stage='preflight' AND send_attempted_at IS NULL",[$company,$id])->fetchColumn();
+    $oldest=(string)(query("SELECT MIN(scheduled_at) FROM sms_queue WHERE company_id=? AND campaign_id=? AND status='queued' AND scheduled_at<=NOW()",[$company,$id])->fetchColumn()?:'');
+    $age=$oldest!==''?max(0,time()-strtotime($oldest)):0;$workerEnabled=config('SMS_WORKER_ENABLED','0')==='1';
+    $workerState=$remaining===0?'idle':(!$workerEnabled?'disabled':($age>=300?'stalled':'active'));
+    echo json_encode(['id'=>(int)$id,'title'=>(string)$campaign['title'],'total'=>$total,'sent'=>$sent,'remaining'=>$remaining,'failed'=>$counts['failed']+$counts['delivery_failed'],'retryable'=>$retryable,'progress'=>$total?min(100,(int)floor($resolved*100/$total)):100,'counts'=>$counts,'worker_state'=>$workerState,'worker_enabled'=>$workerEnabled],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);exit;
+}
 function render_sms_center(int $company):void {
+    echo '<link rel="stylesheet" href="assets/sms-center.css?v='.e((string)filemtime(SODORYAR_APP_ROOT.'/assets/sms-center.css')).'">';
     sms_center_allowed();$actor=(int)user()['id'];
     $draft=$_SERVER['REQUEST_METHOD']==='POST'&&($_POST['action']??'')==='preview'?$_POST:[];
     $draftValue=static function(string $key,string $default='')use($draft):string{$value=$draft[$key]??$default;return is_scalar($value)?(string)$value:$default;};
     $draftLines=is_array($draft['lines']??null)?array_values(array_filter($draft['lines'],static fn($value)=>is_string($value)&&strlen($value)<=720)):[];
     echo '<section class="card sy-module-heading"><div><h1>مرکز ارسال پیامک</h1><p class="muted">پیش‌نمایش و تأیید مستقل، ارسال با حساب همین شرکت و پیگیری صف.</p></div></section>';
+    if(isset($_GET['progress'])){ $id=filter_var($_GET['progress'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]); if(!$id){http_response_code(400);exit;} sms_campaign_progress_response($company,$actor,(int)$id); }
     if(!sms_queue_ready()){echo '<div class="alert error">مهاجرت ۰۴۰ هنوز اجرا نشده است.</div>';return;}
     $s=sms_settings_public($company);$registryGlobal=sms_registry_global(sms_registry_policy($company));
     $scopeLabel=$registryGlobal?'کل بانک مرکزی رانندگان و مشتریان شرکت':'فقط مشتریان ثبت‌شده شرکت';
@@ -190,13 +213,14 @@ function render_sms_center(int $company):void {
         echo '<tr><td>'.e(fa_digits($c['id'])).'</td><td>'.e($c['title']).'</td><td>'.e(jalali_datetime($c['scheduled_at'])).'</td><td>'.e(fa_digits($c['recipient_count'])).' / '.e(fa_digits($c['segment_count'])).'</td><td>';
         foreach($statusMap[$c['id']]??[] as $status=>$n)echo '<p>'.e($labels[$status]??$status).' : '.e(fa_digits($n)).'</p>';
         echo '</td><td>';
-        if(can('sms.reports.view'))echo '<a href="?page=sms_center&amp;export=report&amp;campaign_id='.(int)$c['id'].'">اکسل گزارش</a>';
+        echo '<button type="button" class="small secondary sy-sms-progress-open" data-sms-progress="'.(int)$c['id'].'">روند ارسال</button>';if(can('sms.reports.view'))echo '<a href="?page=sms_center&amp;export=report&amp;campaign_id='.(int)$c['id'].'">اکسل گزارش</a>';
         if(can('sms.send')&&!empty($statusMap[$c['id']]['queued']))echo '<form method="post">'.csrf_field().'<input type="hidden" name="action" value="cancel"><input type="hidden" name="campaign_id" value="'.e($c['id']).'"><button class="small secondary">لغو ارسال‌نشده</button></form>';
         if(can('sms.send')&&!empty($retryableMap[$c['id']])&&$recoveryReady)echo '<p>ارسال‌های قطع‌شده پیش از ارائه‌دهنده: '.e(fa_digits($retryableMap[$c['id']])).'</p><form method="post">'.csrf_field().'<input type="hidden" name="action" value="retry_preflight"><input type="hidden" name="campaign_id" value="'.e($c['id']).'"><label><input type="checkbox" name="confirm_retry" value="1" required> فقط پیام‌هایی که ارسالشان آغاز نشده دوباره صف شوند.</label><button class="small secondary">تلاش دوباره</button></form>';
         echo '</td></tr>';
     }
     if(!$campaigns)echo '<tr><td colspan="6">هنوز ارسالی ثبت نشده است.</td></tr>';
-    echo '</tbody></table></div></section>';
+    echo '</tbody></table></div><dialog class="sy-sms-progress" data-sms-progress-dialog aria-labelledby="sySmsProgressTitle"><div class="sy-sms-progress__head"><div><p class="sy-sms-progress__eyebrow">پیگیری زنده</p><h2 id="sySmsProgressTitle" data-sms-progress-title>وضعیت ارسال پیامک</h2></div><button type="button" class="secondary small" data-sms-progress-close aria-label="بستن پنجره">×</button></div><div class="sy-sms-progress__meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-sms-progress-meter><span data-sms-progress-bar></span></div><strong class="sy-sms-progress__percent" data-sms-progress-percent>۰٪</strong><div class="sy-sms-progress__stats"><article><span>ارسال‌شده</span><b data-sms-progress-sent>۰</b></article><article><span>باقی‌مانده</span><b data-sms-progress-remaining>۰</b></article><article><span>ناموفق</span><b data-sms-progress-failed>۰</b></article></div><p class="sy-sms-progress__state" role="status" aria-live="polite" data-sms-progress-state>در حال دریافت وضعیت…</p><div class="sy-sms-progress__actions" data-sms-progress-actions></div></dialog></section>';
+    echo '<script src="assets/sms-center-progress.js?v='.e((string)filemtime(SODORYAR_APP_ROOT.'/assets/sms-center-progress.js')).'" defer></script>';
     }
 }
 
