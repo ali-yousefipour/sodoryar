@@ -7,3 +7,5 @@
 .sy-sms-progress__state{padding:.8rem 1rem;margin:.5rem 0 0;border-radius:10px;background:#f4f2f8;line-height:1.8}.sy-sms-progress__actions{margin-top:.75rem}.sy-sms-history td:last-child{min-width:150px}.sy-sms-history td:last-child form{margin-top:.55rem}.sy-sms-progress button{min-height:44px}
 @media(max-width:700px){.sy-sms-status{grid-template-columns:1fr}.sy-sms-progress{padding:1rem}.sy-sms-progress__stats{gap:.4rem}.sy-sms-progress__stats article{padding:.6rem}}
 @media(prefers-reduced-motion:reduce){.sy-sms-progress__meter span{transition:none}}
+
+.sy-sms-worker-card{border-inline-start:4px solid #8270bd;background:#faf9fd}.sy-sms-worker-card .is-ready{color:#17663d}.sy-sms-worker-card .is-warning{color:#8a4c00}.sy-sms-worker-card code{direction:ltr;unicode-bidi:isolate;display:inline-block;background:#eeebf5;border-radius:5px;padding:.1rem .35rem;overflow-wrap:anywhere}.sy-sms-worker-card p{line-height:1.9}
