@@ -4,7 +4,7 @@ declare(strict_types=1);
 /** Branch-scoped appointment queue. All mutation entry points require the authenticated tenant and branch. */
 function appointment_ready(): bool {
     static $ready=null;
-    if ($ready===null) $ready=(int)query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('appointment_branch_settings','appointments','appointment_events')")->fetchColumn()===6;
+    if ($ready===null) $ready=(int)query("SELECT COUNT(DISTINCT TABLE_NAME) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE' AND TABLE_NAME IN ('appointment_branch_settings','appointment_services','appointment_counters','appointment_issue_limits','appointments','appointment_events','appointment_call_events')")->fetchColumn()===7;
     return $ready;
 }
 function appointment_branch_ready(): bool {
@@ -22,6 +22,14 @@ function appointment_public_branch(string $token): ?array {
 }
 function appointment_issue(int $tenant,int $branch,int $actor,int $service): array {
     branch_require($tenant,$actor,$branch);
+    if(!query('SELECT 1 FROM appointment_services WHERE id=? AND company_id=? AND branch_id=? AND is_active=1',[$service,$tenant,$branch])->fetchColumn())throw new RuntimeException('خدمت فعال همین شعبه را انتخاب کنید.');
+    db()->beginTransaction();
+    try {
+        query('INSERT INTO appointment_issue_limits(company_id,branch_id,actor_id,window_started_at,request_count) VALUES(?,?,?,NOW(),1) ON DUPLICATE KEY UPDATE request_count=IF(window_started_at<DATE_SUB(NOW(),INTERVAL 1 MINUTE),1,request_count+1),window_started_at=IF(window_started_at<DATE_SUB(NOW(),INTERVAL 1 MINUTE),NOW(),window_started_at)',[$tenant,$branch,$actor]);
+        $rate=(int)query('SELECT request_count FROM appointment_issue_limits WHERE company_id=? AND branch_id=? AND actor_id=? FOR UPDATE',[$tenant,$branch,$actor])->fetchColumn();
+        db()->commit();
+        if($rate>30)throw new RuntimeException('محدودیت صدور نوبت در این دقیقه تکمیل شده است؛ کمی بعد دوباره تلاش کنید.');
+    } catch(Throwable $ex) { if(db()->inTransaction())db()->rollBack(); throw $ex; }
     db()->beginTransaction();
     try {
         $svc=query('SELECT id,title,queue_code FROM appointment_services WHERE id=? AND company_id=? AND branch_id=? AND is_active=1 FOR UPDATE',[$service,$tenant,$branch])->fetch();
@@ -94,7 +102,7 @@ function render_appointment_report(int $tenant,int $branch,array $services): voi
 }
 function render_appointments(int $tenant): void {
     require_permission('invoices.create');
-    if(!appointment_ready()||!appointment_branch_ready()){echo '<section class="card"><h1>نوبت‌دهی مراجعین</h1><p class="alert">برای فعال‌شدن، مهاجرت ۰۳۶ و جدول‌های شعبه لازم است.</p></section>';return;}
+    if(!appointment_ready()||!appointment_branch_ready()){echo '<section class="card"><h1>نوبت‌دهی مراجعین</h1><p class="alert">برای فعال‌شدن، مهاجرت ۰۶۲ و جدول‌های شعبه لازم است.</p></section>';return;}
     $actor=(int)user()['id'];$branches=branch_choices($tenant,$actor);$branch=appointment_scope($tenant,$_GET['branch_id']??($branches[0]['id']??0));
     $services=query('SELECT id,title,queue_code FROM appointment_services WHERE company_id=? AND branch_id=? AND is_active=1 ORDER BY title',[$tenant,$branch])->fetchAll();
     $rows=query('SELECT a.id,a.queue_number,a.status,a.booth,a.created_at,s.title service_title FROM appointments a JOIN appointment_services s ON s.id=a.service_id AND s.company_id=a.company_id AND s.branch_id=a.branch_id WHERE a.company_id=? AND a.branch_id=? AND a.queue_date=? AND a.status IN (\'waiting\',\'called\',\'serving\') ORDER BY FIELD(a.status,\'serving\',\'called\',\'waiting\'),a.id LIMIT 100',[$tenant,$branch,(new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran')))->format('Y-m-d')])->fetchAll();

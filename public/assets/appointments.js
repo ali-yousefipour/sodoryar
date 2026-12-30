@@ -35,7 +35,7 @@
   const poll = async () => {
     if (busy) return; busy = true;
     try {
-      const response = await fetch(`?page=queue_events&token=${encodeURIComponent(token)}`, { credentials: 'omit', cache: 'no-store', headers: { Accept: 'application/json' } });
+      const response = await fetch(`?page=queue_events&token=${encodeURIComponent(token)}`, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
       if (!response.ok) throw new Error('offline');
       const payload = await response.json(); status.textContent = 'اتصال برقرار است';
       const events = payload.events || [];

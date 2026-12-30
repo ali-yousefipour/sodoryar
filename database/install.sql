@@ -836,9 +836,9 @@ CREATE TABLE IF NOT EXISTS auth_web_sessions (
  CONSTRAINT fk_auth_web_user FOREIGN KEY (user_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Queue schema for fresh installs (migration 036).
--- 036: Branch-scoped appointments and public display/pager events.
--- Apply after 035 and multibranch foundation 024.
+-- Queue schema for fresh installs (migration 062).
+-- 062: Branch-scoped appointments and public display/pager events.
+-- Apply after the existing migrations through 061.
 CREATE TABLE IF NOT EXISTS appointment_branch_settings (
  company_id BIGINT UNSIGNED NOT NULL,
  branch_id BIGINT UNSIGNED NOT NULL,
@@ -865,6 +865,13 @@ CREATE TABLE IF NOT EXISTS appointment_counters (
  service_id BIGINT UNSIGNED NOT NULL, queue_date DATE NOT NULL, last_number INT UNSIGNED NOT NULL DEFAULT 0,
  PRIMARY KEY(company_id,branch_id,service_id,queue_date),
  CONSTRAINT fk_appt_counter_service FOREIGN KEY(service_id,company_id,branch_id) REFERENCES appointment_services(id,company_id,branch_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS appointment_issue_limits (
+ company_id BIGINT UNSIGNED NOT NULL, branch_id BIGINT UNSIGNED NOT NULL, actor_id BIGINT UNSIGNED NOT NULL,
+ window_started_at DATETIME NOT NULL, request_count SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+ PRIMARY KEY(company_id,branch_id,actor_id),
+ CONSTRAINT fk_appt_limit_branch FOREIGN KEY(branch_id,company_id) REFERENCES branches(id,company_id),
+ CONSTRAINT fk_appt_limit_actor FOREIGN KEY(actor_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS appointments (
  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, company_id BIGINT UNSIGNED NOT NULL,

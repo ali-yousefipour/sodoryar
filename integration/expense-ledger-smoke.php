@@ -18,10 +18,11 @@ foreach(range(1,2) as $pass)foreach(range(23,29) as $version){
     integration_assert(count($files)===1,'Missing or ambiguous expense migration '.$version);
     apply_sql_fixture($files[0]);
 }
-$appointmentMigration=glob($root.'/database/migrations/036_appointments_queue.sql');
-integration_assert(count($appointmentMigration)===1,'Missing or ambiguous appointment queue migration 036');
+$appointmentMigration=glob($root.'/database/migrations/062_appointments_queue.sql');
+integration_assert(count($appointmentMigration)===1,'Missing or ambiguous appointment queue migration 062');
 apply_sql_fixture($appointmentMigration[0]);
 apply_sql_fixture($appointmentMigration[0]);
+integration_assert(appointment_ready()&&appointment_branch_ready(),'Appointment schema readiness check failed');
 integration_assert(expenses_ready()&&expense_extensions_ready()&&expense_returns_ready(),'Expense schema not ready');
 integration_assert(count(array_filter(sodoryar_finance_schema_checks(),static fn($check)=>$check['installed']))===14,'Finance health did not detect all migrated expense stages');
 query("UPDATE users SET role='company_admin' WHERE company_id=? AND id=?",[$companyA,$userA]);
@@ -31,6 +32,10 @@ $queueService=insert_fixture('INSERT INTO appointment_services(company_id,branch
 $queueFirst=appointment_issue($companyA,$branch,$userA,$queueService);
 $queueSecond=appointment_issue($companyA,$branch,$userA,$queueService);
 integration_assert($queueFirst['number']!==$queueSecond['number'],'Daily queue number was duplicated');
+$beforeRateLimit=(int)query('SELECT COUNT(*) FROM appointments WHERE company_id=? AND branch_id=?',[$companyA,$branch])->fetchColumn();
+query('UPDATE appointment_issue_limits SET request_count=30 WHERE company_id=? AND branch_id=? AND actor_id=?',[$companyA,$branch,$userA]);
+$rateLimitBlocked=false;try{appointment_issue($companyA,$branch,$userA,$queueService);}catch(RuntimeException){$rateLimitBlocked=true;}
+integration_assert($rateLimitBlocked&&(int)query('SELECT COUNT(*) FROM appointments WHERE company_id=? AND branch_id=?',[$companyA,$branch])->fetchColumn()===$beforeRateLimit,'Appointment issue rate limit did not block the 31st request');
 appointment_transition($companyA,$branch,$userA,$queueFirst['id'],'call','1');
 $duplicateCallBlocked=false;try{appointment_transition($companyA,$branch,$userA,$queueFirst['id'],'call','2');}catch(RuntimeException){$duplicateCallBlocked=true;}
 integration_assert($duplicateCallBlocked,'A called appointment was assigned to a second booth');
