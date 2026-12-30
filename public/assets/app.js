@@ -720,6 +720,10 @@ document.addEventListener('DOMContentLoaded',()=>{
     const mobileField=dialog.querySelector('[data-driver-mobile]');
     const lineSearch=dialog.querySelector('[data-driver-line-search]');
     const lineSelect=dialog.querySelector('[data-driver-line-select]');
+    form.elements.driver_type?.addEventListener('change',()=>{
+      const target=new URL(window.location.href);target.searchParams.set('page','invoices');target.searchParams.set('driver_type',form.elements.driver_type.value);
+      window.location.assign(target.href);
+    });
     const lineOptions=[...lineSelect.options].slice(1).map(option=>({value:option.value,label:option.textContent}));
     const normalizeLine=value=>String(value??'').normalize('NFKC').replace(/ي/g,'ی').replace(/ك/g,'ک').trim().toLocaleLowerCase('fa');
     const updateLineOptions=()=>{
@@ -832,7 +836,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         // Exact lookup avoids the autocomplete-prefix limit: a 10-digit code
         // must be resolved against the shared global register directly.
         const parameter=code.length===10?'national_code':'prefix';
-        const body=new URLSearchParams({csrf:document.querySelector('meta[name="csrf-token"]')?.content||'', [parameter]:code});
+        const body=new URLSearchParams({csrf:document.querySelector('meta[name="csrf-token"]')?.content||'', [parameter]:code,driver_type:form.elements.driver_type?.value||'taxi'});
         const response=await fetch('?page=driver_lookup',{
           method:'POST',body,credentials:'same-origin',signal:controller.signal,
           headers:{Accept:'application/json','Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'}

@@ -12,16 +12,46 @@ require $root.'/src/expense_financial_forms.php';
 require $root.'/src/expense_reports.php';
 require $root.'/src/expense_report_center.php';
 require $root.'/src/expense_pdf.php';
+require $root.'/src/appointments.php';
 foreach(range(1,2) as $pass)foreach(range(23,29) as $version){
     $files=glob($root.'/database/migrations/'.sprintf('%03d',$version).'_*.sql');
     integration_assert(count($files)===1,'Missing or ambiguous expense migration '.$version);
     apply_sql_fixture($files[0]);
 }
+$appointmentMigration=glob($root.'/database/migrations/062_appointments_queue.sql');
+integration_assert(count($appointmentMigration)===1,'Missing or ambiguous appointment queue migration 062');
+apply_sql_fixture($appointmentMigration[0]);
+apply_sql_fixture($appointmentMigration[0]);
+integration_assert(appointment_ready()&&appointment_branch_ready(),'Appointment schema readiness check failed');
 integration_assert(expenses_ready()&&expense_extensions_ready()&&expense_returns_ready(),'Expense schema not ready');
 integration_assert(count(array_filter(sodoryar_finance_schema_checks(),static fn($check)=>$check['installed']))===14,'Finance health did not detect all migrated expense stages');
 query("UPDATE users SET role='company_admin' WHERE company_id=? AND id=?",[$companyA,$userA]);
 $_SESSION['user']=['id'=>$userA,'company_id'=>$companyA,'full_name'=>'CI expense manager','role'=>'company_admin'];
 $branch=(int)query('SELECT id FROM branches WHERE company_id=? AND is_default=1',[$companyA])->fetchColumn();
+$queueService=insert_fixture('INSERT INTO appointment_services(company_id,branch_id,title,queue_code,created_by) VALUES(?,?,?,?,?)',[$companyA,$branch,'CI queue service','CI',$userA]);
+$queueFirst=appointment_issue($companyA,$branch,$userA,$queueService);
+$queueSecond=appointment_issue($companyA,$branch,$userA,$queueService);
+integration_assert($queueFirst['number']!==$queueSecond['number'],'Daily queue number was duplicated');
+$beforeRateLimit=(int)query('SELECT COUNT(*) FROM appointments WHERE company_id=? AND branch_id=?',[$companyA,$branch])->fetchColumn();
+query('UPDATE appointment_issue_limits SET request_count=30 WHERE company_id=? AND branch_id=? AND actor_id=?',[$companyA,$branch,$userA]);
+$rateLimitBlocked=false;try{appointment_issue($companyA,$branch,$userA,$queueService);}catch(RuntimeException){$rateLimitBlocked=true;}
+integration_assert($rateLimitBlocked&&(int)query('SELECT COUNT(*) FROM appointments WHERE company_id=? AND branch_id=?',[$companyA,$branch])->fetchColumn()===$beforeRateLimit,'Appointment issue rate limit did not block the 31st request');
+appointment_transition($companyA,$branch,$userA,$queueFirst['id'],'call','1');
+$duplicateCallBlocked=false;try{appointment_transition($companyA,$branch,$userA,$queueFirst['id'],'call','2');}catch(RuntimeException){$duplicateCallBlocked=true;}
+integration_assert($duplicateCallBlocked,'A called appointment was assigned to a second booth');
+appointment_transition($companyA,$branch,$userA,$queueFirst['id'],'start','1');
+appointment_transition($companyA,$branch,$userA,$queueFirst['id'],'complete','1');
+appointment_transition($companyA,$branch,$userA,$queueSecond['id'],'call','2');
+appointment_transition($companyA,$branch,$userA,$queueSecond['id'],'noshow','2','CI no-show');
+integration_assert((int)query('SELECT COUNT(*) FROM appointment_events WHERE company_id=? AND branch_id=?',[$companyA,$branch])->fetchColumn()===7,'Appointment status history incomplete');
+$foreignBranch=(int)query('SELECT id FROM branches WHERE company_id=? AND is_default=1',[$companyB])->fetchColumn();
+$foreignQueueBlocked=false;try{appointment_issue($companyA,$foreignBranch,$userA,$queueService);}catch(RuntimeException){$foreignQueueBlocked=true;}
+integration_assert($foreignQueueBlocked,'Cross-company queue issue was accepted');
+query('INSERT INTO appointment_branch_settings(company_id,branch_id,public_token) VALUES(?,?,?)',[$companyA,$branch,str_repeat('a',64)]);
+integration_assert((int)(appointment_public_branch(str_repeat('a',64))['branch_id']??0)===$branch,'Public queue token resolved to the wrong branch');
+integration_assert(appointment_pager_claim($companyA,$branch,hash('sha256','ci-pager-one')),'First pager device was not claimed');
+integration_assert(!appointment_pager_claim($companyA,$branch,hash('sha256','ci-pager-two')),'A second pager device took the active branch lease');
+integration_assert(appointment_pager_claim($companyA,$branch,hash('sha256','ci-pager-one')),'Active pager heartbeat was rejected');
 $category=(int)query("SELECT id FROM expense_categories WHERE company_id=? AND classification='expense' LIMIT 1",[$companyA])->fetchColumn();
 $register=insert_fixture('INSERT INTO cash_registers(company_id,branch_id,name) VALUES(?,?,?)',[$companyA,$branch,'CI expenses isolated']);
 $shift=insert_fixture("INSERT INTO cash_shifts(company_id,register_id,operator_id,opening_cash,started_at) VALUES(?,?,?,?,NOW())",[$companyA,$register,$userA,2000000]);

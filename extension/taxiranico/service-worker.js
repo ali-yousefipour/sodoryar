@@ -10,6 +10,7 @@ let authStorageQueue=Promise.resolve();
 function authStorage(task){const next=authStorageQueue.then(task);authStorageQueue=next.catch(()=>{});return next;}
 const TOKEN_TTL_MS=30*60*1000;
 const TAXI_ORIGIN='https://taxirani.mashhad.ir';
+const FREIGHT_ORIGIN='https://ftms.mashhad.ir';
 const API='https://taxiranico.ir/?page=extension_api&op=';
 const API_SITE_ORIGIN='https://taxiranico.ir';
 const API_ORIGIN='https://taxiranico.ir/*';
@@ -29,9 +30,9 @@ function validReview(value){
   const driverName=String(value?.driverName||[firstName,lastName].filter(Boolean).join(' ')).trim().slice(0,180);
   return {nationalCode:SodoryarSourceParser.validIranianNationalCode(nationalCode)?nationalCode:'',firstName,lastName,driverName};
 }
-async function startReview(fields,openWindow){
+async function startReview(fields,openWindow,driverType='taxi'){
   const clean=validReview(fields);
-  await chrome.storage.session.set({[REVIEW_KEY]:{fields:clean,createdAt:Date.now()}});
+  await chrome.storage.session.set({[REVIEW_KEY]:{fields:clean,driverType:driverType==='freight'?'freight':'taxi',createdAt:Date.now()}});
   await openWindow();
 }
 
@@ -106,13 +107,14 @@ chrome.action.onClicked.addListener(async tab=>{
   let origin='';try{origin=tab.url?new URL(tab.url).origin:'';}catch{}
   if(!Number.isInteger(tab.id)){await openInvoiceWindow();return;}
   if(origin===API_SITE_ORIGIN){await authenticateFromWebSession(tab.id);await openInvoiceWindow();return;}
-  const trusted=origin===TAXI_ORIGIN;
+  const driverType=origin===FREIGHT_ORIGIN?'freight':'taxi';
+  const trusted=origin===TAXI_ORIGIN||origin===FREIGHT_ORIGIN;
   if(!trusted){await chrome.storage.session.remove(REVIEW_KEY);await openInvoiceWindow();return;}
   await authenticateFromOpenWebSession(tab.id);
   const read=chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},func:()=>String(window.getSelection()?.toString()||'').slice(0,4000)}).catch(()=>null);
   const result=await read;
   const parsed=result?SodoryarSourceParser.parseVisibleSelection(result[0]?.result||''):{nationalCode:'',driverName:''};
-  await chrome.storage.session.set({[REVIEW_KEY]:{fields:validReview(parsed),createdAt:Date.now(),readError:result?'':'این صفحه در دسترس نبود؛ اطلاعات را دستی وارد کنید.'}});
+  await chrome.storage.session.set({[REVIEW_KEY]:{fields:validReview(parsed),driverType,createdAt:Date.now(),readError:result?'':'این صفحه در دسترس نبود؛ اطلاعات را دستی وارد کنید.'}});
   await openInvoiceWindow();
 });
 
@@ -142,10 +144,11 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
     }).catch(error=>sendResponse({networkError:true,networkCode:String(error?.name||'PermissionCheckError'),status:0,data:null}));
     return true;
   }
-  if(message?.type==='START_INVOICE_FROM_TAXI'){
-    let trusted=false;try{trusted=new URL(sender.url||'').origin===TAXI_ORIGIN;}catch{}
+  if(message?.type==='START_INVOICE_FROM_TAXI'||message?.type==='START_FREIGHT_INVOICE'){
+    const expected=message.type==='START_FREIGHT_INVOICE'?FREIGHT_ORIGIN:TAXI_ORIGIN;
+    let trusted=false;try{trusted=new URL(sender.url||'').origin===expected;}catch{}
     if(!trusted||!Number.isInteger(sender.tab?.id)){sendResponse({ok:false});return;}
-    requestApiPermission().then(async()=>{await authenticateFromOpenWebSession(sender.tab.id);await startReview(message.fields,()=>openInvoiceWindow());}).then(()=>sendResponse({ok:true})).catch(()=>sendResponse({ok:false}));return true;
+    requestApiPermission().then(async()=>{await authenticateFromOpenWebSession(sender.tab.id);await startReview(message.fields,()=>openInvoiceWindow(),message.type==='START_FREIGHT_INVOICE'?'freight':'taxi');}).then(()=>sendResponse({ok:true})).catch(()=>sendResponse({ok:false}));return true;
   }
   if(message?.type==='AUTHENTICATE_FROM_OPEN_WEB_SESSION'&&extensionPage(sender)){
     authenticateFromOpenWebSession().then(authenticated=>sendResponse({authenticated})).catch(()=>sendResponse({authenticated:false}));return true;

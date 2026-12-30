@@ -8,3 +8,5 @@
 [data-sodoryar-invoice-button]:hover:not(:disabled){background:#382465;color:#fff}
 @media(max-width:480px){[data-sodoryar-invoice-button]{margin-block:4px;margin-inline-start:4px;padding-inline:12px}}
 @media(prefers-reduced-motion:reduce){[data-sodoryar-invoice-button]{transition:none}}
+.sodoryar-ftms-button{position:fixed;z-index:2147483000;inset-inline-start:24px;bottom:24px;padding:13px 20px;border:2px solid #e8f4f1;border-radius:10px;background:#075e54;color:#fff;font:700 15px Vazirmatn,Tahoma,sans-serif;box-shadow:0 6px 20px #0004;cursor:pointer}
+.sodoryar-ftms-button:hover{background:#064c44}.sodoryar-ftms-button:focus-visible{outline:3px solid #f3c84b;outline-offset:3px}.sodoryar-ftms-button:disabled{opacity:.7;cursor:wait}

@@ -18,16 +18,18 @@ document.addEventListener('DOMContentLoaded',()=>{
  const show=(n,focus=true)=>{
   step=n;stages.forEach(e=>e.hidden=Number(e.dataset.wizardStage)!==n+1);
   prev.hidden=n===0;next.hidden=n===3;saves.forEach(b=>b.hidden=n!==3);
-  status.textContent=['۱ از ۴ — انتخاب تاکسیران','۲ از ۴ — خدمات و اقلام','۳ از ۴ — پرداخت','۴ از ۴ — بررسی نهایی'][n];
+  const freight=form.elements.driver_type?.value==='freight';
+  status.textContent=[`۱ از ۴ — انتخاب ${freight?'رانندهٔ بار':'تاکسیران'}`,'۲ از ۴ — خدمات و اقلام','۳ از ۴ — پرداخت','۴ از ۴ — بررسی نهایی'][n];
   stepItems.forEach((item,i)=>{item.classList.toggle('is-complete',i<n);if(i===n)item.setAttribute('aria-current','step');else item.removeAttribute('aria-current');});
   body.scrollTop=0;
   error.textContent='';
   if(n===3){
    const list=form.querySelector('[data-wizard-review]');list.replaceChildren();
    const add=(k,v)=>{const p=document.createElement('p'),label=document.createElement('b'),value=document.createElement('span');label.textContent=k;value.textContent=v;p.append(label,value);if(k==='مبلغ فاکتور'||k==='مانده')p.classList.add('is-total');list.append(p);};
+   add('نوع فاکتور',freight?'حمل‌ونقل بار درون‌شهری':'تاکسیرانی');
    add('کد ملی',form.elements.driver_national_code.value.replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]));
    add('تاریخ فاکتور',form.querySelector('[data-jalali-open]').textContent.trim());
-   add('تاکسیران',form.querySelector('[data-driver-result]').textContent);
+   add(freight?'رانندهٔ بار':'تاکسیران',form.querySelector('[data-driver-result]').textContent);
    form.querySelectorAll('[data-service-option] input:checked').forEach(e=>add('خدمت',e.closest('label').textContent.trim()));
    form.querySelectorAll('.extra-invoice-row').forEach(e=>add('خدمت موردی',e.querySelector('[name="extra_title[]"]').value+' — '+e.querySelector('[name="extra_price[]"]').value));
    if(!form.querySelector('#invoiceNoInitialPayment').checked){
@@ -44,7 +46,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   const fields=stages.filter(e=>Number(e.dataset.wizardStage)===n+1).flatMap(e=>[...e.querySelectorAll('input,select,textarea')]);
   const invalid=fields.find(e=>!e.disabled&&e.willValidate&&!e.checkValidity());
   if(invalid){invalid.reportValidity();return fail('اطلاعات این مرحله را اصلاح کنید.',invalid);}
-  if(n===0&&form.querySelector('[data-driver-result]').dataset.status!=='found')return fail('ابتدا تاکسیران را شناسایی یا مشخصات او را تأیید کنید.',form.elements.driver_national_code);
+  if(n===0&&form.querySelector('[data-driver-result]').dataset.status!=='found')return fail(`ابتدا ${form.elements.driver_type?.value==='freight'?'رانندهٔ بار':'تاکسیران'} را شناسایی یا مشخصات او را تأیید کنید.`,form.elements.driver_national_code);
   if(n===1){
    const extras=[...form.querySelectorAll('.extra-invoice-row')];
    if(extras.some(e=>{const t=e.querySelector('[name="extra_title[]"]').value.trim(),p=e.querySelector('[name="extra_price[]"]').value;return !t||money(p)<=0n;}))return fail('عنوان و مبلغ معتبر همه خدمات موردی را وارد کنید.');

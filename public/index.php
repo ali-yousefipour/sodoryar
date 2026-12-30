@@ -60,11 +60,13 @@ require __DIR__ . '/_private/src/financial_issue_reviews.php';
 require __DIR__ . '/_private/src/dashboard_finance.php';
 require __DIR__ . '/_private/src/finance_schema_health.php';
 require __DIR__ . '/_private/src/default_services.php';
+require __DIR__ . '/_private/src/appointments.php';
 require __DIR__ . '/_private/src/registry_import.php';
 require __DIR__ . '/_private/src/registry_import_page.php';
 require __DIR__ . '/_private/src/registry_reference.php';
 require __DIR__ . '/_private/src/registry_queue.php';
 require __DIR__ . '/_private/src/registry_mapping.php';
+require __DIR__ . '/_private/src/freight_registry.php';
 require __DIR__ . '/_private/src/registry_reversal.php';
 require __DIR__ . '/_private/src/sms_documents.php';
 require __DIR__ . '/_private/src/sms_settings.php';
@@ -104,8 +106,16 @@ function admin_password_reset_dialog(string $dialogId,int $target,string $name,?
 </form></dialog>
 <?php }
 $page = (string) ($_GET['page'] ?? 'dashboard');
-$valid = ['extension_api','registry_reference','correspondence','sms_center','sms_reports','sms_settings','registry_import','expense_reports','expense_attachment','expenses','branches','branch_users','bank_accounts','login','logout','dashboard','companies','users','roles','customers','driver_account','payment_receipt','services','service_rate_history','invoices','invoice_manager','cashbox','periods','finance_health','reports','finance_center','receipt','bills','pos','commissions','templates','settings','activity','profile','driver_lookup','global_search','dashboard_detail','service_rate_quotes','user_preferences','user_photo','my_photo','template_logo'];
+$valid = ['extension_api','registry_reference','freight_registry','correspondence','sms_center','sms_reports','sms_settings','registry_import','expense_reports','expense_attachment','expenses','branches','branch_users','bank_accounts','login','logout','dashboard','companies','users','roles','customers','driver_account','payment_receipt','services','service_rate_history','invoices','invoice_manager','cashbox','periods','finance_health','reports','finance_center','receipt','bills','pos','commissions','templates','settings','activity','profile','driver_lookup','global_search','dashboard_detail','service_rate_quotes','user_preferences','user_photo','my_photo','template_logo','appointments','queue_public','queue_pager','queue_events','queue_heartbeat'];
 if (!in_array($page, $valid, true)) { http_response_code(404); exit('صفحه پیدا نشد'); }
+if($page==='queue_heartbeat') appointment_pager_heartbeat();
+if (in_array($page,['queue_public','queue_pager','queue_events'],true)) {
+    if ($_SERVER['REQUEST_METHOD']!=='GET') { http_response_code(405); exit; }
+    if ($page==='queue_events') appointment_public_api();
+    header("Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+    header('Cache-Control: no-store, private');header('Referrer-Policy: no-referrer');
+    $mode=$page==='queue_pager'?'pager':'display'; ?><!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>نمایش وضعیت نوبت</title><link rel="stylesheet" href="assets/appointments.css"></head><body><?php render_appointment_public($mode,(string)($_GET['token']??'')); ?></body></html><?php exit;
+}
 if ($page==='extension_api') sodoryar_extension_api_handle();
 if ($page==='user_photo') {
     if ($_SERVER['REQUEST_METHOD']!=='GET') { http_response_code(405); exit; }
@@ -292,13 +302,19 @@ if ($page==='driver_lookup') {
     if (isset($_POST['prefix'])) {
         if (!can('invoices.create')) { http_response_code(403); echo json_encode(['error'=>'دسترسی مجاز نیست.'],JSON_UNESCAPED_UNICODE); exit; }
         if (!valid_driver_lookup_prefix($prefix)) { http_response_code(422); echo json_encode(['error'=>'حداقل شش رقم کد ملی وارد کنید.'],JSON_UNESCAPED_UNICODE); exit; }
-        $drivers=query('SELECT national_code,first_name,last_name,line_area,vehicle_plate FROM global_drivers WHERE national_code LIKE ? ORDER BY national_code ASC LIMIT 8',[$prefix.'%'])->fetchAll(PDO::FETCH_ASSOC);
+        $lookupType=freight_driver_type($_POST['driver_type']??'taxi',tenant_id());
+        $drivers=$lookupType==='freight'
+            ? query("SELECT national_code,first_name,last_name,line_area,NULL vehicle_plate FROM customers WHERE company_id=? AND driver_type='freight' AND national_code LIKE ? ORDER BY national_code ASC LIMIT 8",[tenant_id(),$prefix.'%'])->fetchAll(PDO::FETCH_ASSOC)
+            : query('SELECT national_code,first_name,last_name,line_area,vehicle_plate FROM global_drivers WHERE national_code LIKE ? ORDER BY national_code ASC LIMIT 8',[$prefix.'%'])->fetchAll(PDO::FETCH_ASSOC);
         echo json_encode(['drivers'=>$drivers,'exact'=>strlen($prefix)===10 && count($drivers)===1 && $drivers[0]['national_code']===$prefix],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR); exit;
     }
     $code=ascii_digits(trim((string)($_POST['national_code']??'')));
     if (!preg_match('/^[0-9]{10}$/D',$code)) { http_response_code(422); echo json_encode(['error'=>'کد ملی ده‌رقمی وارد کنید.'],JSON_UNESCAPED_UNICODE); exit; }
-    $found=query('SELECT national_code,first_name,last_name,line_area,vehicle_plate FROM global_drivers WHERE national_code=?',[$code])->fetch();
-    if (!$found) { http_response_code(404); echo json_encode(['error'=>'تاکسیران پیدا نشد.'],JSON_UNESCAPED_UNICODE); exit; }
+    $lookupType=freight_driver_type($_POST['driver_type']??'taxi',tenant_id());
+    $found=$lookupType==='freight'
+        ? query("SELECT national_code,first_name,last_name,line_area,NULL vehicle_plate FROM customers WHERE company_id=? AND driver_type='freight' AND national_code=?",[tenant_id(),$code])->fetch()
+        : query('SELECT national_code,first_name,last_name,line_area,vehicle_plate FROM global_drivers WHERE national_code=?',[$code])->fetch();
+    if (!$found) { http_response_code(404); echo json_encode(['error'=>$lookupType==='freight'?'رانندهٔ حمل بار در پرونده شرکت پیدا نشد.':'تاکسیران پیدا نشد.'],JSON_UNESCAPED_UNICODE); exit; }
     echo json_encode(['driver'=>$found],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR); exit;
 }
 
@@ -339,6 +355,7 @@ try {
         $action = (string) ($_POST['action'] ?? '');
         if ($page==='registry_reference') { require_permission('imports.view'); registry_reference_post($action); }
         if ($page==='registry_import') { require_permission('imports.view'); registry_import_post($action); }
+        if ($page==='freight_registry') { require_permission('imports.view'); freight_registry_post($action,tenant_id()); }
         if ($page==='sms_settings') { require_permission('sms.settings.view'); sms_settings_post($action); }
         if ($page==='correspondence') correspondence_post($action);
         if ($page==='sms_center') { sms_center_allowed(); sms_center_post($action); }
@@ -727,6 +744,7 @@ try {
         }
         if ($page === 'services' && $action === 'add') {
             require_admin(); $title = trim((string)($_POST['title'] ?? ''));
+            $driverType=freight_driver_type($_POST['driver_type']??'taxi',tenant_id());
             $price = parse_money_input($_POST['price'] ?? null);
             if ($title==='' || mb_strlen($title)>200 || $price===false) throw new RuntimeException('عنوان و مبلغ معتبر وارد کنید.');
             $tenant=tenant_id();
@@ -734,7 +752,7 @@ try {
             $branch=branch_require($tenant,(int)user()['id'],$_POST['branch_id']??null);
             db()->beginTransaction();
             try {
-                query('INSERT INTO services(company_id,branch_id,title,price) VALUES(?,?,?,?)',[$tenant,$branch,$title,$price]);
+                query('INSERT INTO services(company_id,branch_id,driver_type,title,price) VALUES(?,?,?,?,?)',[$tenant,$branch,$driverType,$title,$price]);
                 $serviceId=(int)db()->lastInsertId();
                 query('UPDATE services SET catalog_key=? WHERE id=? AND company_id=?',[$serviceId,$serviceId,$tenant]);
                 register_initial_service_rate($tenant,$serviceId,(int)user()['id'],$title,$price);
@@ -794,6 +812,7 @@ try {
                 throw new RuntimeException('این درخواست صدور قبلاً ثبت شده یا فرم منقضی شده است؛ صفحه را تازه‌سازی کنید.');
             }
             $national=ascii_digits(trim((string)($_POST['driver_national_code']??'')));
+            $driverType=freight_driver_type($_POST['driver_type']??'taxi',$tenant);
             $selected = normalize_invoice_service_ids($_POST['service_ids'] ?? []);
             $extras=normalize_invoice_extra_rows($_POST['extra_title']??[],$_POST['extra_price']??[]);
             // The invoice date is independent of its immutable creation timestamp.
@@ -822,10 +841,13 @@ try {
                 }
                 accounting_assert_write_open($tenant,$invoiceDate);
                 $issueBranch=branches_ready()?branch_require($tenant,$actor,$_POST['branch_id']??null):null;
-                $customer=register_missing_driver($tenant,$national,(array)($_POST['new_driver']??[]),true);
-                if (!query('SELECT id FROM customers WHERE id=? AND company_id=?',[$customer,$tenant])->fetch()) throw new RuntimeException('مشتری متعلق به شرکت نیست.');
+                $customer=$driverType==='freight'
+                    ? register_freight_customer($tenant,$national,(array)($_POST['new_driver']??[]))
+                    : register_missing_driver($tenant,$national,(array)($_POST['new_driver']??[]),true);
+                $customerRow=query('SELECT id,driver_type FROM customers WHERE id=? AND company_id=?',[$customer,$tenant])->fetch();
+                if (!$customerRow || $customerRow['driver_type']!==$driverType) throw new RuntimeException('نوع راننده با پرونده مالی شرکت مطابقت ندارد.');
                 $items=[];
-                if ($selected) $items=effective_service_rows($tenant,$invoiceDate,$selected,$issueBranch);
+                if ($selected) $items=effective_service_rows($tenant,$invoiceDate,$selected,$issueBranch,$driverType);
                 if (count($items)!==count($selected)) throw new RuntimeException('یک یا چند خدمت معتبر نیست.');
                 $total = sum_invoice_line_amounts(array_merge($items,$extras));
                 $allowPartial=isset($_POST['allow_partial']) && (string)$_POST['allow_partial']==='1';
@@ -843,6 +865,7 @@ try {
                 $ref=count($paymentRows)===1?$paymentRows[0]['tracking']:null;
                 $number = insert_invoice_with_short_number($tenant,$customer,(int)user()['id'],$total,$payment,$payment==='pos'?$ref:null,$invoiceDate);
                 $invoiceId = (int)db()->lastInsertId();
+                query('UPDATE invoices SET driver_type=? WHERE company_id=? AND id=?',[$driverType,$tenant,$invoiceId]);
                 if ($issueBranch!==null) query('UPDATE invoices SET branch_id=? WHERE company_id=? AND id=?',[$issueBranch,$tenant,$invoiceId]);
                 foreach ($items as $item) query('INSERT INTO invoice_items(company_id,invoice_id,service_id,service_title,price) VALUES(?,?,?,?,?)',[$tenant,$invoiceId,$item['id'],$item['title'],$item['price']]);
                 foreach ($extras as $extra) query('INSERT INTO invoice_items(company_id,invoice_id,service_id,service_title,price) VALUES(?,?,?,?,?)',[$tenant,$invoiceId,null,$extra['title'],$extra['price']]);
@@ -1082,6 +1105,7 @@ try {
         if (in_array($page,['branches','branch_users','bank_accounts'],true)) company_resources_post($page,$action);
         if ($page==='expenses') expense_handle_post($action);
         if ($page==='cashbox') cashbox_handle_post($action);
+        if ($page==='appointments' && str_starts_with($action,'appointment_')) { appointment_handle($action,tenant_id()); redirect('appointments','تغییر نوبت‌دهی ثبت شد.'); }
         if ($page==='periods' && $action==='lock_period') {
             require_permission('periods.manage');
             accounting_lock_period(tenant_id(),(int)user()['id'],
@@ -1103,7 +1127,7 @@ if ($page === 'roles') { require_admin(); require_permission('roles.manage'); }
 if ($page === 'services' || $page==='service_rate_history') require_permission('services.view');
 if ($page === 'templates' || $page === 'settings') require_admin();
 if ($permission=module_page_permission($page)) require_permission($permission);
-if (in_array($page,['registry_import','registry_reference'],true)) require_permission('imports.view');
+if (in_array($page,['registry_import','registry_reference','freight_registry'],true)) require_permission('imports.view');
 if ($page==='sms_settings') require_permission('sms.settings.view');
 if ($page==='correspondence') require_permission('automation.view');
 if ($page==='sms_center') { sms_center_allowed(); tenant_id(); }
@@ -1112,6 +1136,7 @@ if ($page === 'customers') require_permission('customers.view');
 if ($page==='driver_account') { require_permission('customers.view'); require_permission('invoices.view'); }
 if ($page==='invoice_manager') require_permission('invoices.view');
 if ($page==='cashbox') require_permission('cashbox.view');
+if ($page==='appointments') require_permission('invoices.create');
 if ($page==='periods'||$page==='finance_health') require_permission('periods.manage');
 if ($page==='invoices' && !can('invoices.view') && !can('invoices.create')) { http_response_code(403); exit('دسترسی مجاز نیست'); }
 if ($page==='receipt'||$page==='payment_receipt') require_permission('invoices.view');
@@ -1164,27 +1189,27 @@ if (in_array($page,['reports','activity'],true) && $tenant) {
                 $transactions=invoice_payment_report((int)$tenant,$reportFilter,10001);
                 if ((int)$transactions['summary']['transaction_count']>10000) throw new RuntimeException('تعداد تراکنش‌ها بیش از ۱۰٬۰۰۰ است؛ فیلترهای گزارش را محدود کنید.');
                 $rows=array_map(static fn($p)=>[
-                    display_financial_reference($p['invoice_number']),jalali_datetime($p['paid_at'],true),
+                    display_financial_reference($p['invoice_number']),$p['driver_type']==='freight'?'حمل‌ونقل بار':'تاکسیرانی',jalali_datetime($p['paid_at'],true),
                     fa_digits((string)$p['national_code']),$p['customer'],$p['operator_name'],
                     $p['payment_method']==='cash'?'نقدی':'کارتخوان',
                     display_financial_reference($p['tracking_number']??''),display_financial_reference($p['reference_number']??''),
                     (int)$p['amount'],(int)$p['refunded_amount'],(int)$p['net_amount']
                 ],$transactions['rows']);
-                export_excel_xlsx('sodoryar-invoice-payments',['شماره فاکتور','زمان دریافت','کد ملی','نام راننده','اپراتور','روش دریافت','پیگیری','مرجع','مبلغ اولیه','استرداد','دریافت خالص'],$rows,[8,9,10]);
+                export_excel_xlsx('sodoryar-invoice-payments',['شماره فاکتور','نوع فاکتور','زمان دریافت','کد ملی','نام راننده','اپراتور','روش دریافت','پیگیری','مرجع','مبلغ اولیه','استرداد','دریافت خالص'],$rows,[9,10,11]);
             } elseif ($page==='reports') {
                 $reportData=invoice_report($tenant,$reportFilter,10000);
                 if ((int)$reportData['summary']['qty']>10000) {
                     throw new RuntimeException('تعداد فاکتورهای این خروجی بیش از ۱۰٬۰۰۰ مورد است؛ برای دریافت فایل کامل، بازه تاریخ یا فیلترها را محدود کنید.');
                 }
-                $rows=array_map(static fn($r)=>[display_financial_reference($r['invoice_number']),jalali_datetime($r['invoice_date'] ?: $r['created_at'],true),fa_digits((string)$r['national_code']),$r['customer'],$r['operator_name'],$r['payment_type']==='cash'?'نقدی':($r['payment_type']==='pos'?'کارتخوان':'ترکیبی'),display_financial_reference($r['pos_ref']),money_toman($r['total_amount'])],$reportData['rows']);
-                export_excel_xlsx('sodoryar-invoices',['شماره فاکتور','تاریخ','کد ملی','نام راننده','اپراتور','نوع پرداخت','کد پیگیری','مبلغ'],$rows);
+                $rows=array_map(static fn($r)=>[display_financial_reference($r['invoice_number']),$r['driver_type']==='freight'?'حمل‌ونقل بار':'تاکسیرانی',jalali_datetime($r['invoice_date'] ?: $r['created_at'],true),fa_digits((string)$r['national_code']),$r['customer'],$r['operator_name'],$r['payment_type']==='cash'?'نقدی':($r['payment_type']==='pos'?'کارتخوان':'ترکیبی'),display_financial_reference($r['pos_ref']),money_toman($r['total_amount'])],$reportData['rows']);
+                export_excel_xlsx('sodoryar-invoices',['شماره فاکتور','نوع فاکتور','تاریخ','کد ملی','نام راننده','اپراتور','نوع پرداخت','کد پیگیری','مبلغ'],$rows);
             } else {
                 // Fetch one extra record to detect and refuse a silently truncated export.
                 $rows=activity_report($tenant,$reportFilter,10001);
                 if (count($rows)>10000) {
                     throw new RuntimeException('تعداد سوابق فعالیت بیش از ۱۰٬۰۰۰ ردیف است؛ برای خروجی کامل، فیلتر تاریخ یا کاربر را محدود کنید.');
                 }
-                export_excel_xlsx('sodoryar-activity',['تاریخ و ساعت','کاربر','عملیات','توضیحات'],array_map(static fn($r)=>[jalali_datetime($r['created_at']),$r['full_name'],$r['action'],$r['details']],$rows));
+                export_excel_xlsx('sodoryar-activity',['تاریخ و ساعت','کاربر','عملیات','توضیحات'],array_map(static fn($r)=>[jalali_datetime($r['created_at']),$r['full_name'],$r['action_label'],$r['details_label']],$rows));
             }
         }
     } catch (PDOException $ex) {
@@ -1279,6 +1304,7 @@ if ($tenant) {
     if (can('customers.view')) $navItems[]=['customers','تاکسیرانان','drivers','عملیات و صدور'];
     if (can('services.view')) $navItems[]=['services','خدمات و تعرفه‌ها','services','عملیات و صدور'];
     if (can('invoices.create')) $navItems[]=['invoices','صدور فاکتور جدید','invoices','عملیات روزانه'];
+    if (can('invoices.create')) $navItems[]=['appointments','نوبت‌دهی مراجعین','dashboard','عملیات روزانه'];
     if (can('invoices.view')) $navItems[]=['invoice_manager','مدیریت و گزارش فاکتورها','invoice_manager','عملیات روزانه'];
     if (can('expenses.view')) { $navItems[]=['expenses','هزینه‌ها','expenses','عملیات روزانه']; $navItems[]=['expense_reports','گزارش هزینه‌ها','expense_reports','گزارش‌ها و نظارت']; }
     if (can('cashbox.view')) $navItems[]=['cashbox','صندوق و تسویه روزانه','cashbox','عملیات روزانه'];
@@ -1307,6 +1333,7 @@ if (can('sms.reports.view')||can('sms.send')) $navItems[]=['sms_reports','گزا
 if (can('sms.settings.view')) $navItems[]=['sms_settings','تنظیمات وب‌سرویس پیامک','settings','تنظیمات و پیکربندی'];
 if (can('automation.view')) $navItems[]=['correspondence','اتوماسیون اداری','activity','عملیات و صدور'];
 if (can('imports.view')) $navItems[]=['registry_import','ورود و به‌روزرسانی اطلاعات','drivers','تنظیمات و پیکربندی'];
+if (can('imports.view')) $navItems[]=['freight_registry','رانندگان و پروانه‌های حمل بار','drivers','تنظیمات و پیکربندی'];
 $navItems[]=['profile','پروفایل و امنیت','profile','حساب کاربری'];
 $navCategories=[];
 foreach ($navItems as $item) $navCategories[$item[3]][]=$item;
@@ -1337,6 +1364,7 @@ $navGroup=null;
 <?php elseif($page==='sms_settings'): render_sms_settings($tenant); ?>
 <?php elseif($page==='registry_reference'): render_registry_reference(); ?>
 <?php elseif($page==='registry_import'): render_registry_import(); ?>
+<?php elseif($page==='freight_registry'): render_freight_registry((int)$tenant); ?>
 <?php elseif(is_super() && !$tenant && !in_array($page,['companies','profile'],true)): ?>
 <section class="dashboard-hero global-hero"><div><span class="hero-eyebrow">فرماندهی مجموعه</span><h1>داشبورد مدیریت کل صدوریار</h1><p>نمای تجمیعی شرکت‌ها، کاربران و عملیات مالی، بدون تغییر در استقلال اطلاعات شرکت‌ها</p></div><div class="hero-actions"><a class="hero-button" href="?page=companies">مدیریت شرکت‌ها</a><a class="hero-secondary" href="?page=sms_reports">گزارش پیامک شرکت‌ها</a><a class="hero-secondary" href="?page=profile">امنیت حساب مدیر کل</a></div></section>
 <?php $globalValid=database_table_exists('invoice_voids')?' WHERE NOT EXISTS(SELECT 1 FROM invoice_voids v WHERE v.invoice_id=invoices.id AND v.company_id=invoices.company_id)':''; $globalToday=$globalValid?str_replace(' WHERE ',' WHERE DATE(created_at)=CURRENT_DATE() AND ', $globalValid):' WHERE DATE(created_at)=CURRENT_DATE()'; $globalStats=query('SELECT (SELECT COUNT(*) FROM companies) companies,(SELECT COUNT(*) FROM companies WHERE is_active=1) active_companies,(SELECT COUNT(*) FROM users WHERE is_active=1 AND company_id IS NOT NULL) active_users,(SELECT COUNT(*) FROM invoices'.$globalValid.') invoices,(SELECT COALESCE(SUM(total_amount),0) FROM invoices'.$globalValid.') revenue,(SELECT COUNT(*) FROM invoices'.$globalToday.') today_invoices')->fetch(); ?>
@@ -1555,15 +1583,16 @@ $userListSQL=user_photo_table_ready()?'SELECT u.id,u.full_name,u.username,u.role
 <div class="heading"><h1>تعریف خدمات و تعرفه‌ها</h1><?php if(user()['role']!=='operator'&&$serviceBranchId): ?><button type="button" data-dialog-open="serviceCreate">+ خدمت جدید</button><?php endif; ?></div>
 <?php if($serviceBranchId): ?><form method="get" class="card"><input type="hidden" name="page" value="services"><label>شعبه<select name="branch_id" onchange="this.form.submit()" required><?php foreach($serviceBranches as $branch): ?><option value="<?=e($branch['id'])?>" <?=$serviceBranchId===(int)$branch['id']?'selected':''?>><?=e($branch['name'])?></option><?php endforeach; ?></select></label><noscript><button>نمایش تعرفه</button></noscript></form><?php else: ?><div class="alert error">شعبهٔ فعال و مجاز برای این حساب وجود ندارد.</div><?php endif; ?>
 <?php if(user()['role']!=='operator'&&$serviceBranchId): ?>
-<dialog id="serviceCreate" class="app-dialog"><form method="post" class="stack"><?=csrf_field()?><input type="hidden" name="action" value="add"><input type="hidden" name="branch_id" value="<?=e($serviceBranchId)?>"><h2>ثبت خدمت جدید در این شعبه</h2><label>عنوان خدمت<input name="title" maxlength="200" required></label><label>مبلغ (تومان)<input name="price" type="text" inputmode="numeric" data-money-input data-currency="تومان" maxlength="22" required></label><div class="dialog-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button>ذخیره خدمت</button></div></form></dialog>
+<dialog id="serviceCreate" class="app-dialog"><form method="post" class="stack"><?=csrf_field()?><input type="hidden" name="action" value="add"><input type="hidden" name="branch_id" value="<?=e($serviceBranchId)?>"><h2>ثبت خدمت جدید در این شعبه</h2><label>عنوان خدمت<input name="title" maxlength="200" required></label><?php if(freight_workflows_enabled((int)$tenant)): ?><label>فهرست خدمات<select name="driver_type"><option value="taxi">تاکسیرانی</option><option value="freight">حمل‌ونقل بار</option></select></label><?php else: ?><input type="hidden" name="driver_type" value="taxi"><?php endif; ?><label>مبلغ (تومان)<input name="price" type="text" inputmode="numeric" data-money-input data-currency="تومان" maxlength="22" required></label><div class="dialog-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button>ذخیره خدمت</button></div></form></dialog>
 <?php if(count($serviceBranches)>1): ?><section class="card"><h2>کپی تعرفهٔ جاری از شعبهٔ دیگر</h2><p class="muted">خدمات فعال مبدأ با عنوان و نرخ معتبر امروز در این شعبه کپی می‌شوند. خدماتی که فقط در مقصد وجود دارند غیرفعال می‌شوند؛ فاکتورهای قبلی تغییر نمی‌کنند.</p><form method="post" class="form-grid"><?=csrf_field()?><input type="hidden" name="action" value="copy_branch"><input type="hidden" name="target_branch_id" value="<?=e($serviceBranchId)?>"><label>شعبه مبدأ<select name="source_branch_id" required><option value="">انتخاب کنید</option><?php foreach($serviceBranches as $branch): if((int)$branch['id']===$serviceBranchId)continue; ?><option value="<?=e($branch['id'])?>"><?=e($branch['name'])?></option><?php endforeach; ?></select></label><div class="dialog-actions"><button>کپی در شعبهٔ انتخاب‌شده</button></div></form></section><?php endif; ?>
 <?php endif; ?>
-<?php if($serviceBranchId): ?><div class="card table-wrap"><table><thead><tr><th>شناسه</th><th>عنوان خدمت</th><th>مبلغ</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody><?php foreach(query('SELECT id,title,price,is_active FROM services WHERE company_id=? AND branch_id=? ORDER BY id DESC',[$tenant,$serviceBranchId])->fetchAll() as $r): ?><tr><td><?=e($r['id'])?></td><td><?=e($r['title'])?></td><td><span class="money-value"><?=money_toman($r['price'])?></span></td><td><span class="status-chip <?=$r['is_active']?'status-good':'status-muted'?>"><?=$r['is_active']?'فعال':'غیرفعال'?></span></td><td><?php if(user()['role']!=='operator'): ?><button type="button" class="small secondary" data-dialog-open="serviceEdit<?=e($r['id'])?>">ویرایش</button> <a class="small button-link" href="?page=service_rate_history&amp;id=<?=e($r['id'])?>">تاریخچه تعرفه</a><dialog id="serviceEdit<?=e($r['id'])?>" class="app-dialog"><form method="post" class="stack"><?=csrf_field()?><input type="hidden" name="action" value="update"><input type="hidden" name="branch_id" value="<?=e($serviceBranchId)?>"><input type="hidden" name="service_id" value="<?=e($r['id'])?>"><h2>ویرایش خدمت</h2><label>عنوان خدمت<input name="title" maxlength="200" value="<?=e($r['title'])?>" required></label><label>مبلغ (تومان)<input name="price" type="text" inputmode="numeric" data-money-input data-currency="تومان" maxlength="22" value="<?=e($r['price'])?>" required></label><label>شروع اعتبار نرخ جدید (شمسی، اختیاری؛ پیش‌فرض امروز)</label><div class="jalali-field"><input name="effective_from" type="hidden" data-jalali-iso data-jalali-output="jalali"><button type="button" class="secondary" data-jalali-open>انتخاب شروع اعتبار</button></div><label>دلیل تغییر تعرفه<input name="change_reason" maxlength="500" placeholder="در صورت تغییر نرخ یا عنوان، دلیل الزامی است"></label><label class="choice"><input type="checkbox" name="is_active" value="1" <?=$r['is_active']?'checked':''?>>فعال باشد</label><div class="dialog-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button>ذخیره تغییرات</button></div></form></dialog><?php endif; ?></td></tr><?php endforeach; ?></tbody></table></div><?php endif; ?>
+<?php if($serviceBranchId): ?><div class="card table-wrap"><table><thead><tr><th>شناسه</th><th>عنوان خدمت</th><th>فهرست</th><th>مبلغ</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody><?php foreach(query('SELECT id,title,price,is_active,driver_type FROM services WHERE company_id=? AND branch_id=? ORDER BY driver_type,id DESC',[$tenant,$serviceBranchId])->fetchAll() as $r): ?><tr><td><?=e($r['id'])?></td><td><?=e($r['title'])?></td><td><?=($r['driver_type']??'taxi')==='freight'?'حمل‌ونقل بار':'تاکسیرانی'?></td><td><span class="money-value"><?=money_toman($r['price'])?></span></td><td><span class="status-chip <?=$r['is_active']?'status-good':'status-muted'?>"><?=$r['is_active']?'فعال':'غیرفعال'?></span></td><td><?php if(user()['role']!=='operator'): ?><button type="button" class="small secondary" data-dialog-open="serviceEdit<?=e($r['id'])?>">ویرایش</button> <a class="small button-link" href="?page=service_rate_history&amp;id=<?=e($r['id'])?>">تاریخچه تعرفه</a><dialog id="serviceEdit<?=e($r['id'])?>" class="app-dialog"><form method="post" class="stack"><?=csrf_field()?><input type="hidden" name="action" value="update"><input type="hidden" name="branch_id" value="<?=e($serviceBranchId)?>"><input type="hidden" name="service_id" value="<?=e($r['id'])?>"><h2>ویرایش خدمت</h2><label>عنوان خدمت<input name="title" maxlength="200" value="<?=e($r['title'])?>" required></label><label>مبلغ (تومان)<input name="price" type="text" inputmode="numeric" data-money-input data-currency="تومان" maxlength="22" value="<?=e($r['price'])?>" required></label><label>شروع اعتبار نرخ جدید (شمسی، اختیاری؛ پیش‌فرض امروز)</label><div class="jalali-field"><input name="effective_from" type="hidden" data-jalali-iso data-jalali-output="jalali"><button type="button" class="secondary" data-jalali-open>انتخاب شروع اعتبار</button></div><label>دلیل تغییر تعرفه<input name="change_reason" maxlength="500" placeholder="در صورت تغییر نرخ یا عنوان، دلیل الزامی است"></label><label class="choice"><input type="checkbox" name="is_active" value="1" <?=$r['is_active']?'checked':''?>>فعال باشد</label><div class="dialog-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button>ذخیره تغییرات</button></div></form></dialog><?php endif; ?></td></tr><?php endforeach; ?></tbody></table></div><?php endif; ?>
 <?php endif; ?>
 <?php elseif($page==='service_rate_history'): ?>
 <?php $serviceHistoryId=(int)($_GET['id']??0);$serviceHistory=query('SELECT title'.(branch_service_rates_ready()?',branch_id':'').' FROM services WHERE company_id=? AND id=?',[$tenant,$serviceHistoryId])->fetch();if($serviceHistory&&branch_service_rates_ready())branch_require((int)$tenant,(int)user()['id'],$serviceHistory['branch_id']); ?>
 <?php if(!$serviceHistory): ?><div class="alert error">این خدمت در شرکت وجود ندارد.</div><?php else: ?><div class="card"><h1>تاریخچه تعرفه خدمت <?=e($serviceHistory['title'])?></h1><?=render_service_rate_history((int)$tenant,$serviceHistoryId)?><p><a href="?page=services<?=isset($serviceHistory['branch_id'])?'&amp;branch_id='.e($serviceHistory['branch_id']):''?>">بازگشت به تعرفه‌ها</a></p></div><?php endif; ?>
 <?php elseif($page==='invoices'): ?>
+<?php $invoiceDriverTypeUi='taxi';if(freight_workflows_enabled((int)$tenant)&&($_GET['driver_type']??'')==='freight')$invoiceDriverTypeUi='freight'; ?>
 <div class="invoice-page-heading invoice-page-toolbar"><div><span class="invoice-eyebrow">عملیات مالی / مدیریت فاکتورها</span><h1>فاکتورها</h1><p>صدور سند جدید و دسترسی به سوابق مالی تاکسیرانان</p></div><div class="invoice-page-actions"><?php if(can('invoices.view')): ?><a class="button-link secondary" href="?page=invoice_manager">جستجو و گزارش فاکتورها</a><?php endif; ?><?php if(can('invoices.create')): ?><button type="button" id="invoiceWizardOpen" aria-haspopup="dialog" aria-controls="invoiceWizard"><span aria-hidden="true">＋</span> صدور فاکتور جدید</button><?php endif; ?></div></div>
 <?php if(can('invoices.create')): ?>
 <?php $invoiceDriverLines=query("SELECT DISTINCT TRIM(line_area) AS line_name FROM global_drivers WHERE line_area IS NOT NULL AND TRIM(line_area) <> '' ORDER BY line_name")->fetchAll(PDO::FETCH_COLUMN); ?>
@@ -1571,13 +1600,14 @@ $userListSQL=user_photo_table_ready()?'SELECT u.id,u.full_name,u.username,u.role
 <form method="post" class="stack invoice-form" id="invoiceCreateForm" data-invoice-ui-version="invoice-wizard-v2" novalidate><header class="invoice-wizard-header"><div class="invoice-wizard-title"><h2 id="invoiceWizardTitle">صدور فاکتور جدید</h2><p data-wizard-status tabindex="-1" aria-live="polite"></p></div><ol class="invoice-wizard-steps" aria-label="مراحل صدور فاکتور"><li><span>۱</span><b>تاکسیران</b></li><li><span>۲</span><b>خدمات</b></li><li><span>۳</span><b>پرداخت</b></li><li><span>۴</span><b>تأیید نهایی</b></li></ol></header><div class="invoice-wizard-body"><input type="hidden" name="invoice_after_save" value="list"><?=csrf_field()?><input type="hidden" name="action" value="add"><input type="hidden" name="approve_customer_credit" value="0" data-credit-approval><input type="hidden" name="invoice_create_nonce" value="<?=e($_SESSION['invoice_create_nonce'] ??= bin2hex(random_bytes(16)))?>">
 <section data-wizard-stage="1" class="invoice-panel invoice-panel-details" aria-labelledby="invoiceDetailsTitle">
 <?php if(branches_ready()): $branchOptions=branch_choices($tenant,(int)user()['id']); ?><label for="invoiceBranch">شعبه<select id="invoiceBranch" name="branch_id" required><option value="">انتخاب شعبه</option><?php foreach($branchOptions as $branch): ?><option value="<?=e($branch['id'])?>" <?=count($branchOptions)===1?'selected':''?>><?=e($branch['name'])?></option><?php endforeach; ?></select></label><?php endif; ?>
-<div class="invoice-panel-heading"><span class="invoice-step">۱</span><div><h2 id="invoiceDetailsTitle">اطلاعات فاکتور</h2><p>شناسه تاکسیران و تاریخ انجام خدمت</p></div></div>
+<div class="invoice-panel-heading"><span class="invoice-step">۱</span><div><h2 id="invoiceDetailsTitle">اطلاعات فاکتور</h2><p><?= $invoiceDriverTypeUi==='freight'?'راننده حمل بار و تاریخ انجام خدمت':'تاکسیران و تاریخ انجام خدمت' ?></p></div></div>
+<?php if(freight_workflows_enabled((int)$tenant)): ?><label for="invoiceDriverType">نوع فاکتور<select id="invoiceDriverType" name="driver_type"><option value="taxi" <?=$invoiceDriverTypeUi==='taxi'?'selected':''?>>تاکسیرانی</option><option value="freight" <?=$invoiceDriverTypeUi==='freight'?'selected':''?>>حمل‌ونقل بار درون‌شهری</option></select></label><?php else: ?><input type="hidden" name="driver_type" value="taxi"><?php endif; ?>
 <div class="invoice-details-grid">
 <div class="invoice-driver-wrap"><label class="invoice-driver-field" for="invoiceDriverNational">کد ملی تاکسیران<input id="invoiceDriverNational" name="driver_national_code" data-driver-lookup data-driver-autocomplete inputmode="numeric" pattern="[0-9۰-۹٠-٩]{10}" maxlength="10" placeholder="از رقم ششم جستجو می‌شود" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="invoiceDriverSuggestions" aria-describedby="invoiceDriverStatus" required autofocus><small id="invoiceDriverStatus" class="lookup-result" data-driver-result role="status" aria-live="polite">با ورود حداقل ۶ رقم، رانندگان مشابه نمایش داده می‌شوند.</small></label><div id="invoiceDriverSuggestions" class="invoice-driver-suggestions" data-driver-suggestions role="listbox" aria-label="رانندگان مشابه" hidden></div></div>
 <div class="invoice-date-wrap"><label id="invoiceDateLabel">تاریخ فاکتور <span class="invoice-required" aria-hidden="true">*</span></label><div class="jalali-field invoice-date-picker" role="group" aria-labelledby="invoiceDateLabel"><input type="hidden" name="invoice_date" value="<?=e((new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran')))->format('Y-m-d'))?>" data-jalali-iso required><button type="button" class="secondary jalali-picker-button" data-jalali-open aria-label="انتخاب تاریخ فاکتور از تقویم"></button><button type="button" class="secondary invoice-date-today" data-jalali-today>امروز</button></div><small class="invoice-help">پیش‌فرض: امروز، قابل تغییر از تقویم</small><small id="invoiceRateStatus" role="status" aria-live="polite"></small></div>
 
 </div></section><dialog id="invoiceDriverCreate" class="app-dialog invoice-driver-dialog" data-driver-manual aria-labelledby="invoiceDriverDialogTitle"><div class="invoice-driver-dialog-heading"><h2 id="invoiceDriverDialogTitle">ثبت راننده جدید</h2><p>این کد ملی در بانک مرکزی رانندگان موجود نیست. مشخصات را کامل کنید؛ اطلاعات هنگام ثبت نهایی فاکتور ذخیره می‌شود.</p></div><p class="invoice-driver-code">کد ملی: <strong data-driver-new-national></strong></p><div class="form-grid"><label>نام <span class="invoice-required">*</span><input name="new_driver[first_name]" maxlength="100" data-driver-required autocomplete="off"></label><label>نام خانوادگی <span class="invoice-required">*</span><input name="new_driver[last_name]" maxlength="100" data-driver-required autocomplete="off"></label><label>شماره همراه <span class="invoice-required" aria-hidden="true">*</span><input name="new_driver[mobile]" type="tel" maxlength="15" inputmode="tel" autocomplete="tel" placeholder="۰۹۱۲۳۴۵۶۷۸۹" data-driver-required data-driver-mobile></label><div class="invoice-driver-line-field"><label for="invoiceDriverLineSearch">خط فعالیت <small>(اختیاری)</small></label><input id="invoiceDriverLineSearch" type="search" data-driver-line-search placeholder="جستجوی نام خط…" autocomplete="off" aria-controls="invoiceDriverLineSelect"><select id="invoiceDriverLineSelect" name="new_driver[line_area]" data-driver-line-select aria-label="انتخاب خط فعالیت"><option value="">بدون انتخاب خط</option><?php foreach($invoiceDriverLines as $lineName): ?><option value="<?=e((string)$lineName)?>"><?=e((string)$lineName)?></option><?php endforeach; ?></select><small class="invoice-driver-line-help">فهرست از بانک مرکزی رانندگان دریافت شده است.</small></div></div><div class="dialog-actions"><button class="secondary" type="button" data-driver-dialog-cancel>انصراف</button><button type="button" data-driver-dialog-confirm>تأیید اطلاعات راننده</button></div></dialog>
-<?php $invoiceCatalog=[];if(branches_ready()){foreach($branchOptions as $branch)$invoiceCatalog=array_merge($invoiceCatalog,effective_service_rows((int)$tenant,date('Y-m-d'),[],(int)$branch['id']));}else $invoiceCatalog=effective_service_rows((int)$tenant,date('Y-m-d')); ?>
+<?php $invoiceCatalog=[];if(branches_ready()){foreach($branchOptions as $branch)$invoiceCatalog=array_merge($invoiceCatalog,effective_service_rows((int)$tenant,date('Y-m-d'),[],(int)$branch['id'],$invoiceDriverTypeUi));}else $invoiceCatalog=effective_service_rows((int)$tenant,date('Y-m-d'),[],null,$invoiceDriverTypeUi); ?>
 <fieldset data-wizard-stage="2" class="invoice-services invoice-panel" data-invoice-services><legend><span class="invoice-step">۲</span> انتخاب خدمات ارائه‌شده</legend><div class="invoice-service-toolbar"><label for="invoiceServiceSearch" class="invoice-search-label">جستجوی خدمت<input id="invoiceServiceSearch" type="search" placeholder="بخشی از عنوان خدمت را بنویسید…" autocomplete="off" aria-controls="invoiceServiceList" aria-describedby="invoiceServiceCount" data-service-search></label><button type="button" class="secondary invoice-clear-search" data-service-clear hidden>پاک کردن جستجو</button></div><div class="invoice-service-summary"><div class="invoice-service-meta"><span id="invoiceServiceCount" role="status" aria-live="polite" data-service-count></span><strong data-service-selected>۰ خدمت انتخاب شده</strong></div><div class="invoice-total-box" role="status" aria-live="polite" aria-atomic="true"><span>جمع مبلغ خدمات انتخاب‌شده</span><div class="invoice-total-amount"><strong data-service-total>۰</strong><span>تومان</span></div></div></div><div id="invoiceServiceList" class="invoice-service-list"><?php foreach($invoiceCatalog as $r): ?><label class="invoice-service-option" data-service-option data-service-title="<?=e($r['title'])?>"><input type="checkbox" name="service_ids[]" value="<?=e($r['id'])?>" data-service-price="<?=e($r['price'])?>"><span class="invoice-service-title"><?=e($r['title'])?></span><strong class="invoice-service-price"><?=money($r['price'])?> <small>تومان</small></strong></label><?php endforeach; ?></div><p class="invoice-service-empty" data-service-empty hidden>خدمتی با این عبارت پیدا نشد. عبارت دیگری جستجو کنید.</p><p class="muted invoice-service-help">با Tab بین جستجو و خدمات جابه‌جا شوید و با Space خدمت را انتخاب کنید. انتخاب‌ها با جستجو حذف نمی‌شوند.</p></fieldset>
 <fieldset data-wizard-stage="2" class="invoice-panel invoice-extras"><legend>خدمات موردی (اختیاری)</legend><p class="muted">برای خدمات موردی، عنوان و مبلغ را وارد کنید؛ این آیتم‌ها به تعرفه‌های ثابت شرکت افزوده نمی‌شوند.</p><div id="extraInvoiceItems" class="stack"></div><button class="secondary" type="button" data-add-invoice-item>+ افزودن آیتم دیگر</button></fieldset>
 <section data-wizard-stage="3" class="invoice-panel invoice-multipayment" id="invoicePaymentPanel">
@@ -1607,7 +1637,7 @@ foreach($invoiceTerminals as $terminal): if(branches_ready()&&!in_array((int)$te
 <article class="stat"><span>تعداد تراکنش‌ها</span><b><?=money($reportData['summary']['transaction_count'])?></b></article>
 <?php endif; ?></div>
 
-<div class="card"><h2>نتایج گزارش (۲۰۰ مورد آخر)</h2><?php render_table(['شماره فاکتور','تاریخ','کد ملی','مشتری','اپراتور','نوع پرداخت','کد پیگیری','مبلغ'],array_map(static fn($r)=>['invoice_number'=>$r['invoice_number'],'created_at'=>$r['invoice_date'] ?: $r['created_at'],'national_code'=>$r['national_code'],'customer'=>$r['customer'],'operator_name'=>$r['operator_name'],'payment_type'=>$r['payment_type']==='cash'?'نقدی':($r['payment_type']==='pos'?'کارتخوان':'ترکیبی'),'pos_ref'=>$r['pos_ref'],'total_amount'=>$r['total_amount']],$reportData['rows']),['total_amount']); ?></div>
+<div class="card"><h2>نتایج گزارش (۲۰۰ مورد آخر)</h2><?php render_table(['شماره فاکتور','نوع فاکتور','تاریخ','کد ملی','مشتری','اپراتور','نوع پرداخت','کد پیگیری','مبلغ'],array_map(static fn($r)=>['invoice_number'=>$r['invoice_number'],'driver_type'=>$r['driver_type']==='freight'?'حمل‌ونقل بار':'تاکسیرانی','created_at'=>$r['invoice_date'] ?: $r['created_at'],'national_code'=>$r['national_code'],'customer'=>$r['customer'],'operator_name'=>$r['operator_name'],'payment_type'=>$r['payment_type']==='cash'?'نقدی':($r['payment_type']==='pos'?'کارتخوان':'ترکیبی'),'pos_ref'=>$r['pos_ref'],'total_amount'=>$r['total_amount']],$reportData['rows']),['total_amount']); ?></div>
 </section>
 <section data-sy-panel="issues">
 <?php if(invoice_payment_ledger_ready()): ?>
@@ -1640,9 +1670,9 @@ foreach($invoiceTerminals as $terminal): if(branches_ready()&&!in_array((int)$te
 <section class="card"><div class="heading"><div><h2>ریز تراکنش‌های دریافت</h2><p class="muted">مبنای این جدول زمان واقعی دریافت است؛ برای جلوگیری از دوباره‌شماری، هر تراکنش به‌صورت مستقل محاسبه می‌شود.</p></div></div>
 <div class="stats"><article class="stat"><span>تعداد تراکنش‌ها</span><b><?=money($paymentReport['summary']['transaction_count'])?></b></article><article class="stat"><span>نقدی</span><b><?=money($paymentReport['summary']['cash_paid'])?></b><small>تومان</small></article><article class="stat"><span>کارتخوان</span><b><?=money($paymentReport['summary']['pos_paid'])?></b><small>تومان</small></article></div>
 <?php if(can('reports.export')): ?><a class="button-link" href="?page=reports&amp;export=payments&amp;<?=e(http_build_query(array_filter($reportFilter,static fn($v)=>$v!=='')))?>">خروجی اکسل ریز تراکنش‌ها</a><?php endif; ?>
-<div class="table-wrap"><table><thead><tr><th>شماره فاکتور</th><th>زمان دریافت</th><th>روش</th><th>مبلغ اولیه</th><th>استرداد</th><th>دریافت خالص</th><th>کد پیگیری</th><th>اپراتور</th></tr></thead><tbody>
-<?php foreach($paymentReport['rows'] as $transaction): ?><tr><td><?=e(display_financial_reference($transaction['invoice_number']))?></td><td><?=e(jalali_datetime($transaction['paid_at'],true))?></td><td><?=$transaction['payment_method']==='cash'?'نقدی':'کارتخوان'?></td><td><?=money_toman($transaction['amount'])?></td><td><?=money_toman($transaction['refunded_amount'])?></td><td><?=money_toman($transaction['net_amount'])?></td><td><?=e(display_financial_reference($transaction['tracking_number']??''))?></td><td><?=e($transaction['operator_name'])?></td></tr><?php endforeach; ?>
-<?php if (!$paymentReport['rows']): ?><tr><td colspan="8">تراکنشی در این بازه وجود ندارد.</td></tr><?php endif; ?></tbody></table></div></section>
+<div class="table-wrap"><table><thead><tr><th>شماره فاکتور</th><th>نوع فاکتور</th><th>زمان دریافت</th><th>روش</th><th>مبلغ اولیه</th><th>استرداد</th><th>دریافت خالص</th><th>کد پیگیری</th><th>اپراتور</th></tr></thead><tbody>
+<?php foreach($paymentReport['rows'] as $transaction): ?><tr><td><?=e(display_financial_reference($transaction['invoice_number']))?></td><td><?=$transaction['driver_type']==='freight'?'حمل‌ونقل بار':'تاکسیرانی'?></td><td><?=e(jalali_datetime($transaction['paid_at'],true))?></td><td><?=$transaction['payment_method']==='cash'?'نقدی':'کارتخوان'?></td><td><?=money_toman($transaction['amount'])?></td><td><?=money_toman($transaction['refunded_amount'])?></td><td><?=money_toman($transaction['net_amount'])?></td><td><?=e(display_financial_reference($transaction['tracking_number']??''))?></td><td><?=e($transaction['operator_name'])?></td></tr><?php endforeach; ?>
+<?php if (!$paymentReport['rows']): ?><tr><td colspan="9">تراکنشی در این بازه وجود ندارد.</td></tr><?php endif; ?></tbody></table></div></section>
 <?php else: ?><div class="alert">گزارش ریز تراکنش‌ها پس از اجرای میگرشن ۰۱۶ فعال می‌شود.</div><?php endif; ?>
 </section></div>
 <?php elseif($page==='payment_receipt'): ?>
@@ -1692,6 +1722,8 @@ $voidRecord=database_table_exists('invoice_voids')?query('SELECT reason,voided_a
 <?php render_expenses(tenant_id()); ?>
 <?php elseif($page==='cashbox'): ?>
 <?php render_cashbox((int)$tenant); ?>
+<?php elseif($page==='appointments'): ?>
+<?php render_appointments((int)$tenant); ?>
 <?php elseif($page==='periods'): ?>
 <?php render_accounting_periods((int)$tenant); ?>
 <?php elseif($page==='finance_health'): ?>

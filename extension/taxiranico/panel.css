@@ -247,3 +247,5 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .actions button { min-width: 0 !important; flex: 1 1 calc(50% - 8px); }
   .top-actions > * { font-size: 11px; }
 }
+.driver-type-badge { display: inline-block; margin: 0 0 12px; padding: 5px 10px; border: 1px solid #d8d1e8; border-radius: 999px; background: var(--brand-soft); color: var(--brand-strong); font-weight: 700; }
+.driver-type-badge[data-type="freight"] { border-color: #b7d9d3; background: #e8f4f1; color: #155e52; }

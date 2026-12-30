@@ -19,9 +19,10 @@ function redirect_service_branch(int $branchId,string $message): never {
     header('Location: ?page=services&branch_id='.$branchId);exit;
 }
 
-function effective_service_rows(int $tenant,string $date,array $selected=[],?int $branchId=null): array {
+function effective_service_rows(int $tenant,string $date,array $selected=[],?int $branchId=null,string $driverType='taxi'): array {
     $parsed=DateTimeImmutable::createFromFormat('!Y-m-d',$date);
     if(!$parsed||$parsed->format('Y-m-d')!==$date) throw new RuntimeException('تاریخ تعرفه نامعتبر است.');
+    if(!in_array($driverType,['taxi','freight'],true))throw new RuntimeException('نوع راننده برای فهرست خدمات معتبر نیست.');
     if(count($selected)>1000) throw new RuntimeException('تعداد خدمات انتخابی نامعتبر است.');
     $params=[];
     $sql='SELECT s.id,';
@@ -36,8 +37,8 @@ function effective_service_rows(int $tenant,string $date,array $selected=[],?int
         $sql.='s.title,s.price';
         $join='';
     }
-    $sql.=' FROM services s'.$join.' WHERE s.company_id=? AND s.is_active=1';
-    $params[]=$tenant;
+    $sql.=' FROM services s'.$join.' WHERE s.company_id=? AND s.driver_type=? AND s.is_active=1';
+    array_push($params,$tenant,$driverType);
     if($branchId!==null){
         if(!branch_service_rates_ready())throw new RuntimeException('ابتدا مهاجرت ۰۶۱ تعرفه شعب را اجرا کنید.');
         $sql.=' AND s.branch_id=?';$params[]=$branchId;
