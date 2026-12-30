@@ -101,7 +101,7 @@ function sms_campaign_progress_response(int $company,int $actor,int $id):never {
         if(array_key_exists($row['status'],$counts))$counts[$row['status']]=(int)$row['n'];
     }
     $total=array_sum($counts);$sent=$counts['accepted']+$counts['delivered']+$counts['delivery_failed'];
-    $remaining=$counts['queued']+$counts['processing'];$resolved=$total-$remaining;$retryable=0;
+    $remaining=$counts['queued']+$counts['processing'];$retryable=0;
     if(sms_recovery_ready())$retryable=(int)query("SELECT COUNT(*) FROM sms_queue WHERE company_id=? AND campaign_id=? AND status='failed' AND ((failure_stage='preflight' AND send_attempted_at IS NULL) OR (failure_stage='provider_rejected' AND send_attempted_at IS NOT NULL AND provider_code>0))",[$company,$id])->fetchColumn();
     $oldest=(string)(query("SELECT MIN(scheduled_at) FROM sms_queue WHERE company_id=? AND campaign_id=? AND status='queued' AND scheduled_at<=NOW()",[$company,$id])->fetchColumn()?:'');
     $age=$oldest!==''?max(0,time()-strtotime($oldest)):0;$workerEnabled=config('SMS_WORKER_ENABLED','0')==='1';
