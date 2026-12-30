@@ -274,6 +274,7 @@ jobs:
           trap 'lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" -e "set ftp:ssl-allow false; rm $challenge; bye" >/dev/null 2>&1 || true' EXIT
           lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
           set cmd:fail-exit yes
+          set xfer:use-temp-file true
           set ftp:ssl-allow false
           set ftp:passive-mode true
           set ftp:prefer-epsv false
@@ -291,6 +292,7 @@ jobs:
             printf '%s\n' 'SODORYAR_DEPLOY_ROOT' > "$RUNNER_TEMP/sodoryar-marker"
             lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
           set cmd:fail-exit yes
+          set xfer:use-temp-file true
           set ftp:ssl-allow false
           set ftp:passive-mode true
           set ftp:prefer-epsv false
@@ -309,6 +311,7 @@ jobs:
           else
             lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
           set cmd:fail-exit yes
+          set xfer:use-temp-file true
           set ftp:ssl-allow false
           set ftp:passive-mode true
           set ftp:prefer-epsv false
@@ -378,6 +381,7 @@ jobs:
             echo "Composer lock or runtime changed; refreshing protected vendor dependencies."
             lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
           set cmd:fail-exit yes
+          set xfer:use-temp-file true
           set ftp:ssl-allow false
           set ftp:passive-mode true
           set ftp:prefer-epsv false
@@ -389,6 +393,7 @@ jobs:
             printf '%s\n' "$composer_lock_sha" > "$RUNNER_TEMP/sodoryar-vendor-lock.sha256"
             lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
           set cmd:fail-exit yes
+          set xfer:use-temp-file true
           set ftp:ssl-allow false
           set ftp:passive-mode true
           set ftp:prefer-epsv false
@@ -399,6 +404,7 @@ jobs:
           # Force freshly built PHP source. This is deliberately separate from vendor.
           lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
           set cmd:fail-exit yes
+          set xfer:use-temp-file true
           set ftp:ssl-allow false
           set ftp:passive-mode true
           set ftp:prefer-epsv false
@@ -411,6 +417,19 @@ jobs:
           put deploy-payload/_private/.env.example -o "_private/.env.example"
           # Exclude the router from the bulk mirror: a failed transfer must not truncate production PHP.
           mirror -R --verbose --no-perms --exclude "^index[.]php" --parallel=2 deploy-payload/public "$FTP_REMOTE_DIR"
+          get "_private/src/sms_settings_page.php" -o "$RUNNER_TEMP/sodoryar-settings-before-router.php"
+          bye
+          EOF
+          cmp deploy-payload/_private/src/sms_settings_page.php "$RUNNER_TEMP/sodoryar-settings-before-router.php"
+          # Publish only after the previously missing mandatory dependency is verified.
+          lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
+          set cmd:fail-exit yes
+          set xfer:use-temp-file true
+          set ftp:ssl-allow false
+          set ftp:passive-mode true
+          set ftp:prefer-epsv false
+          set net:max-retries 3
+          set net:timeout 30
           # Transfer a complete router into a staging name and publish it last.
           put deploy-payload/public/index.php -o "index.php.sodoryar-next"
           mv "index.php.sodoryar-next" "index.php"
@@ -427,6 +446,7 @@ jobs:
           php -l deploy-payload/public/index.php
           lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
           set cmd:fail-exit yes
+          set xfer:use-temp-file true
           set ftp:ssl-allow false
           set ftp:passive-mode true
           set ftp:prefer-epsv false
@@ -450,11 +470,12 @@ jobs:
           set -euo pipefail
           # Read-only FTP readback: verify the critical private source that
           # the public PHP router uses; never expose PHP source over HTTPS.
-          for file in modules.php localization.php reporting.php invoice_numbers.php cashbox.php expenses.php expenses_page.php expense_workflow.php expense_settlement.php expense_returns.php expense_reports.php expense_report_center.php expense_pdf.php finance_schema_health.php registry_import.php registry_import_page.php registry_reference.php registry_queue.php registry_mapping.php sms_settings.php sms_center.php sms_center_page.php sms_reminders.php correspondence.php correspondence_page.php correspondence_rich.php correspondence_organization.php; do
+          for file in modules.php localization.php reporting.php invoice_numbers.php cashbox.php expenses.php expenses_page.php expense_workflow.php expense_settlement.php expense_returns.php expense_reports.php expense_report_center.php expense_pdf.php finance_schema_health.php registry_import.php registry_import_page.php registry_reference.php registry_queue.php registry_mapping.php sms_settings.php sms_settings_page.php appointments.php freight_registry.php sms_center.php sms_center_page.php sms_reminders.php correspondence.php correspondence_page.php correspondence_rich.php correspondence_organization.php; do
             test -s "deploy-payload/_private/src/$file"
           done
           lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
           set cmd:fail-exit yes
+          set xfer:use-temp-file true
           set ftp:ssl-allow false
           set ftp:passive-mode true
           set ftp:prefer-epsv false
@@ -483,6 +504,9 @@ jobs:
           get "_private/src/registry_queue.php" -o "$RUNNER_TEMP/sodoryar-readback-registry_queue.php"
           get "_private/src/registry_mapping.php" -o "$RUNNER_TEMP/sodoryar-readback-registry_mapping.php"
           get "_private/src/sms_settings.php" -o "$RUNNER_TEMP/sodoryar-readback-sms_settings.php"
+          get "_private/src/sms_settings_page.php" -o "$RUNNER_TEMP/sodoryar-readback-sms_settings_page.php"
+          get "_private/src/appointments.php" -o "$RUNNER_TEMP/sodoryar-readback-appointments.php"
+          get "_private/src/freight_registry.php" -o "$RUNNER_TEMP/sodoryar-readback-freight_registry.php"
           get "_private/src/sms_center.php" -o "$RUNNER_TEMP/sodoryar-readback-sms_center.php"
           get "_private/src/sms_center_page.php" -o "$RUNNER_TEMP/sodoryar-readback-sms_center_page.php"
           get "_private/src/sms_reminders.php" -o "$RUNNER_TEMP/sodoryar-readback-sms_reminders.php"
@@ -500,7 +524,7 @@ jobs:
             actual="$(sha256sum "$RUNNER_TEMP/sodoryar-readback-versioned-$file" | cut -d' ' -f1)"
             test "$expected" = "$actual" || { echo "::error::Versioned runtime $file does not match the commit."; exit 1; }
           done
-          for file in modules.php localization.php reporting.php invoice_numbers.php cashbox.php expenses.php expenses_page.php expense_workflow.php expense_settlement.php expense_returns.php expense_reports.php expense_report_center.php expense_pdf.php finance_schema_health.php registry_import.php registry_import_page.php registry_reference.php registry_queue.php registry_mapping.php sms_settings.php sms_center.php sms_center_page.php sms_reminders.php correspondence.php correspondence_page.php correspondence_rich.php correspondence_organization.php; do
+          for file in modules.php localization.php reporting.php invoice_numbers.php cashbox.php expenses.php expenses_page.php expense_workflow.php expense_settlement.php expense_returns.php expense_reports.php expense_report_center.php expense_pdf.php finance_schema_health.php registry_import.php registry_import_page.php registry_reference.php registry_queue.php registry_mapping.php sms_settings.php sms_settings_page.php appointments.php freight_registry.php sms_center.php sms_center_page.php sms_reminders.php correspondence.php correspondence_page.php correspondence_rich.php correspondence_organization.php; do
             expected="$(sha256sum "deploy-payload/_private/src/$file" | cut -d' ' -f1)"
             actual="$(sha256sum "$RUNNER_TEMP/sodoryar-readback-$file" | cut -d' ' -f1)"
             if [[ "$expected" != "$actual" ]]; then
@@ -528,7 +552,7 @@ jobs:
             echo "::error::Expected the fixed Sodoryar HTTPS origin."
             exit 1
           fi
-          curl --fail --location --silent --show-error --retry 4 --retry-delay 3 --max-time 30 \
+          curl --fail --location --silent --show-error --retry 4 --retry-all-errors --retry-max-time 180 --retry-delay 3 --max-time 30 \
             -H 'Cache-Control: no-cache' \
             "${SODORYAR_PUBLIC_BASE_URL}/sodoryar-version.json?deploy=${GITHUB_SHA}" \
             -o /tmp/sodoryar-deployed-version.json
@@ -556,7 +580,7 @@ jobs:
           fi
           expected="$(sha256sum public/assets/invoice-redesign.css | cut -d' ' -f1)"
           # A unique URL and no-cache headers bypass stale browser/CDN copies.
-          curl --fail --location --silent --show-error --retry 4 --retry-delay 3 --max-time 30 \
+          curl --fail --location --silent --show-error --retry 4 --retry-all-errors --retry-max-time 180 --retry-delay 3 --max-time 30 \
             -H 'Cache-Control: no-cache' \
             "${SODORYAR_PUBLIC_BASE_URL}/assets/invoice-redesign.css?deploy=${GITHUB_SHA}" \
             -o /tmp/sodoryar-invoice-live.css
@@ -585,7 +609,7 @@ jobs:
           for file in ux-unified.css iam-ux.css print-engine.css login-experience.css workspace-refresh.css login-ui.js app.js company-management.css company-management.js invoice-manager-workspace.css invoice-manager-workspace.js table-experience.js report-progress.js expenses.css expenses.js expense-print.css expense-print-landscape.css expense-print-portrait.css expense-print.js correspondence.css correspondence-editor.js operations-workspace.css operations-workspace.js; do
             local_file="public/assets/$file"
             expected="$(sha256sum "$local_file" | cut -d' ' -f1)"
-            curl --fail --location --silent --show-error --retry 4 --retry-delay 3 --max-time 30 \
+            curl --fail --location --silent --show-error --retry 4 --retry-all-errors --retry-max-time 180 --retry-delay 3 --max-time 30 \
               -H 'Cache-Control: no-cache' \
               "${SODORYAR_PUBLIC_BASE_URL}/assets/$file?deploy=${GITHUB_SHA}" \
               -o "/tmp/sodoryar-live-$file"
@@ -646,3 +670,8 @@ jobs:
           echo 'Protected PHP source uploaded to _private/src alongside index.php.'
           echo 'Copy _private/.env.example to _private/.env on the host and set DB_PASS manually.'
 
+
+      - name: Verify live PHP login renders after deployment
+        run: |
+          curl --fail --location --silent --show-error --retry 4 --retry-all-errors --retry-max-time 180 --retry-delay 3 --max-time 30 'https://taxiranico.ir/?page=login' -o "$RUNNER_TEMP/sodoryar-login-health.html"
+          grep -q 'class="login-layout"' "$RUNNER_TEMP/sodoryar-login-health.html"
