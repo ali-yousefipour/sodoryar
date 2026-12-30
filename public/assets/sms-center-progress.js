@@ -18,7 +18,7 @@ function render(data,row){
   if(data.worker_state==='disabled')state.textContent='صف متوقف است: پردازشگر ارسال روی هاست غیرفعال است. فعال‌سازی SMS_WORKER_ENABLED و زمان‌بند CLI لازم است.';
   else if(data.worker_state==='stalled')state.textContent='صف بیش از ۵ دقیقه تغییری نداشته؛ زمان‌بند پردازشگر پیامک روی هاست اجرا نمی‌شود یا متوقف شده است.';
   else if(data.remaining)state.textContent='پردازشگر فعال است؛ وضعیت گیرندگان هر چند ثانیه به‌روز می‌شود.';
-  else if(data.retryable)state.textContent='پردازش پایان یافته؛ تعدادی پیام قبل از ارسال به ارائه‌دهنده متوقف شدند و قابل تلاش مجدد هستند.';
+  else if(data.retryable)state.textContent='پردازش پایان یافته؛ تعدادی پیام با خطای قطعی متوقف شدند و قابل تلاش مجدد هستند.';
   else state.textContent='پردازش این عملیات پایان یافته است.';
   if(data.retryable&&row){
     const original=[...row.querySelectorAll('form')].find(f=>f.querySelector('input[name="action"][value="retry_preflight"]'));
@@ -35,7 +35,7 @@ async function poll(row){
     const response=await fetch('?page=sms_center&progress='+encodeURIComponent(activeId),{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
     if(!response.ok)throw new Error('status');
     const data=await response.json();render(data,row);
-    if(data.remaining>0)timer=setTimeout(()=>poll(row),2000);
+    if(data.remaining>0)timer=setTimeout(()=>poll(row),data.worker_state==='active'?2000:15000);
   }catch{ $('[state]').textContent='دریافت وضعیت موقتاً ناموفق بود؛ برای تلاش دوباره پنجره را ببندید و باز کنید.'; }
 }
 document.querySelectorAll('[data-sms-progress]').forEach(button=>button.addEventListener('click',()=>{
