@@ -312,13 +312,15 @@ function sms_retry_preflight_campaign(int $company,int $actor,int $id):int {
         $campaign=query('SELECT * FROM sms_campaigns WHERE id=? AND company_id=? FOR UPDATE',[$id,$company])->fetch();
         if(!$settings||!$campaign||(!can('sms.reports.view')&&(int)$campaign['actor_id']!==$actor))throw new RuntimeException('عملیات ارسال در محدوده دسترسی شما نیست.');
         if(!(int)$settings['enabled']||$settings['connection_status']!=='verified'||(int)$settings['revision']!==(int)$campaign['settings_revision']||!sms_worker_authorized($campaign))throw new RuntimeException('تنظیمات یا مجوز ارسال تغییر کرده است؛ ابتدا حساب را تأیید و پیش‌نمایش تازه بسازید.');
-        $failedRows=query("SELECT id,company_id,document_guard FROM sms_queue WHERE company_id=? AND campaign_id=? AND status='failed' AND failure_stage='preflight' AND send_attempted_at IS NULL ORDER BY id FOR UPDATE",[$company,$id])->fetchAll();
+        // Retry only definitely failed attempts: preflight failures never reached the provider,
+        // and provider_rejected means the provider explicitly rejected the send. Unknown results stay untouched.
+        $failedRows=query("SELECT id,company_id,document_guard FROM sms_queue WHERE company_id=? AND campaign_id=? AND status='failed' AND ((failure_stage='preflight' AND send_attempted_at IS NULL) OR (failure_stage='provider_rejected' AND send_attempted_at IS NOT NULL AND provider_code>0)) ORDER BY id FOR UPDATE",[$company,$id])->fetchAll();
         $ids=array_column(array_filter($failedRows,'sms_worker_registry_scope_current'),'id');
         if(!$ids){$db->commit();return 0;}
         $marks=implode(',',array_fill(0,count($ids),'?'));
-        $n=query("UPDATE sms_queue SET status='queued',scheduled_at=NOW(),started_at=NULL,finished_at=NULL,provider_id=NULL,provider_code=NULL,last_delivery_check=NULL,failure_stage=NULL WHERE company_id=? AND campaign_id=? AND status='failed' AND failure_stage='preflight' AND send_attempted_at IS NULL AND id IN ($marks)",[$company,$id,...$ids])->rowCount();
-        if($campaign['audience_mode']==='reminder')query("UPDATE sms_reminder_occurrences SET send_state='queued' WHERE campaign_id=? AND send_state='retryable'",[$id]);
-        audit('sms.campaign.retry_preflight',json_encode(['campaign_id'=>$id,'count'=>$n],JSON_THROW_ON_ERROR),$company);
+        $n=query("UPDATE sms_queue SET status='queued',scheduled_at=NOW(),started_at=NULL,finished_at=NULL,send_attempted_at=NULL,provider_id=NULL,provider_code=NULL,last_delivery_check=NULL,failure_stage=NULL WHERE company_id=? AND campaign_id=? AND status='failed' AND ((failure_stage='preflight' AND send_attempted_at IS NULL) OR (failure_stage='provider_rejected' AND send_attempted_at IS NOT NULL AND provider_code>0)) AND id IN ($marks)",[$company,$id,...$ids])->rowCount();
+        if($campaign['audience_mode']==='reminder')query("UPDATE sms_reminder_occurrences SET send_state='queued' WHERE campaign_id=? AND send_state IN ('retryable','failed')",[$id]);
+        audit('sms.campaign.retry_definite_failures',json_encode(['campaign_id'=>$id,'count'=>$n],JSON_THROW_ON_ERROR),$company);
         $db->commit();return $n;
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
