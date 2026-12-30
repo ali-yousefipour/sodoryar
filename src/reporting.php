@@ -90,12 +90,12 @@ function render_payment_resource_filters(int $tenant,array $filter): void {
 }
 
 function report_filters_default(): array {
-    return array_fill_keys(['date_from','date_to','national_code','invoice_number','payment_type','user_id','branch_id','terminal_id','bank_id','cash_register_id'],'');
+    return array_fill_keys(['date_from','date_to','national_code','invoice_number','payment_type','driver_type','user_id','branch_id','terminal_id','bank_id','cash_register_id'],'');
 }
 
 function report_filters(): array {
     $filters=[];
-    foreach (['date_from','date_to','national_code','invoice_number','payment_type','user_id','branch_id','terminal_id','bank_id','cash_register_id'] as $key) {
+    foreach (['date_from','date_to','national_code','invoice_number','payment_type','driver_type','user_id','branch_id','terminal_id','bank_id','cash_register_id'] as $key) {
         if(isset($_GET[$key])&&!is_string($_GET[$key]))throw new RuntimeException('ساختار فیلتر گزارش نامعتبر است.');
         $filters[$key]=ascii_digits(trim((string)($_GET[$key]??'')));
     }
@@ -109,6 +109,7 @@ function report_filters(): array {
     if ($filters['national_code']!=='' && !preg_match('/^[0-9]{1,10}$/',$filters['national_code'])) throw new RuntimeException('کد ملی باید عددی باشد.');
     if (mb_strlen($filters['invoice_number'])>60) throw new RuntimeException('شماره فاکتور طولانی است.');
     if ($filters['payment_type']!=='' && !in_array($filters['payment_type'],['cash','pos'],true)) throw new RuntimeException('نوع پرداخت نامعتبر است.');
+    if ($filters['driver_type']!=='' && !in_array($filters['driver_type'],['taxi','freight'],true)) throw new RuntimeException('نوع راننده نامعتبر است.');
     if ($filters['user_id']!=='' && (!ctype_digit($filters['user_id']) || (int)$filters['user_id']<1)) throw new RuntimeException('شناسه کاربر نامعتبر است.');
     report_branch_sql((int)tenant_id(),'i.branch_id',$filters['branch_id']);
     report_payment_resources($filters);
@@ -124,6 +125,7 @@ function invoice_report(int $tenant, array $filter, int $limit=200): array {
     if ($filter['date_from']!=='') { $sql.=' AND COALESCE(i.invoice_date, DATE(i.created_at))>=?'; $params[]=$filter['date_from']; }
     if ($filter['date_to']!=='') { $sql.=' AND COALESCE(i.invoice_date, DATE(i.created_at))<=?'; $params[]=$filter['date_to']; }
     if ($filter['national_code']!=='') { $sql.=' AND c.national_code LIKE ?'; $params[]=$filter['national_code'].'%'; }
+    if (($filter['driver_type']??'')!=='') { $sql.=' AND i.driver_type=?'; $params[]=$filter['driver_type']; }
     if ($filter['invoice_number']!=='') { $sql.=' AND i.invoice_number LIKE ?'; $params[]='%'.$filter['invoice_number'].'%'; }
     $ledger=database_table_exists('invoice_payments');
     [$resourceSql,$resourceParams]=report_payment_resources($filter,'pm');
@@ -147,7 +149,7 @@ function invoice_report(int $tenant, array $filter, int $limit=200): array {
     }
     if ($filter['user_id']!=='') { $sql.=' AND i.user_id=?'; $params[]=(int)$filter['user_id']; }
     $total=query('SELECT COUNT(*) qty,COALESCE(SUM(i.total_amount),0) total '.$sql,$params)->fetch();
-    $rows=query('SELECT i.id,i.invoice_number,COALESCE(i.invoice_date, DATE(i.created_at)) AS invoice_date,i.created_at,i.payment_type,i.pos_ref,i.total_amount,c.national_code,CONCAT(c.first_name,\' \',c.last_name) customer,COALESCE(u.full_name,\'—\') operator_name '.$sql.' ORDER BY i.id DESC LIMIT '.(int)$limit,$params)->fetchAll();
+    $rows=query('SELECT i.id,i.invoice_number,i.driver_type,COALESCE(i.invoice_date, DATE(i.created_at)) AS invoice_date,i.created_at,i.payment_type,i.pos_ref,i.total_amount,c.national_code,CONCAT(c.first_name,\' \',c.last_name) customer,COALESCE(u.full_name,\'—\') operator_name '.$sql.' ORDER BY i.id DESC LIMIT '.(int)$limit,$params)->fetchAll();
     if ($ledger) {
         // Apply the exact invoice filters, including tenant and document scope, before payment aggregation.
         $sourceSql='SELECT i.id,i.company_id '.$sql;
@@ -198,12 +200,13 @@ function invoice_payment_report(int $tenant,array $filter,int $limit=200): array
     if ($filter['date_from']!=='') {$sql.=' AND p.paid_at>=?';$params[]=$filter['date_from'].' 00:00:00';}
     if ($filter['date_to']!=='') {$sql.=' AND p.paid_at<?';$params[]=(new DateTimeImmutable($filter['date_to']))->modify('+1 day')->format('Y-m-d').' 00:00:00';}
     if ($filter['national_code']!=='') {$sql.=' AND c.national_code LIKE ?';$params[]=$filter['national_code'].'%';}
+    if (($filter['driver_type']??'')!=='') {$sql.=' AND i.driver_type=?';$params[]=$filter['driver_type'];}
     if ($filter['invoice_number']!=='') {$sql.=' AND i.invoice_number LIKE ?';$params[]='%'.$filter['invoice_number'].'%';}
     if ($filter['payment_type']!=='') {$sql.=' AND p.payment_method=?';$params[]=$filter['payment_type'];}
     if ($filter['user_id']!=='') {$sql.=' AND p.created_by=?';$params[]=(int)$filter['user_id'];}
     $summary=query('SELECT COUNT(p.id) transaction_count, COALESCE(SUM(CASE WHEN p.payment_method=\'cash\' THEN '.invoice_net_payment_sql('p').' ELSE 0 END),0) cash_paid,COALESCE(SUM(CASE WHEN p.payment_method=\'pos\' THEN '.invoice_net_payment_sql('p').' ELSE 0 END),0) pos_paid'.$sql,$params)->fetch();
     $net=invoice_net_payment_sql('p');
-    $rows=query('SELECT p.id,p.payment_method,p.amount,'.$net.' net_amount,(p.amount-'.$net.') refunded_amount,p.tracking_number,p.reference_number,p.paid_at,p.terminal_id,i.invoice_number,i.id invoice_id,c.national_code,CONCAT(c.first_name,\' \',c.last_name) customer,COALESCE(u.full_name,\'—\') operator_name'.$sql.' ORDER BY p.paid_at DESC,p.id DESC LIMIT '.(int)$limit,$params)->fetchAll();
+    $rows=query('SELECT p.id,p.payment_method,p.amount,'.$net.' net_amount,(p.amount-'.$net.') refunded_amount,p.tracking_number,p.reference_number,p.paid_at,p.terminal_id,i.invoice_number,i.driver_type,i.id invoice_id,c.national_code,CONCAT(c.first_name,\' \',c.last_name) customer,COALESCE(u.full_name,\'—\') operator_name'.$sql.' ORDER BY p.paid_at DESC,p.id DESC LIMIT '.(int)$limit,$params)->fetchAll();
     return ['summary'=>$summary,'rows'=>$rows];
 }
 
@@ -325,6 +328,55 @@ function financial_control_exceptions(int $tenant,array $filter,int $limit=100):
     return $issues;
 }
 
+function activity_action_label(string $action): string {
+    static $labels=[
+        'login'=>'ورود به سامانه','auth.logout_all'=>'خروج از همه نشست‌ها','auth.reauth'=>'تأیید دوباره هویت','auth.reauth.failed'=>'تأیید هویت ناموفق',
+        'company.create'=>'ایجاد شرکت','company.update'=>'ویرایش شرکت','company.activate'=>'فعال‌سازی شرکت','company.deactivate'=>'غیرفعال‌سازی شرکت','company.archive'=>'بایگانی شرکت','company.restore'=>'بازیابی شرکت','company.services.defaults'=>'افزودن خدمات پیش‌فرض شرکت',
+        'user.create'=>'ایجاد کاربر','user.update'=>'ویرایش کاربر','user.activate'=>'فعال‌سازی کاربر','user.deactivate'=>'غیرفعال‌سازی کاربر','user.archive'=>'بایگانی کاربر','user.restore'=>'بازیابی کاربر','user.permissions.update'=>'تغییر دسترسی‌های کاربر','user.document_scope.update'=>'تغییر محدوده اسناد کاربر','user.role.assign'=>'تغییر نقش کاربر','user.photo.update'=>'تغییر تصویر کاربر','password.admin_reset'=>'بازنشانی رمز عبور توسط مدیر','password.change'=>'تغییر رمز عبور',
+        'customer.create'=>'ثبت راننده در شرکت','customer.link_global'=>'افزودن تاکسیران از بانک مرکزی','global_driver.create'=>'ثبت تاکسیران در بانک مرکزی',
+        'service.create'=>'ایجاد خدمت','service.update'=>'ویرایش خدمت','service.rate.change'=>'تغییر تعرفه خدمت','service.activation.change'=>'تغییر وضعیت خدمت','service.branch.copy'=>'کپی خدمات بین شعب',
+        'invoice.create'=>'صدور فاکتور','invoice.create.extension'=>'صدور فاکتور از افزونه','invoice.payment.collect'=>'ثبت دریافت فاکتور','invoice.payment.update'=>'ویرایش دریافت فاکتور','invoice.payments.replace'=>'جایگزینی دریافت‌های فاکتور','invoice.date.update'=>'ویرایش تاریخ فاکتور','invoice.void'=>'ابطال فاکتور','invoice.revision'=>'ویرایش فاکتور','invoice.credit.approved'=>'تأیید بستانکاری فاکتور','invoice.refund.confirmed'=>'ثبت استرداد وجه','invoice.credit.refund'=>'استرداد بستانکاری','invoice.void.without_refund'=>'ابطال فاکتور بدون استرداد',
+        'expense.policy.update'=>'تغییر سیاست هزینه‌ها','expense.approver.update'=>'تغییر تأییدکننده هزینه','finance.issue.review'=>'بازبینی مغایرت مالی','accounting.period.lock'=>'بستن دوره مالی',
+        'cashbox.shift.start'=>'آغاز شیفت صندوق','cashbox.shift.close'=>'بستن شیفت صندوق','cashbox.shift.review'=>'بازبینی شیفت صندوق','cashbox.adjust'=>'اصلاح صندوق','cashbox.register.create'=>'ایجاد صندوق','bank.reconcile'=>'تطبیق گردش بانکی','bank.statement.record'=>'ثبت گردش بانکی','bank.receipt.destination'=>'تعیین حساب مقصد دریافت',
+        'registry.import'=>'ورود اطلاعات بانک رانندگان','appointment.issue'=>'صدور نوبت','appointment.call'=>'فراخوان نوبت','appointment.start'=>'شروع خدمت نوبت','appointment.complete'=>'اتمام خدمت نوبت','appointment.no_show'=>'ثبت عدم حضور نوبت','appointment.cancel'=>'لغو نوبت','appointment.recall'=>'فراخوان دوباره نوبت','appointment.return'=>'بازگرداندن نوبت به صف',
+        'settings.update'=>'به‌روزرسانی تنظیمات شرکت','template.edit'=>'ویرایش قالب چاپ','template.default'=>'انتخاب قالب پیش‌فرض','template.create'=>'ایجاد قالب چاپ','template.delete'=>'حذف قالب چاپ','pos.create'=>'ثبت دستگاه کارتخوان','pos.register.manual'=>'ثبت پایانه کارتخوان',
+        'correspondence.template.save'=>'ذخیره قالب مکاتبه','correspondence.template.delete'=>'حذف قالب مکاتبه','correspondence.message.send'=>'ثبت ارسال مکاتبه','correspondence.registry.update'=>'تغییر تنظیمات مکاتبه','correspondence.organization.update'=>'تغییر اطلاعات سازمان مکاتبه','correspondence.archive.folder'=>'ایجاد پوشه مکاتبات',
+    ];
+    if(isset($labels[$action]))return $labels[$action];
+    if(preg_match('/^(.+)\.(create|update|delete|archive|restore|activate|deactivate|send|use|status|default)$/D',$action,$m)){
+        $areas=['sms'=>'پیامک','role'=>'نقش','bill'=>'قبض','expense'=>'هزینه','correspondence'=>'مکاتبه','company'=>'شرکت','user'=>'کاربر','invoice'=>'فاکتور','service'=>'خدمت'];
+        $verbs=['create'=>'ایجاد','update'=>'ویرایش','delete'=>'حذف','archive'=>'بایگانی','restore'=>'بازیابی','activate'=>'فعال‌سازی','deactivate'=>'غیرفعال‌سازی','send'=>'ارسال','use'=>'استفاده','status'=>'تغییر وضعیت','default'=>'انتخاب پیش‌فرض'];
+        return ($areas[$m[1]]??'مدیریت '.$m[1]).'؛ '.$verbs[$m[2]];
+    }
+    return 'عملیات ثبت‌شده در سامانه';
+}
+
+function activity_details_label(string $details): string {
+    if($details==='')return '—';
+    $keys=['id'=>'شناسه','user_id'=>'شناسه کاربر','company_id'=>'شناسه شرکت','branch_id'=>'شناسه شعبه','invoice_id'=>'شناسه فاکتور','payment_id'=>'شناسه دریافت','expense_id'=>'شناسه هزینه','service_id'=>'شناسه خدمت','job_id'=>'شناسه عملیات','record_id'=>'شناسه رکورد','amount'=>'مبلغ (تومان)','expected'=>'مبلغ مورد انتظار (تومان)','declared'=>'مبلغ اعلام‌شده (تومان)','difference'=>'اختلاف (تومان)','reason'=>'دلیل','note'=>'یادداشت','event'=>'رویداد','before'=>'مقدار قبلی','after'=>'مقدار جدید','source_branch_id'=>'شناسه شعبه مبدأ','target_branch_id'=>'شناسه شعبه مقصد','copied'=>'تعداد کپی‌شده','payment_type'=>'روش پرداخت','payment_method'=>'روش پرداخت','pos_ref'=>'شناسه پایانه','receipts'=>'دریافت‌ها','kind'=>'نوع','version'=>'نسخه','status'=>'وضعیت','actor'=>'عامل','branch'=>'شعبه'];
+    $renderValue=static function(mixed $value)use(&$renderValue,$keys):string{
+        if(is_array($value)){$parts=[];foreach($value as $key=>$nested){$label=$keys[(string)$key]??'جزئیات';$parts[]=$label.': '.$renderValue($nested);}return implode('، ',$parts);}
+        if(is_bool($value))return $value?'بله':'خیر';
+        if($value===null)return '—';
+        $enums=['cash'=>'نقدی','pos'=>'کارتخوان','completed'=>'تکمیل‌شده','waiting'=>'در انتظار','called'=>'فراخوان‌شده','serving'=>'در حال خدمت','failed'=>'ناموفق','success'=>'موفق','approved'=>'تأییدشده','rejected'=>'ردشده'];
+        if(is_string($value)&&isset($enums[$value]))return $enums[$value];
+        if(is_scalar($value)&&preg_match('/\b(?:created|updated|deleted|sent|failed|success|invoice|expense|company|user|branch|payment|status|before|after)\b/i',(string)$value))return 'ثبت شد';
+        return is_scalar($value)?(string)$value:'—';
+    };
+    $decoded=json_decode($details,true);
+    if(is_array($decoded)){
+        $parts=[];
+        foreach($decoded as $key=>$value){$label=$keys[(string)$key]??'جزئیات';$parts[]=$label.': '.$renderValue($value);}
+        return implode('؛ ',$parts);
+    }
+    $digits=static fn(string $value):string=>strtr($value,['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
+    if(preg_match('/^job_id=([0-9]+)$/D',$details,$m))return 'شناسه عملیات: '.$digits($m[1]);
+    if(preg_match('/^[0-9]+$/D',$details))return 'شناسه: '.$digits($details);
+    if(preg_match('/^source=([a-z_]+)$/D',$details,$m))return 'منشأ: '.(['invoice'=>'فاکتور','extension'=>'افزونه','import'=>'ورود اطلاعات'][$m[1]]??'سامانه');
+    if(preg_match('/[A-Za-z]{3}/',$details))return 'جزئیات ثبت‌شده';
+    return $details;
+}
+
 function activity_report(int $tenant, array $filter, int $limit=200): array {
     $sql='FROM activity_logs l LEFT JOIN users u ON u.id=l.user_id AND (u.company_id=l.company_id OR u.role=\'superadmin\') WHERE l.company_id=?';
     $params=[$tenant];
@@ -332,7 +384,9 @@ function activity_report(int $tenant, array $filter, int $limit=200): array {
     if ($filter['date_from']!=='') { $sql.=' AND l.created_at>=?'; $params[]=$filter['date_from'].' 00:00:00'; }
     if ($filter['date_to']!=='') { $sql.=' AND l.created_at<?'; $params[]=(new DateTimeImmutable($filter['date_to']))->modify('+1 day')->format('Y-m-d').' 00:00:00'; }
     if ($filter['user_id']!=='') { $sql.=' AND l.user_id=?'; $params[]=(int)$filter['user_id']; }
-    return query('SELECT l.created_at,COALESCE(u.full_name,\'—\') full_name,l.action,l.details '.$sql.' ORDER BY l.id DESC LIMIT '.(int)$limit,$params)->fetchAll();
+    $rows=query('SELECT l.created_at,COALESCE(u.full_name,\'—\') full_name,l.action,l.details '.$sql.' ORDER BY l.id DESC LIMIT '.(int)$limit,$params)->fetchAll();
+    foreach($rows as &$row){$row['action_label']=activity_action_label((string)$row['action']);$row['details_label']=activity_details_label((string)($row['details']??''));}unset($row);
+    return $rows;
 }
 
 function export_excel_xml(string $name, array $headers, array $rows): never {
@@ -492,6 +546,9 @@ function render_report_filters(string $page, array $filter, bool $invoice=true):
         }
         render_branch_report_select((int)tenant_id(),$filter['branch_id']??'');
         render_payment_resource_filters((int)tenant_id(),$filter);
+        if (function_exists('freight_workflows_enabled') && freight_workflows_enabled((int)tenant_id())) {
+            echo '<label>نوع راننده<select name="driver_type"><option value="">همه</option><option value="taxi"'.(($filter['driver_type']??'')==='taxi'?' selected':'').'>تاکسیرانی</option><option value="freight"'.(($filter['driver_type']??'')==='freight'?' selected':'').'>حمل‌ونقل بار</option></select></label>';
+        }
         echo '<label>نوع پرداخت<select name="payment_type"><option value="">همه</option><option value="cash"'.($filter['payment_type']==='cash'?' selected':'').'>نقدی</option><option value="pos"'.($filter['payment_type']==='pos'?' selected':'').'>کارتخوان</option></select></label>';
         echo '<label>کد ملی راننده<input name="national_code" inputmode="numeric" maxlength="10" value="'.e($filter['national_code']).'"></label>';
         echo '<label>شماره فاکتور<input name="invoice_number" maxlength="60" value="'.e($filter['invoice_number']).'"></label>';

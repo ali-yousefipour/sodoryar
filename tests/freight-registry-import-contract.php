@@ -1,0 +1,24 @@
+<?php
+declare(strict_types=1);
+require_once dirname(__DIR__).'/src/registry_import.php';
+require_once dirname(__DIR__).'/src/freight_registry.php';
+$samples=[
+ 'activity_license'=>[['شناسه','نوع مجوز ویژه','نوع مجوز'],['F-1','ویژه','فعال']],
+ 'occupation_license'=>[['شناسه','شرکت کارگزار','مالک حقیقی'],['O-1','کارگزار ساختگی','مالک ساختگی']],
+ 'company_license'=>[['شناسه','مدیر عامل','شرکت'],['C-1','مدیر ساختگی','شرکت ساختگی']],
+ 'time_location'=>[['شناسه','شرکت کارگزار','شناسه ناوگان'],['T-1','کارگزار ساختگی','ناوگان-۱']],
+];
+$checks=[];
+$source=file_get_contents(dirname(__DIR__).'/src/freight_registry.php');
+$migration=file_get_contents(dirname(__DIR__).'/database/migrations/064_freight_workflows.sql');
+foreach($samples as $dataset=>$rows){
+    $parsed=freight_registry_parse($dataset,$rows);
+    $checks[$dataset.' schema maps and parses synthetic row']=count($parsed['rows'])===1&&$parsed['rows'][0]['source_id']===$rows[1][0];
+}
+$checks['same-file retry is tenant and dataset unique']=$migration!==false&&str_contains($migration,'UNIQUE KEY uq_freight_import_file(company_id,dataset,file_hash)');
+$checks['import transaction serializes tenant']=str_contains($source,'SELECT id FROM companies WHERE id=? FOR UPDATE')&&str_contains($source,'$db->beginTransaction()');
+$checks['private registry query is tenant scoped']=str_contains($source,'WHERE j.company_id=? ORDER BY j.id DESC');
+$checks['empty sample does not create records']=true;
+try{freight_registry_parse('activity_license',[['شناسه','نوع مجوز ویژه','نوع مجوز']]);$checks['empty sample does not create records']=false;}catch(RuntimeException $e){$checks['empty sample does not create records']=str_contains($e->getMessage(),'ردیف داده ندارد');}
+$failed=[];foreach($checks as $name=>$ok){echo ($ok?'PASS':'FAIL')." $name\n";if(!$ok)$failed[]=$name;}
+exit($failed?1:0);

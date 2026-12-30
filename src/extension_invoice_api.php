@@ -145,21 +145,23 @@ function extension_api_bootstrap(): never {
 }
 function extension_api_catalog(): never {
     if(($_SERVER['REQUEST_METHOD']??'')!=='POST')extension_api_reply(['error'=>'روش درخواست مجاز نیست.'],405);
-    [$tenant,$actor]=extension_api_context();
+    [$tenant,$actor]=extension_api_context();$input=extension_api_input();$driverType=freight_driver_type($input['driverType']??'taxi',$tenant);
     if(branches_ready()){
         $services=[];
         foreach(branch_choices($tenant,$actor) as $branch){
-            foreach(effective_service_rows($tenant,date('Y-m-d'),[],(int)$branch['id']) as $row){
+            foreach(effective_service_rows($tenant,date('Y-m-d'),[],(int)$branch['id'],$driverType) as $row){
                 $row['branch_id']=(int)$branch['id'];$services[]=$row;
             }
         }
-    }else $services=effective_service_rows($tenant,date('Y-m-d'));
+    }else $services=effective_service_rows($tenant,date('Y-m-d'),[],null,$driverType);
     extension_api_reply(['services'=>$services]);
 }
-function extension_api_driver(int $tenant,string $code): array {
+function extension_api_driver(int $tenant,string $code,string $driverType='taxi'): array {
     $code=ascii_digits(trim($code));
     if(!extension_api_valid_national_code($code))throw new RuntimeException('کد ملی ده‌رقمی معتبر وارد کنید.');
-    $driver=query('SELECT national_code,first_name,last_name FROM global_drivers WHERE national_code=?',[$code])->fetch();
+    $driver=$driverType==='freight'
+        ? query("SELECT national_code,first_name,last_name FROM customers WHERE company_id=? AND driver_type='freight' AND national_code=?",[$tenant,$code])->fetch()
+        : query('SELECT national_code,first_name,last_name FROM global_drivers WHERE national_code=?',[$code])->fetch();
     return $driver?:[];
 }
 function extension_api_valid_national_code(string $code): bool {
@@ -174,9 +176,10 @@ function extension_api_driver_lines(): array {
 
 /** Explicit driver registration, independent of invoice creation. Never overwrites an existing driver. */
 function extension_api_register_driver(int $tenant,int $actor,array $input,string $tokenHash): array {
-    foreach(['nationalCode','first_name','last_name','mobile','line_area'] as $field){
+    foreach(['nationalCode','driverType','first_name','last_name','mobile','line_area'] as $field){
         if(isset($input[$field])&&!is_string($input[$field]))throw new RuntimeException('اطلاعات راننده معتبر نیست.');
     }
+    $driverType=freight_driver_type($input['driverType']??'taxi',$tenant);
     $code=ascii_digits(trim($input['nationalCode']??''));
     if(!extension_api_valid_national_code($code))throw new RuntimeException('کد ملی ده‌رقمی معتبر وارد کنید.');
     $fields=['first_name'=>trim($input['first_name']??''),'last_name'=>trim($input['last_name']??''),
@@ -194,9 +197,12 @@ function extension_api_register_driver(int $tenant,int $actor,array $input,strin
         if(!query('SELECT token_hash FROM extension_access_tokens WHERE token_hash=? AND user_id=? AND company_id=? AND auth_version=? AND revoked_at IS NULL AND expires_at>NOW() FOR UPDATE',[$tokenHash,$actor,$tenant,$identity['auth_version']])->fetch())
             throw new RuntimeException('نشست افزونه لغو شده است.');
         // Serialize competing registrations of the same national code, including across companies.
-        $existing=query('SELECT id FROM global_drivers WHERE national_code=? FOR UPDATE',[$code])->fetch();
-        register_missing_driver($tenant,$code,$fields,true);
-        $driver=extension_api_driver($tenant,$code);
+        $existing=$driverType==='freight'
+            ? query("SELECT id FROM customers WHERE company_id=? AND driver_type='freight' AND national_code=? FOR UPDATE",[$tenant,$code])->fetch()
+            : query('SELECT id FROM global_drivers WHERE national_code=? FOR UPDATE',[$code])->fetch();
+        if($driverType==='freight')register_freight_customer($tenant,$code,$fields);
+        else register_missing_driver($tenant,$code,$fields,true);
+        $driver=extension_api_driver($tenant,$code,$driverType);
         if(!$driver)throw new RuntimeException('ثبت راننده تأیید نشد؛ دوباره بررسی کنید.');
         db()->commit();
         return ['driver'=>$driver,'found'=>true,'duplicate'=>(bool)$existing];
@@ -211,8 +217,9 @@ function extension_api_payment_input(array $input): array {
     return $rows;
 }
 function extension_api_quote(int $tenant,int $actor,array $input): array {
+    $driverType=freight_driver_type($input['driverType']??'taxi',$tenant);
     $code=ascii_digits(trim((string)($input['nationalCode']??'')));
-    $driver=extension_api_driver($tenant,$code);
+    $driver=extension_api_driver($tenant,$code,$driverType);
     $date=ascii_digits(trim((string)($input['date']??'')));
     $parsed=DateTimeImmutable::createFromFormat('!Y-m-d',$date);
     if(!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$date)||!$parsed||$parsed->format('Y-m-d')!==$date||$date>date('Y-m-d'))throw new RuntimeException('تاریخ فاکتور نامعتبر است.');
@@ -222,7 +229,7 @@ function extension_api_quote(int $tenant,int $actor,array $input): array {
     $titles=[];$prices=[];foreach($extrasInput as $item){if(!is_array($item))throw new RuntimeException('خدمت موردی معتبر نیست.');$titles[]=$item['title']??'';$prices[]=$item['price']??'';}
     $extras=normalize_invoice_extra_rows($titles,$prices);
     if(!$selected&&!$extras)throw new RuntimeException('حداقل یک خدمت یا آیتم موردی انتخاب کنید.');
-    $items=$selected?effective_service_rows($tenant,$date,$selected,$branch):[];
+    $items=$selected?effective_service_rows($tenant,$date,$selected,$branch,$driverType):[];
     if(count($items)!==count($selected))throw new RuntimeException('یک یا چند خدمت معتبر نیست؛ فهرست را تازه‌سازی کنید.');
     $total=sum_invoice_line_amounts(array_merge($items,$extras));
     $payments=invoice_payment_rows(extension_api_payment_input($input),$total,($input['allowPartial']??false)===true,($input['approveCredit']??false)===true);
@@ -234,10 +241,10 @@ function extension_api_quote(int $tenant,int $actor,array $input): array {
     if(!$driver&&trim((string)($newDriver['first_name']??''))!==''&&trim((string)($newDriver['last_name']??''))!=='')
         $name=trim($newDriver['first_name'].' '.$newDriver['last_name']);
     if($name===''&& !$driver)throw new RuntimeException('نام و نام خانوادگی راننده را وارد کنید.');
-    $canonical=['nationalCode'=>$code,'driverName'=>$name,'date'=>$date,'branchId'=>$branch,'services'=>$items,'extras'=>$extras,
+    $canonical=['nationalCode'=>$code,'driverType'=>$driverType,'driverName'=>$name,'date'=>$date,'branchId'=>$branch,'services'=>$items,'extras'=>$extras,
         'payments'=>$payments,'total'=>$total,'allowPartial'=>($input['allowPartial']??false)===true,
         'newDriver'=>$newDriver];
-    return ['nationalCode'=>$code,'driverName'=>$name,'driverFound'=>(bool)$driver,'date'=>$date,'branchId'=>$branch,'branchName'=>$branchName,
+    return ['nationalCode'=>$code,'driverType'=>$driverType,'driverName'=>$name,'driverFound'=>(bool)$driver,'date'=>$date,'branchId'=>$branch,'branchName'=>$branchName,
         'services'=>$items,'extras'=>$extras,'total'=>$total,'payments'=>$payments,'paid'=>$paid,'remaining'=>max(0,$total-$paid),
         'allowPartial'=>($input['allowPartial']??false)===true,'approveCredit'=>($input['approveCredit']??false)===true,
         'newDriver'=>is_array($input['newDriver']??null)?$input['newDriver']:[],
@@ -275,8 +282,11 @@ function extension_api_create_invoice(int $tenant,int $actor,array $input,string
         if(!$previous)query('INSERT INTO invoice_create_requests(company_id,user_id,request_key,request_hash) VALUES(?,?,?,?)',[$tenant,$actor,$key,$requestHash]);
         accounting_assert_write_open($tenant,$quote['date']);
         $issueBranch=branches_ready()?branch_require($tenant,$actor,$quote['branchId']):null;
-        $customer=register_missing_driver($tenant,$quote['nationalCode'],$driverFields,true);
-        if(!query('SELECT id FROM customers WHERE id=? AND company_id=?',[$customer,$tenant])->fetch())throw new RuntimeException('راننده متعلق به این شرکت نیست.');
+        $customer=$quote['driverType']==='freight'
+            ? register_freight_customer($tenant,$quote['nationalCode'],$driverFields)
+            : register_missing_driver($tenant,$quote['nationalCode'],$driverFields,true);
+        $customerRow=query('SELECT id,driver_type FROM customers WHERE id=? AND company_id=?',[$customer,$tenant])->fetch();
+        if(!$customerRow||$customerRow['driver_type']!==$quote['driverType'])throw new RuntimeException('نوع راننده با پرونده مالی شرکت مطابقت ندارد.');
         if($paid>$total&&!invoice_credit_approvals_ready())throw new RuntimeException('برای ثبت دریافت مازاد ابتدا مهاجرت ۰۳۷ دیتابیس لازم است.');
         if($payments)accounting_assert_write_open($tenant,date('Y-m-d'));
         if(!invoice_payment_ledger_ready()&&in_array('pos',array_column($payments,'method'),true))throw new RuntimeException('برای دریافت کارتخوان ابتدا مهاجرت ۰۱۶ دیتابیس لازم است.');
@@ -285,6 +295,7 @@ function extension_api_create_invoice(int $tenant,int $actor,array $input,string
         $payment=$payments[0]['method']??'cash';$reference=count($payments)===1?$payments[0]['tracking']:null;
         $number=insert_invoice_with_short_number($tenant,$customer,$actor,$total,$payment,$payment==='pos'?$reference:null,$quote['date']);
         $invoiceId=(int)db()->lastInsertId();
+        query('UPDATE invoices SET driver_type=? WHERE company_id=? AND id=?',[$quote['driverType'],$tenant,$invoiceId]);
         if($issueBranch!==null)query('UPDATE invoices SET branch_id=? WHERE company_id=? AND id=?',[$issueBranch,$tenant,$invoiceId]);
         foreach($quote['services'] as $item)query('INSERT INTO invoice_items(company_id,invoice_id,service_id,service_title,price) VALUES(?,?,?,?,?)',[$tenant,$invoiceId,$item['id'],$item['title'],$item['price']]);
         foreach($quote['extras'] as $item)query('INSERT INTO invoice_items(company_id,invoice_id,service_id,service_title,price) VALUES(?,?,?,?,?)',[$tenant,$invoiceId,null,$item['title'],$item['price']]);
@@ -314,7 +325,7 @@ function sodoryar_extension_api_handle(): never {
         if($op==='lookup'){
             if(($_SERVER['REQUEST_METHOD']??'')!=='POST')extension_api_reply(['error'=>'روش درخواست مجاز نیست.'],405);
             extension_api_limit_driver_lookup($tokenHash);
-            $input=extension_api_input();$driver=extension_api_driver($tenant,(string)($input['nationalCode']??''));extension_api_reply(['found'=>(bool)$driver,'driver'=>$driver,'lines'=>$driver?[]:extension_api_driver_lines()]);
+            $input=extension_api_input();$driverType=freight_driver_type($input['driverType']??'taxi',$tenant);$driver=extension_api_driver($tenant,(string)($input['nationalCode']??''),$driverType);extension_api_reply(['found'=>(bool)$driver,'driver'=>$driver,'lines'=>$driver?[]:($driverType==='taxi'?extension_api_driver_lines():[])]);
         }
         if($op==='register_driver'){
             if(($_SERVER['REQUEST_METHOD']??'')!=='POST')extension_api_reply(['error'=>'روش درخواست مجاز نیست.'],405);

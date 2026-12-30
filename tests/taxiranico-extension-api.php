@@ -7,6 +7,9 @@ final class ExtensionApiFakeStatement {
     public function fetch(): mixed { return $this->row; }
 }
 function query(string $sql,array $params=[]): ExtensionApiFakeStatement {
+    if(str_contains($sql,"FROM customers WHERE company_id=? AND driver_type='freight'")){
+        return new ExtensionApiFakeStatement($params[1]==='1000000001'?['national_code'=>'1000000001','first_name'=>'راننده بار','last_name'=>'آزمایشی']:false);
+    }
     if(str_contains($sql,'FROM global_drivers WHERE national_code=?')){
         return new ExtensionApiFakeStatement($params[0]==='1000000001'?['national_code'=>'1000000001','first_name'=>'راننده','last_name'=>'آزمایشی','line_area'=>'خط ساختگی','vehicle_plate'=>'آزمایشی']:false);
     }
@@ -38,9 +41,14 @@ function normalize_invoice_service_ids(mixed $submitted): array {
 function normalize_invoice_extra_rows(mixed $titles,mixed $prices): array {
     $rows=[];foreach($titles as $i=>$title){if(trim((string)$title)!=='')$rows[]=['title'=>trim((string)$title),'price'=>(int)$prices[$i]];}return $rows;
 }
-function effective_service_rows(int $tenant,string $date,array $selected=[]): array {
-    $rows=[['id'=>3,'title'=>'خدمت ساختگی','price'=>850000]];
+function effective_service_rows(int $tenant,string $date,array $selected=[],?int $branchId=null,string $driverType='taxi'): array {
+    $rows=$driverType==='freight'?[['id'=>4,'title'=>'خدمت بار ساختگی','price'=>1250000]]:[['id'=>3,'title'=>'خدمت ساختگی','price'=>850000]];
     return $selected?array_values(array_filter($rows,static fn($r)=>in_array($r['id'],$selected,true))):$rows;
+}
+function freight_financial_ready(): bool { return true; }
+function freight_workflows_enabled(int $tenant): bool { return $GLOBALS['fakeFreightEnabled']??true; }
+function freight_driver_type(mixed $value,int $tenant): string {
+    if(!in_array($value,['taxi','freight'],true)||($value==='freight'&&!freight_workflows_enabled($tenant)))throw new RuntimeException('Invalid fake driver type.');return $value;
 }
 function invoice_payment_rows(array $posted,int $total,bool $partial=false,bool $credit=false): array {
     if(!$posted&&$partial)return [];
@@ -81,4 +89,15 @@ if(!$rejected)throw new RuntimeException('Extension API accepted an unauthorized
 $rejected=false;try{extension_api_driver(11,'1111111111');}catch(RuntimeException){$rejected=true;}
 if(!$rejected)throw new RuntimeException('Extension API accepted an invalid national-code checksum.');
 echo "PASS: extension quote uses fake authoritative tariff/driver data and denies invalid branch/service/ID\n";
+
+$GLOBALS['fakeFreightEnabled']=true;
+$freightInput=['driverType'=>'freight','nationalCode'=>'1000000001','driverName'=>'نام مبدأ','date'=>date('Y-m-d'),'branchId'=>7,'serviceIds'=>['4'],'extras'=>[],
+    'payments'=>[],'allowPartial'=>true,'newDriver'=>[]];
+$freightQuote=extension_api_quote(11,22,$freightInput);
+if($freightQuote['driverType']!=='freight'||$freightQuote['driverName']!=='راننده بار آزمایشی'||$freightQuote['total']!==1250000||$freightQuote['services'][0]['id']!==4)
+    throw new RuntimeException('Extension freight quote did not stay within the freight customer and tariff set.');
+$GLOBALS['fakeFreightEnabled']=false;$rejected=false;
+try{extension_api_quote(11,22,$freightInput);}catch(RuntimeException){$rejected=true;}
+if(!$rejected)throw new RuntimeException('Extension API allowed freight while tenant freight workflows were disabled.');
+echo "PASS: extension freight quote uses separate fake driver and tariff data and respects tenant toggle\n";
 

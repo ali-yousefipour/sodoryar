@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const loginView=$('loginView'),invoiceView=$('invoiceView'),loginForm=$('loginForm'),form=$('invoiceForm'),status=$('status');
-const state={token:null,review:null,business:null,stage:0,driverFound:false,requestKey:'',preview:null,invoiceSaved:false,catalogReady:false,catalogPromise:null,catalogError:null};
+const state={token:null,review:null,business:null,stage:0,driverType:'taxi',driverFound:false,requestKey:'',preview:null,invoiceSaved:false,catalogReady:false,catalogPromise:null,catalogError:null};
 const BUSINESS_CACHE_KEY='sodoryar-business-catalog-v2';
 let authGeneration=0,driverRequestId=0,lookupTimer=null,lookupPromise=null,registeringDriver=false;
 function identityKey(user){return ['companyId','userId','authVersion'].every(k=>Number.isSafeInteger(user?.[k])&&user[k]>0)?[user.companyId,user.userId,user.authVersion].join(':'):null;}
@@ -134,7 +134,7 @@ function collectInput(){
   const extras=extraTitle||extraPrice?[{title:extraTitle,price:extraPrice}]:[];
   const noPayment=$('noPayment').checked,allowPartial=noPayment||$('allowPartial').checked;
   const payments=noPayment?[]:[{method:$('paymentMethod').value,amount:SodoryarSourceParser.asciiDigits($('paymentAmount').value).replace(/[٬،,]/g,'').trim(),terminal:$('terminal').value,tracking:SodoryarSourceParser.asciiDigits($('tracking').value).trim(),reference:''}];
-  return {nationalCode:code,driverName:$('driverName').value.trim(),date:$('invoiceDate').value,branchId:$('branch').value||null,serviceIds,extras,payments,allowPartial,approveCredit:false,
+  return {driverType:state.driverType,nationalCode:code,driverName:$('driverName').value.trim(),date:$('invoiceDate').value,branchId:$('branch').value||null,serviceIds,extras,payments,allowPartial,approveCredit:false,
     newDriver:{}};
 }
 function nationalCodeValue(){return SodoryarSourceParser.asciiDigits($('nationalCode').value).trim();}
@@ -153,6 +153,7 @@ function closeDriverDialog(){
 function showNewDriver(code,lines){
   const dialog=$('newDriverDialog');if(dialog.open)return;
   $('newDriverForm').reset();$('newDriverCode').value=code;
+  $('newDriverHint').textContent=state.driverType==='freight'?'این کد ملی در فهرست رانندگان حمل بار شرکت یافت نشد. اطلاعات را برای ثبت در همین فهرست تکمیل کنید.':'این کد ملی در بانک مرکزی یافت نشد. اطلاعات را برای ثبت در بانک رانندگان تکمیل کنید.';
   const source=state.review?.fields||{};
   if(SodoryarSourceParser.asciiDigits(source.nationalCode||'')===code){
     $('firstName').value=source.firstName||'';$('lastName').value=source.lastName||'';
@@ -164,7 +165,7 @@ function showNewDriver(code,lines){
 }
 function setFoundDriver(driver,registered=false){
   state.driverFound=true;$('driverName').value=[driver.first_name,driver.last_name].join(' ').trim();
-  $('driverStatus').textContent=registered?'راننده در بانک مرکزی و مشتریان شرکت ثبت شد.':'راننده در صدوریار شناسایی شد.';
+  $('driverStatus').textContent=registered?(state.driverType==='freight'?'راننده در فهرست شرکت برای حمل‌ونقل بار ثبت شد.':'راننده در بانک مرکزی و مشتریان شرکت ثبت شد.'):'راننده در صدوریار شناسایی شد.';
   $('driverStatus').dataset.error='false';$('driverStatus').dataset.success='true';
 }
 function lookupDriver(){
@@ -179,7 +180,7 @@ function lookupDriver(){
   $('lookupButton').disabled=true;$('driverStatus').setAttribute('aria-busy','true');$('driverStatus').textContent='در حال بررسی کد ملی در صدوریار…';$('driverStatus').dataset.error='false';$('driverStatus').dataset.success='false';showStatus('');
   lookupPromise=(async()=>{
     try{
-      const result=await request('lookup',{method:'POST',body:{nationalCode:code}});
+      const result=await request('lookup',{method:'POST',body:{nationalCode:code,driverType:state.driverType}});
       if(!current())return false;
       if(result.found){setFoundDriver(result.driver);return true;}
       $('driverStatus').textContent='راننده یافت نشد؛ برای ادامه مشخصات او را ثبت کنید.';
@@ -206,7 +207,7 @@ $('newDriverForm').addEventListener('submit',async event=>{
   feedback.textContent='در حال ثبت راننده…';feedback.dataset.error='false';
   $('newDriverForm').setAttribute('aria-busy','true');
   try{
-    const result=await request('register_driver',{method:'POST',body:{nationalCode:code,first_name:first,last_name:last,mobile,line_area:$('lineArea').value}});
+    const result=await request('register_driver',{method:'POST',body:{nationalCode:code,driverType:state.driverType,first_name:first,last_name:last,mobile,line_area:$('lineArea').value}});
     if(!current())return;
     if(!result.found||result.driver?.national_code!==code)throw new Error('ثبت راننده تأیید نشد؛ دوباره تلاش کنید.');
     setFoundDriver(result.driver,!result.duplicate);
@@ -227,7 +228,7 @@ function validateStage(){
     if(!SodoryarSourceParser.validIranianNationalCode($('nationalCode').value)){showStatus('کد ملی ده‌رقمی معتبر وارد کنید.',true);$('nationalCode').focus();return false;}
     if(!$('driverName').value.trim()){showStatus('نام و نام خانوادگی راننده را وارد کنید.',true);$('driverName').focus();return false;}
     if(state.business.branchRequired&&!$('branch').value){showStatus('شعبهٔ مجاز صدور را انتخاب کنید.',true);$('branch').focus();return false;}
-    if(!state.driverFound){showStatus('ابتدا راننده را در بانک مرکزی ثبت کنید.',true);return false;}
+    if(!state.driverFound){showStatus(state.driverType==='freight'?'ابتدا راننده را در فهرست حمل‌ونقل بار ثبت کنید.':'ابتدا راننده را در بانک مرکزی ثبت کنید.',true);return false;}
     return true;
   }
   if(state.stage===1){const data=collectInput();if(!data.serviceIds.length&&!data.extras.length){showStatus('حداقل یک خدمت یا خدمت موردی اضافه کنید.',true);return false;}if(data.extras.length&&(!data.extras[0].title||!data.extras[0].price)){showStatus('عنوان و مبلغ خدمت موردی را کامل کنید.',true);$('extraTitle').focus();return false;}return true;}
@@ -235,7 +236,7 @@ function validateStage(){
   return true;
 }
 function previewRows(preview){
-  const box=$('preview');box.replaceChildren();const rows=[['راننده',preview.driverName],['کد ملی',preview.nationalCode],['تاریخ فاکتور',SodoryarJalali.formatIso(preview.date)],['شعبه',preview.branchName],
+  const box=$('preview');box.replaceChildren();const rows=[['نوع فاکتور',preview.driverType==='freight'?'حمل‌ونقل بار درون‌شهری':'تاکسیرانی'],['راننده',preview.driverName],['کد ملی',preview.nationalCode],['تاریخ فاکتور',SodoryarJalali.formatIso(preview.date)],['شعبه',preview.branchName],
     ['خدمات',(preview.services||[]).map(x=>`${x.title} · ${numberText(x.price)} تومان`).concat((preview.extras||[]).map(x=>`${x.title} · ${numberText(x.price)} تومان`)).join('، ')],
     ['پرداخت',preview.payments?.length?preview.payments.map(x=>`${x.method==='pos'?'کارتخوان':'نقدی'} · ${numberText(x.amount)} تومان`).join('، '):'بدون دریافت اولیه'],
     ['جمع فاکتور',numberText(preview.total)+' تومان'],['دریافتی',numberText(preview.paid)+' تومان'],['مانده',numberText(preview.remaining)+' تومان']];
@@ -258,18 +259,20 @@ async function loadInvoiceView(tokenData){
     if(identityKey(base.user)!==key)throw new Error('هویت نشست معتبر نیست؛ دوباره وارد شوید.');
     const cached=await chrome.storage.session.get(BUSINESS_CACHE_KEY),entry=cached[BUSINESS_CACHE_KEY];
     if(!current())return;
-    const usable=entry?.identity===key&&Array.isArray(entry.data?.services)&&Number.isFinite(entry.savedAt)&&Date.now()-entry.savedAt<BUSINESS_CACHE_TTL_MS;
+    state.driverType=state.review?.driverType==='freight'?'freight':'taxi';
+    $('driverTypeBadge').textContent=state.driverType==='freight'?'نوع فاکتور: حمل‌ونقل بار درون‌شهری':'نوع فاکتور: تاکسیرانی';$('driverTypeBadge').dataset.type=state.driverType;
+    const usable=entry?.identity===key&&entry.data?.driverType===state.driverType&&Array.isArray(entry.data?.services)&&Number.isFinite(entry.savedAt)&&Date.now()-entry.savedAt<BUSINESS_CACHE_TTL_MS;
     state.business={...base,services:usable?entry.data.services:[]};state.catalogReady=!!usable;
     $('accountLabel').textContent=base.user.name?'ورود: '+base.user.name:'حساب صدوریار';
     const fields=state.review?.fields||{};$('nationalCode').value=fields.nationalCode||'';$('driverName').value=fields.driverName||'';resetDriverFlow();
     renderBranches();renderServices();renderTerminals();updateStep();setInvoiceDate(base.today||SodoryarJalali.todayIso());invoiceView.hidden=false;
     showStatus('شعب و کارتخوان‌ها آماده‌اند؛ خدمات هم‌زمان در پس‌زمینه دریافت می‌شوند.',false,true);
-    state.catalogPromise=request('catalog',{method:'POST'}).then(async catalog=>{
+    state.catalogPromise=request('catalog',{method:'POST',body:{driverType:state.driverType}}).then(async catalog=>{
       if(!current())return false;
       const selected=[...document.querySelectorAll('input[name="serviceIds"]:checked')].map(x=>x.value);
       state.business.services=Array.isArray(catalog.services)?catalog.services:[];state.catalogReady=true;state.catalogError=null;
       // The service worker checks the currently stored token before accepting a cache write.
-      await chrome.runtime.sendMessage({type:'SET_BUSINESS_CACHE',token,identity:key,data:{services:state.business.services}});
+      await chrome.runtime.sendMessage({type:'SET_BUSINESS_CACHE',token,identity:key,data:{driverType:state.driverType,services:state.business.services}});
       if(!current())return false;renderServices(selected);return true;
     }).catch(error=>{if(!current())return false;state.catalogError=error.message;renderServices();if(error.permissionRequired)showApiPermissionPrompt(()=>loadInvoiceView(tokenData));throw error;});
     state.catalogPromise.catch(()=>{});
@@ -364,7 +367,7 @@ async function openSavedReceipt(){if(!state.createdInvoiceId||!state.business?.c
 async function resetForNextInvoice(){
   await chrome.runtime.sendMessage({type:'CLEAR_DRIVER_REVIEW'});form.reset();state.review=null;state.driverFound=false;state.stage=0;state.preview=null;state.requestKey='';state.invoiceSaved=false;state.createdInvoiceId=null;
   $('paymentAmount').disabled=false;$('paymentMethod').disabled=false;$('paymentAmount').dataset.edited='';$('terminal').hidden=true;$('terminalLabel').hidden=true;$('tracking').hidden=true;$('trackingLabel').hidden=true;
-  resetDriverFlow();$('cancelButton').textContent='لغو';setInvoiceDate(state.business?.today||SodoryarJalali.todayIso());renderBranches();renderServices();updateStep();showStatus('برای فاکتور تازه، راننده را از تاکسیرانی انتقال دهید.');
+  resetDriverFlow();$('cancelButton').textContent='لغو';setInvoiceDate(state.business?.today||SodoryarJalali.todayIso());renderBranches();renderServices();updateStep();showStatus(state.driverType==='freight'?'برای فاکتور تازه، راننده را از سامانهٔ حمل‌ونقل بار انتقال دهید.':'برای فاکتور تازه، راننده را از تاکسیرانی انتقال دهید.');
 }
 async function createInvoice(mode='save'){
   if(!state.preview||!state.requestKey||state.invoiceSaved)return;
@@ -408,12 +411,15 @@ chrome.storage.onChanged.addListener((changes,area)=>{
   const review=changes['pending-driver-review'].newValue;
   if(Date.now()-review.createdAt>30*60*1000)return;
   state.review=review;
+  const nextDriverType=review.driverType==='freight'?'freight':'taxi';
   if(invoiceView.hidden)return;
   const hasDraft=!state.invoiceSaved&&(state.stage>0||!!$('driverName').value||!!document.querySelector('input[name="serviceIds"]:checked'));
   if(hasDraft&&!window.confirm('رانندهٔ تازه دریافت شد. اطلاعات فرم فعلی با انتقال تازه جایگزین شود؟')){showStatus('انتقال تازه آماده است؛ برای شروع آن، فرم جاری را لغو کنید.');return;}
   form.reset();state.stage=0;state.driverFound=false;state.preview=null;state.requestKey='';state.invoiceSaved=false;state.createdInvoiceId=null;
   $('paymentAmount').disabled=false;$('paymentMethod').disabled=false;$('paymentAmount').dataset.edited='';$('terminal').hidden=true;$('terminalLabel').hidden=true;$('tracking').hidden=true;$('trackingLabel').hidden=true;
-  resetDriverFlow();$('cancelButton').textContent='لغو';setInvoiceDate(state.business?.today||'');renderBranches();renderServices();
+  resetDriverFlow();state.driverType=nextDriverType;$('driverTypeBadge').textContent=state.driverType==='freight'?'نوع فاکتور: حمل‌ونقل بار درون‌شهری':'نوع فاکتور: تاکسیرانی';$('driverTypeBadge').dataset.type=state.driverType;$('cancelButton').textContent='لغو';setInvoiceDate(state.business?.today||'');renderBranches();
+  const generation=authGeneration,token=state.token,key=identityKey(state.business?.user);state.business.services=[];state.catalogReady=false;renderServices();
+  state.catalogPromise=request('catalog',{method:'POST',body:{driverType:state.driverType}}).then(async catalog=>{if(!currentRequest(generation,token))return;state.business.services=Array.isArray(catalog.services)?catalog.services:[];state.catalogReady=true;await chrome.runtime.sendMessage({type:'SET_BUSINESS_CACHE',token,identity:key,data:{driverType:state.driverType,services:state.business.services}});renderServices();}).catch(error=>{state.catalogError=error.message||'دریافت فهرست خدمات انجام نشد.';renderServices();});
   $('nationalCode').value=review.fields?.nationalCode||'';$('driverName').value=review.fields?.driverName||'';
   updateStep();if(SodoryarSourceParser.validIranianNationalCode(nationalCodeValue()))lookupDriver();else showStatus('اطلاعات را بازبینی یا دستی تکمیل کنید.');
 });

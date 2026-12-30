@@ -9,18 +9,28 @@ const root=path.join(__dirname,'..','extension','taxiranico');
 const manifest=JSON.parse(fs.readFileSync(path.join(root,'manifest.json'),'utf8'));
 const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 
-test('MV3 extension is limited to the approved taxi source and SodorYar origins',()=>{
+test('MV3 extension is limited to the approved taxi, freight and SodorYar origins',()=>{
   assert.equal(manifest.manifest_version,3);
   assert.match(manifest.version,/^\d+\.\d+\.\d+$/);
-  assert.deepEqual(manifest.host_permissions,['https://taxirani.mashhad.ir/*','https://api.github.com/*']);
+  assert.deepEqual(manifest.host_permissions,['https://taxirani.mashhad.ir/*','https://ftms.mashhad.ir/*','https://api.github.com/*']);
   assert.deepEqual(manifest.optional_host_permissions,['https://taxiranico.ir/*']);
-  assert.deepEqual(manifest.content_scripts[0].matches,['https://taxirani.mashhad.ir/*']);
+  assert.deepEqual(manifest.content_scripts[0].matches,['https://taxirani.mashhad.ir/*','https://ftms.mashhad.ir/*']);
   assert.deepEqual([...manifest.permissions].sort(),['activeTab','alarms','scripting','storage','windows']);
   assert.equal(manifest.side_panel,undefined);
   assert.equal(manifest.minimum_chrome_version,'102');
   assert.ok(manifest.icons?.['128']);
   assert.ok(manifest.action?.default_icon?.['16']);
-  assert.deepEqual(manifest.web_accessible_resources,[{resources:['fonts/Vazirmatn-Regular.ttf'],matches:['https://taxirani.mashhad.ir/*']}]);
+  assert.deepEqual(manifest.web_accessible_resources,[{resources:['fonts/Vazirmatn-Regular.ttf'],matches:['https://taxirani.mashhad.ir/*','https://ftms.mashhad.ir/*']}]);
+});
+
+test('FTMS button starts a freight invoice and transfers only selected identity fields',async()=>{
+  const source=read('taxi-invoice-button.js');let installed=null,sent=null;
+  const document={documentElement:{},body:{append:node=>{installed=node;}},querySelector:()=>null,querySelectorAll:()=>[],
+    createElement:()=>({dataset:{},setAttribute(){},addEventListener(type,fn){this.handler=fn;},textContent:'',disabled:false})};
+  const context={document,location:{origin:'https://ftms.mashhad.ir'},MutationObserver:class{observe(){}},
+    chrome:{runtime:{sendMessage:async message=>{sent=message;return {ok:true};}}}};
+  vm.runInNewContext(source,context);assert.ok(installed);await installed.handler();
+  assert.equal(sent.type,'START_FREIGHT_INVOICE');assert.equal(JSON.stringify(sent).includes('driverType'),false);
 });
 
 test('Chrome side panel package is isolated from the Windows 7 compatible manifest',()=>{
@@ -33,8 +43,13 @@ test('Chrome side panel package is isolated from the Windows 7 compatible manife
   assert.ok(sidepanel.permissions.includes('sidePanel'));
   assert.equal(sidepanel.side_panel.default_path,'panel.html');
   assert.equal(sidepanel.version,manifest.version);
+  assert.ok(sidepanel.host_permissions.includes('https://ftms.mashhad.ir/*'));
+  assert.ok(sidepanel.content_scripts[0].matches.includes('https://ftms.mashhad.ir/*'));
+  assert.match(panel,/driverType:state\.driverType/);
   assert.match(worker,/if\(chrome\.sidePanel\?\.setPanelBehavior\)\{void chrome\.sidePanel\.setPanelBehavior\(\{openPanelOnActionClick:true\}\)/);
   assert.match(worker,/AUTHENTICATE_FROM_OPEN_WEB_SESSION[\s\S]*?authenticateFromOpenWebSession\(\)/);
+  assert.match(worker,/FREIGHT_ORIGIN='https:\/\/ftms\.mashhad\.ir'/);
+  assert.match(worker,/message\.type==='START_FREIGHT_INVOICE'/);
   assert.match(panel,/type:'AUTHENTICATE_FROM_OPEN_WEB_SESSION'/,'opening the panel must reuse an active Sodoryar web session before showing login');
   assert.match(panel,/chrome\.sidePanel\?\.open/);
   assert.match(html,/id="pinSidePanel"/);
@@ -59,7 +74,7 @@ test('taxi driver fields are read only in the explicit invoice-button click hand
     if(selector.includes('input:')){readCount++;return fields;}
     return [requestButton];
   },createElement:()=>({className:'',style:{cssText:''},dataset:{},setAttribute(){},addEventListener(type,fn){this.handler=fn;},textContent:'',disabled:false})};
-  const context={document,MutationObserver:class{observe(){}},getComputedStyle:()=>({visibility:'visible'}),
+  const context={document,location:{origin:'https://taxirani.mashhad.ir'},MutationObserver:class{observe(){}},getComputedStyle:()=>({visibility:'visible'}),
     chrome:{runtime:{sendMessage:async message=>{sent=message;return {ok:true};}}}};
   vm.runInNewContext(source,context);
   assert.ok(installed);
@@ -78,7 +93,7 @@ test('a stale taxi page gives a safe refresh hint after extension context invali
   let installed=null;
   const document={documentElement:{},querySelector:()=>null,querySelectorAll:selector=>selector.includes('input:')?[]:[requestButton],
     createElement:()=>({className:'',style:{cssText:''},dataset:{},attributes:{},setAttribute(name,value){this.attributes[name]=value;},addEventListener(type,fn){this.handler=fn;},textContent:'',disabled:false})};
-  const context={document,MutationObserver:class{observe(){}},getComputedStyle:()=>({visibility:'visible'}),
+  const context={document,location:{origin:'https://taxirani.mashhad.ir'},MutationObserver:class{observe(){}},getComputedStyle:()=>({visibility:'visible'}),
     chrome:{runtime:{sendMessage(){throw new Error('Extension context invalidated.');}}}};
   vm.runInNewContext(source,context);
   await assert.doesNotReject(installed.handler());

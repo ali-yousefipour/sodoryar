@@ -38,28 +38,28 @@ SELECT u.company_id,u.id,b.id,1,1 FROM users u JOIN branches b ON b.company_id=u
 WHERE u.company_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM user_branch_assignments a WHERE a.company_id=u.company_id AND a.user_id=u.id AND a.branch_id=b.id);
 CREATE TABLE customers (
  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, company_id BIGINT UNSIGNED NOT NULL,
- national_code VARCHAR(12) NOT NULL, first_name VARCHAR(100) NOT NULL,
+ national_code VARCHAR(12) NOT NULL, driver_type ENUM('taxi','freight') NOT NULL DEFAULT 'taxi', first_name VARCHAR(100) NOT NULL,
  last_name VARCHAR(100) NOT NULL, mobile VARCHAR(20), address TEXT,
  line_area VARCHAR(180), line_code VARCHAR(40), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
- UNIQUE KEY uq_customer_tenant(company_id,national_code),
+ UNIQUE KEY uq_customer_tenant(company_id,national_code), INDEX idx_customer_type(company_id,driver_type,id),
  UNIQUE KEY uq_customer_id_company(id,company_id),
  CONSTRAINT fk_customer_company FOREIGN KEY(company_id) REFERENCES companies(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE services (
  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, company_id BIGINT UNSIGNED NOT NULL,
- title VARCHAR(200) NOT NULL, price BIGINT UNSIGNED NOT NULL, is_active TINYINT(1) NOT NULL DEFAULT 1,
+ driver_type ENUM('taxi','freight') NOT NULL DEFAULT 'taxi', title VARCHAR(200) NOT NULL, price BIGINT UNSIGNED NOT NULL, is_active TINYINT(1) NOT NULL DEFAULT 1,
  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
- UNIQUE KEY uq_service_id_company(id,company_id),
+ UNIQUE KEY uq_service_id_company(id,company_id), INDEX idx_service_type(company_id,driver_type,is_active,id),
  CONSTRAINT fk_service_company FOREIGN KEY(company_id) REFERENCES companies(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE invoices (
  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, company_id BIGINT UNSIGNED NOT NULL,
- invoice_number VARCHAR(60) NOT NULL, customer_id BIGINT UNSIGNED NOT NULL,
+ invoice_number VARCHAR(60) NOT NULL, customer_id BIGINT UNSIGNED NOT NULL, driver_type ENUM('taxi','freight') NOT NULL DEFAULT 'taxi',
  user_id BIGINT UNSIGNED NOT NULL, total_amount BIGINT UNSIGNED NOT NULL,
  payment_type ENUM('cash','pos') NOT NULL, pos_ref VARCHAR(120),
  invoice_date DATE NULL DEFAULT NULL,
  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
- UNIQUE KEY uq_invoice_number(company_id,invoice_number),
+ UNIQUE KEY uq_invoice_number(company_id,invoice_number), INDEX idx_invoice_type_date(company_id,driver_type,invoice_date,id),
  UNIQUE KEY uq_invoice_id_company(id,company_id), INDEX idx_invoices_tenant_user_date(company_id,user_id,invoice_date,id), INDEX idx_invoice_date(company_id,created_at), INDEX idx_invoice_service_date(company_id,invoice_date),
  CONSTRAINT fk_invoice_company FOREIGN KEY(company_id) REFERENCES companies(id),
  CONSTRAINT fk_invoice_customer FOREIGN KEY(customer_id,company_id) REFERENCES customers(id,company_id),
@@ -77,7 +77,7 @@ CREATE TABLE activity_logs (
  user_id BIGINT UNSIGNED NULL, action VARCHAR(100) NOT NULL,
  details TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
  INDEX idx_log_tenant(company_id,created_at),
- INDEX idx_activity_tenant_user_date(company_id,user_id,created_at,id),
+ INDEX idx_activity_tenant_user_date(company_id,user_id,created_at,id), INDEX idx_activity_retention(created_at,id),
  CONSTRAINT fk_log_company FOREIGN KEY(company_id) REFERENCES companies(id),
  CONSTRAINT fk_log_user FOREIGN KEY(user_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -115,13 +115,30 @@ CREATE TABLE app_settings (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE commissions (
  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, company_id BIGINT UNSIGNED NOT NULL,
- user_id BIGINT UNSIGNED NOT NULL, period_type ENUM('daily','monthly') NOT NULL,
+ user_id BIGINT UNSIGNED NOT NULL, driver_type ENUM('taxi','freight') NOT NULL DEFAULT 'taxi', period_type ENUM('daily','monthly') NOT NULL,
  period_key VARCHAR(10) NOT NULL, sales_total BIGINT UNSIGNED NOT NULL,
  rate DECIMAL(6,3) NOT NULL, amount BIGINT UNSIGNED NOT NULL,
- INDEX idx_comm_tenant_user_period(company_id,user_id,period_type,period_key),
+ INDEX idx_comm_tenant_user_period(company_id,user_id,period_type,period_key), INDEX idx_comm_type_period(company_id,driver_type,user_id,period_type,period_key),
  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
  CONSTRAINT fk_comm_company FOREIGN KEY(company_id) REFERENCES companies(id),
  CONSTRAINT fk_comm_user FOREIGN KEY(user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE freight_registry_import_jobs (
+ id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, company_id BIGINT UNSIGNED NOT NULL, actor_id BIGINT UNSIGNED NOT NULL,
+ dataset ENUM('activity_license','occupation_license','company_license','time_location') NOT NULL,
+ file_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, processed_count INT UNSIGNED NOT NULL, duplicate_count INT UNSIGNED NOT NULL DEFAULT 0,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE KEY uq_freight_import_file(company_id,dataset,file_hash), UNIQUE KEY uq_freight_import_tenant_id(company_id,id), KEY idx_freight_import_history(company_id,dataset,id),
+ CONSTRAINT fk_freight_import_company FOREIGN KEY(company_id) REFERENCES companies(id),
+ CONSTRAINT fk_freight_import_actor FOREIGN KEY(actor_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE freight_registry_records (
+ company_id BIGINT UNSIGNED NOT NULL, dataset ENUM('activity_license','occupation_license','company_license','time_location') NOT NULL,
+ source_record_id VARCHAR(80) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, record_json JSON NOT NULL,
+ reference_date TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, import_job_id BIGINT UNSIGNED NOT NULL,
+ PRIMARY KEY(company_id,dataset,source_record_id), KEY idx_freight_registry_dataset(company_id,dataset,import_job_id),
+ CONSTRAINT fk_freight_registry_company FOREIGN KEY(company_id) REFERENCES companies(id),
+ CONSTRAINT fk_freight_registry_job FOREIGN KEY(company_id,import_job_id) REFERENCES freight_registry_import_jobs(company_id,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 

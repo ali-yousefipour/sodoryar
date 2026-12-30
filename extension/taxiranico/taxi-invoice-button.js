@@ -24,13 +24,14 @@
   }
   function addButton(){
     if(document.querySelector(`[${MARK}]`))return;
-    const original=requestButton();if(!original)return;
-    const button=document.createElement('button');button.type='button';button.className=original.className||'';
-    if(original.getAttribute('style'))button.setAttribute('style',original.getAttribute('style'));
+    const freight=location.origin==='https://ftms.mashhad.ir';
+    const original=freight?null:requestButton();if(!freight&&!original)return;
+    const button=document.createElement('button');button.type='button';button.className=freight?'sodoryar-ftms-button':(original.className||'');
+    if(!freight&&original.getAttribute('style'))button.setAttribute('style',original.getAttribute('style'));
     button.setAttribute(MARK,'');button.setAttribute('aria-label','صدور فاکتور راننده در صدوریار');button.textContent='صدور فاکتور';
     button.addEventListener('click',()=>{
       button.disabled=true;button.setAttribute('aria-busy','true');const fields=sourceFields();
-      return Promise.resolve().then(()=>chrome.runtime.sendMessage({type:'START_INVOICE_FROM_TAXI',fields})).then(result=>{
+      return Promise.resolve().then(()=>chrome.runtime.sendMessage({type:freight?'START_FREIGHT_INVOICE':'START_INVOICE_FROM_TAXI',fields})).then(result=>{
         if(!result?.ok)throw new Error('open');
         button.title='پنجرهٔ صدور فاکتور باز شد.';button.setAttribute('aria-label','پنجرهٔ مودال‌نمای صدوریار باز شد.');
       }).catch(error=>{
@@ -41,7 +42,7 @@
         button.title='پنجره باز نشد؛ آیکن افزونه را از نوار Chrome بزنید.';button.setAttribute('aria-label','پنجرهٔ صدوریار باز نشد؛ آیکن افزونه را از نوار Chrome بزنید.');
       }).finally(()=>{button.setAttribute('aria-busy','false');if(button.dataset.contextInvalidated!=='true')button.disabled=false;});
     });
-    original.insertAdjacentElement('afterend',button);
+    if(freight)document.body.append(button);else original.insertAdjacentElement('afterend',button);
   }
   addButton();
   const observer=new MutationObserver(addButton);
