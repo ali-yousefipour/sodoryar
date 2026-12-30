@@ -13,7 +13,7 @@ function render(data,row){
   $('[sent]').textContent=fmt(data.sent);
   $('[remaining]').textContent=fmt(data.remaining);
   $('[failed]').textContent=fmt(data.failed);
-  const meter=$('[meter'); meter.setAttribute('aria-valuenow',String(data.progress)); $('[bar]').style.width=data.progress+'%';
+  const meter=$('[meter]'); meter.setAttribute('aria-valuenow',String(data.progress)); $('[bar]').style.width=data.progress+'%';
   const state=$('[state]'),actions=$('[actions]');actions.replaceChildren();
   if(data.worker_state==='disabled')state.textContent='صف متوقف است: پردازشگر ارسال روی هاست غیرفعال است. فعال‌سازی SMS_WORKER_ENABLED و زمان‌بند CLI لازم است.';
   else if(data.worker_state==='stalled')state.textContent='صف بیش از ۵ دقیقه تغییری نداشته؛ زمان‌بند پردازشگر پیامک روی هاست اجرا نمی‌شود یا متوقف شده است.';
