@@ -109,14 +109,14 @@ function sms_campaign_progress_response(int $company,int $actor,int $id):never {
     echo json_encode(['id'=>(int)$id,'title'=>(string)$campaign['title'],'total'=>$total,'sent'=>$sent,'remaining'=>$remaining,'failed'=>$counts['failed']+$counts['delivery_failed'],'retryable'=>$retryable,'progress'=>$total?min(100,(int)floor($resolved*100/$total)):100,'counts'=>$counts,'worker_state'=>$workerState,'worker_enabled'=>$workerEnabled],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);exit;
 }
 function render_sms_center(int $company):void {
-    echo '<link rel="stylesheet" href="assets/sms-center.css?v='.e((string)filemtime(SODORYAR_APP_ROOT.'/assets/sms-center.css')).'">';
     sms_center_allowed();$actor=(int)user()['id'];
+    if(!sms_queue_ready()){if(isset($_GET['progress'])){http_response_code(503);exit;}echo '<div class="alert error">مهاجرت ۰۴۰ هنوز اجرا نشده است.</div>';return;}
+    if(isset($_GET['progress'])){ $id=filter_var($_GET['progress'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]); if(!$id){http_response_code(400);exit;} sms_campaign_progress_response($company,$actor,(int)$id); }
+    echo '<link rel="stylesheet" href="assets/sms-center.css?v='.e((string)filemtime(SODORYAR_APP_ROOT.'/assets/sms-center.css')).'">';
     $draft=$_SERVER['REQUEST_METHOD']==='POST'&&($_POST['action']??'')==='preview'?$_POST:[];
     $draftValue=static function(string $key,string $default='')use($draft):string{$value=$draft[$key]??$default;return is_scalar($value)?(string)$value:$default;};
     $draftLines=is_array($draft['lines']??null)?array_values(array_filter($draft['lines'],static fn($value)=>is_string($value)&&strlen($value)<=720)):[];
     echo '<section class="card sy-module-heading"><div><h1>مرکز ارسال پیامک</h1><p class="muted">پیش‌نمایش و تأیید مستقل، ارسال با حساب همین شرکت و پیگیری صف.</p></div></section>';
-    if(isset($_GET['progress'])){ $id=filter_var($_GET['progress'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]); if(!$id){http_response_code(400);exit;} sms_campaign_progress_response($company,$actor,(int)$id); }
-    if(!sms_queue_ready()){echo '<div class="alert error">مهاجرت ۰۴۰ هنوز اجرا نشده است.</div>';return;}
     $s=sms_settings_public($company);$registryGlobal=sms_registry_global(sms_registry_policy($company));
     $scopeLabel=$registryGlobal?'کل بانک مرکزی رانندگان و مشتریان شرکت':'فقط مشتریان ثبت‌شده شرکت';
     $accountReady=$s&&(int)$s['enabled']===1&&$s['connection_status']==='verified';
