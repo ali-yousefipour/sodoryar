@@ -1,8 +1,11 @@
 """Real appointment UI/audio/API checks, guarded to the existing disposable localhost server."""
 import uuid
 import zipfile
+from pathlib import Path
+from runpy import run_path
 from playwright.sync_api import sync_playwright, expect
-from browser_financial_e2e import ORIGIN, OUTPUT, log_in
+shared=run_path(str(Path(__file__).with_name('browser-financial-e2e.py')))
+ORIGIN,OUTPUT,log_in=shared['ORIGIN'],shared['OUTPUT'],shared['log_in']
 
 
 def main():
