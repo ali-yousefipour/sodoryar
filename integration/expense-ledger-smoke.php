@@ -85,7 +85,7 @@ foreach(range(0,5) as $i){
 $parallelNumbers=[];
 foreach($queueProcesses as [$process,$pipes]){
     $result=json_decode(stream_get_contents($pipes[1]),true);$stderr=stream_get_contents($pipes[2]);fclose($pipes[1]);fclose($pipes[2]);$exit=proc_close($process);
-    integration_assert($exit===0&&$stderr===''&&($result['ok']??false),'Concurrent appointment issue failed');$parallelNumbers[]=(int)substr($result['number'],strrpos($result['number'],'-')+1);
+    integration_assert($exit===0&&$stderr===''&&($result['ok']??false),'Concurrent appointment issue failed: '.json_encode(['exit'=>$exit,'result'=>$result],JSON_THROW_ON_ERROR));$parallelNumbers[]=(int)substr($result['number'],strrpos($result['number'],'-')+1);
 }
 integration_assert(count(array_unique($parallelNumbers))===6,'Simultaneous services received duplicate audible numbers');
 $queueProcesses=[];

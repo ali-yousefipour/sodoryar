@@ -13,4 +13,4 @@ if(!$u)exit(2);$_SESSION['user']=$u;$_SESSION['auth_version']=(int)$u['auth_vers
 try{
     $result=$mode==='issue'?appointment_issue($tenant,$branch,$actor,$target):appointment_command($tenant,$branch,$actor,['operation'=>'call','appointment_id'=>$target,'booth'=>'1','request_key'=>bin2hex(random_bytes(16))]);
     echo json_encode(['ok'=>true]+$result,JSON_THROW_ON_ERROR);
-}catch(RuntimeException){echo '{"ok":false}';}
+}catch(RuntimeException $e){echo json_encode(['ok'=>false,'error_type'=>get_class($e),'error_code'=>$e->getCode(),'driver_code'=>$e instanceof PDOException?($e->errorInfo[1]??null):null],JSON_THROW_ON_ERROR);}
