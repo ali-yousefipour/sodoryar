@@ -141,11 +141,11 @@ function appointment_sms_flush_responses(int $company,SodoryarNeginProvider $pro
 }
 function appointment_sms_poll_once(int $maxGroups=4): int {
     if(!appointment_sms_ready()||!sms_settings_ready()||!class_exists(SodoryarNeginProvider::class))return 0;
-    $rows=query("SELECT s.company_id FROM company_sms_settings s LEFT JOIN appointment_sms_cursors c ON c.company_id=s.company_id WHERE s.provider='negin' AND s.enabled=1 AND s.connection_status='verified' AND s.expected_line IS NOT NULL AND s.expected_line<>'' ORDER BY COALESCE(c.last_polled_at,'1970-01-01') ASC,s.company_id")->fetchAll(PDO::FETCH_COLUMN);
+    $rows=query("SELECT s.company_id FROM company_sms_settings s LEFT JOIN appointment_sms_cursors c ON c.company_id=s.company_id WHERE s.provider='negin' AND s.enabled=1 AND s.connection_status='verified' AND COALESCE(NULLIF(s.expected_line,''),NULLIF(s.provider_line,'')) IS NOT NULL ORDER BY COALESCE(c.last_polled_at,'1970-01-01') ASC,s.company_id")->fetchAll(PDO::FETCH_COLUMN);
     $groups=[];$provider=new SodoryarNeginProvider();
     foreach($rows as $companyValue){
         $company=(int)$companyValue;
-        try{$settings=sms_settings_secret($company);$line=ltrim(ascii_digits((string)$settings['expected_line']),'+');if(!preg_match('/^[0-9]{3,32}$/D',$line))continue;$accountHash=hash('sha256',(string)$settings['credentials']['username']);$key=$accountHash.'|'.$line;$groups[$key]??=['company'=>$company,'hash'=>$accountHash,'line'=>$line,'credentials'=>$settings['credentials'],'count'=>0];$groups[$key]['count']++;}catch(Throwable $e){continue;}
+        try{$settings=sms_settings_secret($company);$line=ltrim(ascii_digits((string)($settings['expected_line']?:$settings['provider_line'])),'+');if(!preg_match('/^[0-9]{3,32}$/D',$line))continue;$accountHash=hash('sha256',(string)$settings['credentials']['username']);$key=$accountHash.'|'.$line;$groups[$key]??=['company'=>$company,'hash'=>$accountHash,'line'=>$line,'credentials'=>$settings['credentials'],'count'=>0];$groups[$key]['count']++;}catch(Throwable $e){continue;}
     }
     $processed=0;$handled=0;
     foreach($groups as $group){
