@@ -23,7 +23,7 @@ function harness({voices=[{lang:'fa-IR',name:'Persian'}], lease=true, lock=true,
 }
 const call={id:11,number:'A-۰۰۱',booth:'۲',status:'called'};
 test('call received before audio activation remains queued and is acknowledged only after spoken completion',async()=>{
- const h=harness();await flush();h.setEvents([call]);await h.timers[0]();
+ const h=harness();await flush();h.setEvents([call]);await h.timers[0]();await h.timers[1]();
  assert.equal(h.utterances.length,0);assert.equal(JSON.parse(h.storage.get('sodoryar-pager-state-synthetic')).pending.length,1);
  h.elements['[data-queue-enable]'].click();assert.equal(h.utterances.length,1);h.utterances[0].onend();
  assert.equal(h.utterances.length,2);assert.match(h.utterances[1].text,/A 001/);assert.match(h.utterances[1].text,/باجه 2/);
@@ -32,7 +32,7 @@ test('call received before audio activation remains queued and is acknowledged o
  await h.timers[0]();assert.equal(h.utterances.length,2);
 });
 test('failed speech survives refresh and can be retried explicitly',async()=>{
- const h=harness();await flush();h.setEvents([call]);await h.timers[0]();h.elements['[data-queue-enable]'].click();h.utterances[0].onend();h.utterances[1].onerror();
+ const h=harness();await flush();h.setEvents([call]);await h.timers[0]();await h.timers[1]();h.elements['[data-queue-enable]'].click();h.utterances[0].onend();h.utterances[1].onerror();
  const state=h.storage.get('sodoryar-pager-state-synthetic');assert.equal(JSON.parse(state).pending.length,1);
  const restored=harness({stored:state});await flush();restored.elements['[data-queue-enable]'].click();restored.utterances[0].onend();assert.equal(restored.utterances.length,2);
 });
@@ -41,7 +41,7 @@ test('absent Persian voice never reports sound enabled or discards calls',async(
 });
 test('another pager device or browser tab prevents call playback',async()=>{
  for(const options of [{lease:false},{lock:false}]){
-  const h=harness(options);await flush();h.setEvents([call]);await h.timers[0]();h.elements['[data-queue-enable]'].click();if(options.lock===false){assert.equal(h.utterances.length,0);assert.equal(h.storage.has('sodoryar-pager-state-synthetic'),false);}else{h.utterances[0].onend();assert.equal(h.utterances.length,1);assert.equal(JSON.parse(h.storage.get('sodoryar-pager-state-synthetic')).pending.length,1);}
+  const h=harness(options);await flush();h.setEvents([call]);await h.timers[0]();await h.timers[1]();h.elements['[data-queue-enable]'].click();if(options.lock===false){assert.equal(h.utterances.length,0);assert.equal(h.storage.has('sodoryar-pager-state-synthetic'),false);}else{h.utterances[0].onend();assert.equal(h.utterances.length,1);assert.equal(JSON.parse(h.storage.get('sodoryar-pager-state-synthetic')).pending.length,1);}
  }
 });
 test('a second tab cannot overwrite the active pager queue state',async()=>{
