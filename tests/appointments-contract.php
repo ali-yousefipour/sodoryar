@@ -27,5 +27,7 @@ $checks=[
  'display settings are admin-only and validated'=>$module!==false&&str_contains($module,"if(\$action==='appointment_display_settings')")&&str_contains($module,"in_array(\$theme,['dark','light','blue'],true)"),
  'public display renders configured theme and layout'=>$module!==false&&str_contains($module,'queue-theme-')&&str_contains($module,'queue-columns-'),
 ];
+$checks['pager exposes configurable voice, speech rate, chime and volume']=$module!==false&&str_contains($module,'data-queue-rate')&&str_contains($module,'data-queue-chime-enabled')&&str_contains($module,'data-queue-volume');
+$checks['pager audio settings persist and control speech playback']=$js!==false&&str_contains($js,'sodoryar-pager-audio-settings-')&&str_contains($js,'activeUtterance.rate = Math.max')&&str_contains($js,'chime.volume =');
 $failed=[];foreach($checks as $name=>$ok){echo ($ok?'PASS':'FAIL')." $name\n";if(!$ok)$failed[]=$name;}
 exit($failed?1:0);
