@@ -17,7 +17,7 @@ $checks=[
  'public API omits PII'=>$module!==false && str_contains($module,'queue_number') && !str_contains($module,'national_code'),
  'public route is read-only'=>$index!==false && str_contains($index,"in_array(\$page,['queue_public','queue_pager','queue_events'],true)"),
  'active called and serving tickets remain visible all day'=>$module!==false&&substr_count($module,"a.queue_date=? AND a.status IN ('called','serving')")>=2&&str_contains($module,'COALESCE(a.serving_at,a.called_at)'),
- 'public polling supports multiple display and pager tabs'=>$module!==false&&str_contains($module,"appointment_poll_count']??0)>=120"),
+ 'public polling supports multiple display and pager tabs'=>$module!==false&&str_contains($module,"appointment_poll_count']??0)>=120")&&str_contains($module,'session_write_close();'),
  'pager JS CSS and WAV are verified on production host'=>$workflow!==false&&str_contains($workflow,'appointments.css appointments.js pager-chime.wav'),
  'public pager loads hosted chime before Persian voice'=>$module!==false&&str_contains($module,'data-queue-chime')&&str_contains($module,'assets/pager-chime.wav')&&$js!==false&&str_contains($js,'const chime = root.querySelector')&&str_contains($js,'chime.play()'),
  'SMS booking uses the existing appointment queue and durable inbox'=>$module!==false&&str_contains($module,'appointment_sms_ingest')&&str_contains($module,'INSERT INTO appointments')&&str_contains($module,'appointment_sms_inbox'),
