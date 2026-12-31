@@ -131,9 +131,10 @@ function appointment_sms_flush_responses(int $company,SodoryarNeginProvider $pro
     $rows=query("SELECT id,sender_mobile,response_text FROM appointment_sms_inbox WHERE company_id=? AND response_status='pending' ORDER BY id LIMIT 20",[$company])->fetchAll();
     $sent=0;
     foreach($rows as $row){
+        if(query("UPDATE appointment_sms_inbox SET response_status='unknown' WHERE id=? AND company_id=? AND response_status='pending'",[$row['id'],$company])->rowCount()!==1)continue;
         $result=$provider->send($credentials,(string)$row['sender_mobile'],(string)$row['response_text']);
         $status=in_array($result['status']??'unknown',['accepted','failed'],true)?$result['status']:'unknown';
-        query('UPDATE appointment_sms_inbox SET response_status=?,response_provider_id=? WHERE id=? AND company_id=? AND response_status=\'pending\'',[$status,$result['provider_id']??null,$row['id'],$company]);
+        query('UPDATE appointment_sms_inbox SET response_status=?,response_provider_id=? WHERE id=? AND company_id=? AND response_status=\'unknown\'',[$status,$result['provider_id']??null,$row['id'],$company]);
         if($status==='accepted')$sent++;
     }
     return $sent;
@@ -157,6 +158,7 @@ function appointment_sms_poll_once(int $maxGroups=4): int {
         if(!$cursorOwner||!hash_equals((string)$cursorOwner['provider_account_hash'],$group['hash'])||!hash_equals((string)$cursorOwner['line_number'],$group['line']))continue;
         $handled++;
         try{
+            appointment_sms_flush_responses($company,$provider,$group['credentials']);
             $messages=$provider->nextInboxes($group['credentials'],$after+1,date('Y-m-d',time()-86400),100);
             $last=$after;
             foreach($messages as $message){$last=max($last,(int)$message['id']);if(appointment_sms_ingest($company,$group['hash'],$group['line'],$message))$processed++;}
