@@ -7,6 +7,8 @@ or generated using Google Translate or another speech service.
 
 The supplied recordings were trimmed, resampled to mono 16 kHz WAV, and split into
 announcement phrases. Number 55 is composed from supplied number/conjunction clips;
+the original 03/07 files contained counting sequences, so only the first number
+was retained from each, with the following silence and numbers removed;
 7000 is composed from 7 and 1000. There is no recording for zero or textual booths.
 The reproducible builder is scripts/build-queue-audio.py; manifest.json lists hashes.
 This statement records the owner's project-use permission; it does not grant an

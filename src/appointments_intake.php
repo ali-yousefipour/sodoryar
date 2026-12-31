@@ -8,7 +8,7 @@ function appointment_intake_ready(): bool {
     return $ready;
 }
 function appointment_display_config(int $tenant,int $branch): array {
-    $defaults=['display_title'=>'نوبت‌دهی مراجعین','display_message'=>'لطفاً پس از فراخوان به باجه مراجعه کنید.','display_theme'=>'teal','display_count'=>6,'audio_mode'=>'speech'];
+    $defaults=['display_title'=>'نوبت‌دهی مراجعین','display_message'=>'لطفاً پس از فراخوان به باجه مراجعه کنید.','display_theme'=>'teal','display_count'=>6,'audio_mode'=>'recorded'];
     if(!appointment_intake_ready())return $defaults;
     $row=query('SELECT display_title,display_message,display_theme,display_count,audio_mode FROM appointment_branch_settings WHERE company_id=? AND branch_id=?',[$tenant,$branch])->fetch();
     return $row?:$defaults;
@@ -52,8 +52,11 @@ function appointment_attach_person(int $tenant,int $branch,int $id,array $option
     if(!appointment_intake_ready())throw new RuntimeException('ابتدا مهاجرت ۰۶۵ نوبت‌دهی را اجرا کنید.');
     $person=$options['person']??null;$visitor=null;
     if($person){
+        $mobile=trim((string)($person['mobile']??''));
+        if($mobile!==''){try{$mobile=normalize_invoice_driver_mobile($mobile);}catch(RuntimeException){$mobile='';}}
+        $national=ascii_digits((string)($person['national_code']??''));if(!preg_match('/^[0-9]{10}$/D',$national))$national='';
         query('INSERT INTO appointment_visitors(company_id,branch_id,driver_type,national_code,first_name,last_name,mobile) VALUES(?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)',
-            [$tenant,$branch,$person['driver_type'],$person['national_code']?:null,$person['first_name'],$person['last_name'],$person['mobile']?:null]);
+            [$tenant,$branch,$person['driver_type'],$national?:null,$person['first_name'],$person['last_name'],$mobile?:null]);
         $visitor=(int)db()->lastInsertId();
     }
     query('UPDATE appointments SET visitor_id=?,source=? WHERE id=? AND company_id=? AND branch_id=?',[$visitor,($options['source']??'manual')==='sms'?'sms':'manual',$id,$tenant,$branch]);
