@@ -9,6 +9,13 @@ function sms_inbox_mobile(string $value): string {
     if(!preg_match('/^09[0-9]{9}$/D',$value))throw new RuntimeException('فرستنده پیامک معتبر نیست.');
     return $value;
 }
+function sms_inbox_worker_state(int $tenant,string $state,?int $count=null): void {
+    if(!in_array($state,['running','ok','error'],true))throw new LogicException('Invalid inbox worker state');
+    $values=['sms_inbox_worker_state'=>$state];
+    if($state==='running')$values['sms_inbox_last_poll']=(string)time();
+    if($count!==null)$values['sms_inbox_last_count']=(string)$count;
+    foreach($values as $key=>$value)query('INSERT INTO app_settings(company_id,setting_key,setting_value) VALUES(?,?,?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)',[$tenant,$key,$value]);
+}
 function sms_inbox_import(int $tenant,array $messages,string $expectedLine): int {
     $line=ascii_digits(trim($expectedLine));
     if(!preg_match('/^[0-9]{3,24}$/D',$line))throw new RuntimeException('خط اختصاصی دریافت شرکت باید مشخص باشد.');
@@ -70,6 +77,9 @@ function sms_inbox_receive(int $tenant): int {
         if(!$settings['enabled']||$settings['connection_status']!=='verified'||$line==='')throw new RuntimeException('حساب پیامک و خط اختصاصی شرکت باید تأیید شده باشد.');
         $provider=sms_provider_for($settings['provider']);
         if(!$provider instanceof SodoryarNeginProvider)throw new RuntimeException('قرارداد دریافت این سرویس آماده نیست.');
-        return sms_inbox_import($tenant,$provider->inbox($settings['credentials']),$line);
+        sms_inbox_worker_state($tenant,'running');
+        $count=sms_inbox_import($tenant,$provider->inbox($settings['credentials']),$line);
+        sms_inbox_worker_state($tenant,'ok',$count);return $count;
+    }catch(Throwable $e){sms_inbox_worker_state($tenant,'error');throw $e;
     }finally{sms_provider_lock_release();}
 }
