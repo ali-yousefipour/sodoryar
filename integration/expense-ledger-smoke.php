@@ -72,6 +72,10 @@ $invalidId=(int)query('SELECT id FROM sms_inbox_messages WHERE company_id=? AND 
 integration_assert((sms_inbox_process($companyA,$invalidId)['status']??'')==='invalid','Malformed SMS created an appointment');
 $crossInbox=false;try{sms_inbox_process($companyB,$smsFixtureId);}catch(RuntimeException){$crossInbox=true;}
 integration_assert($crossInbox,'Cross-company inbox processing was accepted');
+$reviewId=0;
+foreach(range(100,104) as $suffix){$reviewMessage=clone $smsFixture;$reviewMessage->id='650'.$suffix;sms_inbox_import($companyA,[$reviewMessage],'300065');$reviewId=(int)query('SELECT id FROM sms_inbox_messages WHERE company_id=? AND provider_message_id=?',[$companyA,$reviewMessage->id])->fetchColumn();$reviewResult=sms_inbox_process($companyA,$reviewId);}
+integration_assert(($reviewResult['status']??'')==='review','Excess sender requests were not held for review');
+integration_assert((sms_inbox_process($companyA,$reviewId,$branch,$queueService)['status']??'')==='issued','Authorized manual confirmation could not resolve a held SMS');
 $otherQueueService=insert_fixture('INSERT INTO appointment_services(company_id,branch_id,title,queue_code,created_by) VALUES(?,?,?,?,?)',[$companyA,$branch,'CI second queue service','CI2',$userA]);
 $otherQueue=appointment_issue($companyA,$branch,$userA,$otherQueueService);
 integration_assert((int)substr($otherQueue['number'],strrpos($otherQueue['number'],'-')+1)>(int)substr($smsIssued['number'],strrpos($smsIssued['number'],'-')+1),'Two branch services received the same audible sequence');
