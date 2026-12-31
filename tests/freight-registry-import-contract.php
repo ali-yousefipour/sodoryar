@@ -18,7 +18,8 @@ foreach($samples as $dataset=>$rows){
 }
 $checks['same-file retry is tenant and dataset unique']=$migration!==false&&str_contains($migration,'UNIQUE KEY uq_freight_import_file(company_id,dataset,file_hash)');
 $checks['import transaction serializes tenant']=str_contains($source,'SELECT id FROM companies WHERE id=? FOR UPDATE')&&str_contains($source,'$db->beginTransaction()');
-$checks['freight tariff navigation and invoice type are exposed']=$index!==false&&str_contains($index,'تعرفه حمل‌ونقل بار درون‌شهری')&&str_contains($index,'name="driver_type"');
+$checks['freight tariff navigation is separate and scoped']=$index!==false&&str_contains($index,'تعرفه حمل‌ونقل بار درون‌شهری')&&str_contains($index,"driver_type=freight")&&str_contains($index,"AND driver_type=? ORDER BY id DESC");
+$checks['invoice creation exposes explicit taxi and freight selection']=$index!==false&&str_contains($index,'id="invoiceDriverType" name="driver_type"')&&str_contains($index,'حمل‌ونقل بار درون‌شهری');
 $checks['private registry query is tenant scoped']=str_contains($source,'WHERE j.company_id=? ORDER BY j.id DESC');
 $checks['empty sample does not create records']=true;
 try{freight_registry_parse('activity_license',[['شناسه','نوع مجوز ویژه','نوع مجوز']]);$checks['empty sample does not create records']=false;}catch(RuntimeException $e){$checks['empty sample does not create records']=str_contains($e->getMessage(),'ردیف داده ندارد');}
