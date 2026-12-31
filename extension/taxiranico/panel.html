@@ -23,6 +23,7 @@
     </form>
   </section>
   <section id="invoiceView" hidden>
+    <details class="queue-panel" id="queuePanel"><summary>فراخوان نوبت شعبه</summary><label for="queueBranch">شعبهٔ صف</label><select id="queueBranch"></select><p id="queueConnection" role="status"></p><button id="queueRefresh" type="button" class="secondary">تازه‌سازی صف</button><button id="queueNext" type="button">فراخوان نفر بعدی</button><p id="queueStatus" class="status" role="status" aria-live="polite"></p><div id="queueRows"></div></details>
     <div class="session"><span id="accountLabel"></span><button id="logoutButton" class="quiet" type="button">خروج از افزونه</button></div>
     <p class="notice">پیش از ثبت، مشخصات راننده، خدمات و پرداخت را بازبینی کنید.</p>
     <nav id="steps" aria-label="مراحل صدور فاکتور"><span aria-current="step">۱ راننده</span><span>۲ خدمات</span><span>۳ پرداخت</span><span>۴ بازبینی</span></nav>

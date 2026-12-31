@@ -14,7 +14,7 @@ const FREIGHT_ORIGIN='https://ftms.mashhad.ir';
 const API='https://taxiranico.ir/?page=extension_api&op=';
 const API_SITE_ORIGIN='https://taxiranico.ir';
 const API_ORIGIN='https://taxiranico.ir/*';
-const API_METHODS={challenge:'GET',login:'POST',logout:'POST',bootstrap:'POST',catalog:'POST',lookup:'POST',register_driver:'POST',preview:'POST',create:'POST'};
+const API_METHODS={challenge:'GET',login:'POST',logout:'POST',bootstrap:'POST',catalog:'POST',lookup:'POST',register_driver:'POST',preview:'POST',create:'POST',queue:'POST',queue_call:'POST'};
 const UPDATE_API='https://api.github.com/repos/ali-yousefipour/sodoryar/releases/latest';
 const UPDATE_STATUS_KEY='taxiranico-extension-update-status-v1';
 const UPDATE_ALARM='taxiranico-daily-update-check';

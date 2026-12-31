@@ -13,6 +13,48 @@ let challengeDifficulty=0;
 let proofWorker=null;
 let challengeLoadId=0;
 let apiPermissionRetry=null;
+let queueRows=[],queueBusy=false,queueKeys=new Map();
+async function refreshAppointmentQueue(){
+  if(!state.business)return;
+  const generation=authGeneration,branch=$('queueBranch').value;
+  if(!branch){$('queueStatus').textContent='شعبهٔ مجاز را انتخاب کنید.';return;}
+  $('queueRefresh').disabled=true;$('queueStatus').textContent='در حال دریافت صف…';
+  try{
+    const data=await request('queue',{method:'POST',body:{branchId:branch}});
+    if(generation!==authGeneration||branch!==$('queueBranch').value)return;
+    queueRows=data.rows||[];$('queueConnection').textContent=`باجه شما: ${data.booth} · ${data.pagerOnline?'پیجر متصل است؛ صدای آن باید فعال شده باشد.':'پیجر متصل نیست؛ صفحه پیجر شعبه را باز کنید.'}`;
+    $('queueRows').replaceChildren();
+    for(const row of queueRows){
+      const card=document.createElement('article'),title=document.createElement('strong');title.textContent=row.queue_number;card.append(title);
+      const label=document.createElement('span');label.textContent={waiting:'در انتظار',called:'فراخوان‌شده',serving:'در حال خدمت'}[row.status]||'';card.append(label);
+      const actions={waiting:[['call','فراخوان']],called:[['recall','فراخوان دوباره'],['start','شروع خدمت']],serving:[['complete','اتمام خدمت']]}[row.status]||[];
+      for(const [op,text] of actions){const button=document.createElement('button');button.type='button';button.textContent=text;button.addEventListener('click',()=>callAppointment(row.id,op));card.append(button);}
+      $('queueRows').append(card);
+    }
+    $('queueStatus').textContent=queueRows.length?`${numberText(queueRows.length)} نوبت فعال`:'صف امروز خالی است.';
+  }catch(error){$('queueStatus').textContent=error.message;}
+  finally{$('queueRefresh').disabled=false;}
+}
+async function callAppointment(id,operation){
+  if(queueBusy)return;queueBusy=true;const branch=$('queueBranch').value,generation=authGeneration,key=`${branch}:${id}:${operation}`;
+  if(!queueKeys.has(key))queueKeys.set(key,crypto.randomUUID().replaceAll('-',''));
+  $('queueStatus').textContent='در حال ثبت عملیات…';$('queuePanel').querySelectorAll('button').forEach(b=>{b.disabled=true;});
+  try{
+    await request('queue_call',{method:'POST',body:{branchId:branch,appointmentId:id,operation,requestKey:queueKeys.get(key)}});
+    if(generation!==authGeneration)return;queueKeys.delete(key);await refreshAppointmentQueue();
+  }catch(error){if(generation===authGeneration)$('queueStatus').textContent=error.message;}
+  finally{queueBusy=false;$('queuePanel').querySelectorAll('button').forEach(b=>{b.disabled=false;});}
+}
+$('queuePanel').addEventListener('toggle',()=>{
+  if(!$('queuePanel').open||!state.business)return;
+  const selected=$('queueBranch').value;$('queueBranch').replaceChildren();
+  for(const branch of state.business.branches||[])$('queueBranch').add(new Option(branch.name,String(branch.id)));
+  if([...$('queueBranch').options].some(o=>o.value===selected))$('queueBranch').value=selected;
+  refreshAppointmentQueue();
+});
+$('queueRefresh').addEventListener('click',refreshAppointmentQueue);
+$('queueBranch').addEventListener('change',refreshAppointmentQueue);
+$('queueNext').addEventListener('click',()=>{const next=queueRows.find(r=>r.status==='waiting');if(next)callAppointment(next.id,'call');else $('queueStatus').textContent='نوبت در انتظار وجود ندارد؛ صف را تازه‌سازی کنید.';});
 
 function showStatus(message,error=false,success=false){status.textContent=message||'';status.dataset.error=error?'true':'false';status.dataset.success=success?'true':'false';status.setAttribute('role',error?'alert':'status');status.setAttribute('aria-live',error?'assertive':'polite');}
 function showLoginStatus(message,error=false){const el=$('loginStatus');el.textContent=message||'';el.dataset.error=error?'true':'false';el.setAttribute('role',error?'alert':'status');el.setAttribute('aria-live',error?'assertive':'polite');}

@@ -85,6 +85,15 @@ function sms_negin_classify_send(object $response): array {
     return ['status'=>'unknown','provider_id'=>null,'code'=>$code];
 }
 final class SodoryarNeginProvider implements SodoryarSmsProvider {
+    public function inbox(array $credentials): array {
+        $r=$this->call('GetReceivedSms',$this->auth($credentials));
+        $code=sms_negin_result_code($r->GetReceivedSmsResult??null);
+        if($code===null||$code>0)throw new RuntimeException('دریافت پیامک تأیید نشد؛ صندوق سرویس‌دهنده را بررسی کنید.');
+        $rows=$r->pResult->InboxModel??[];
+        if(is_object($rows))$rows=[$rows];
+        if(!is_array($rows)||count($rows)>1000)throw new RuntimeException('حجم پاسخ صندوق ورودی خارج از قرارداد است.');
+        return $rows;
+    }
     private const ENDPOINT='https://sms.3300.ir/almassms.asmx';
     private function call(string $operation,array $parameters): object {
         if(!class_exists('SoapClient'))throw new RuntimeException('افزونه SOAP سرور فعال نیست.');

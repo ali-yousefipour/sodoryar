@@ -106,7 +106,7 @@ function admin_password_reset_dialog(string $dialogId,int $target,string $name,?
 </form></dialog>
 <?php }
 $page = (string) ($_GET['page'] ?? 'dashboard');
-$valid = ['extension_api','registry_reference','freight_registry','correspondence','sms_center','sms_reports','sms_settings','registry_import','expense_reports','expense_attachment','expenses','branches','branch_users','bank_accounts','login','logout','dashboard','companies','users','roles','customers','driver_account','payment_receipt','services','service_rate_history','invoices','invoice_manager','cashbox','periods','finance_health','reports','finance_center','receipt','bills','pos','commissions','templates','settings','activity','profile','driver_lookup','global_search','dashboard_detail','service_rate_quotes','user_preferences','user_photo','my_photo','template_logo','appointments','queue_public','queue_pager','queue_events','queue_heartbeat'];
+$valid = ['extension_api','registry_reference','freight_registry','correspondence','sms_center','sms_reports','sms_settings','registry_import','expense_reports','expense_attachment','expenses','branches','branch_users','bank_accounts','login','logout','dashboard','companies','users','roles','customers','driver_account','payment_receipt','services','service_rate_history','invoices','invoice_manager','cashbox','periods','finance_health','reports','finance_center','receipt','bills','pos','commissions','templates','settings','activity','profile','driver_lookup','global_search','dashboard_detail','service_rate_quotes','user_preferences','user_photo','my_photo','template_logo','appointment_queue','appointment_lookup','appointments','queue_public','queue_pager','queue_events','queue_heartbeat'];
 if (!in_array($page, $valid, true)) { http_response_code(404); exit('صفحه پیدا نشد'); }
 if($page==='queue_heartbeat') appointment_pager_heartbeat();
 if (in_array($page,['queue_public','queue_pager','queue_events'],true)) {
@@ -285,6 +285,8 @@ if ($page==='invoice_manager' && ($_GET['amount_editor']??'')==='1') {
     render_invoice_revision_form($tenant,$invoice,true);
     exit;
 }
+if($page==='appointment_queue'){require_login();appointment_operator_snapshot(tenant_id());}
+if($page==='appointment_lookup'){require_login();appointment_lookup_api(tenant_id());}
 if ($page==='driver_lookup') {
     require_login(); tenant_id();
     if (!can('customers.view') && !can('invoices.create')) { http_response_code(403); exit; }
@@ -1105,7 +1107,7 @@ try {
         if (in_array($page,['branches','branch_users','bank_accounts'],true)) company_resources_post($page,$action);
         if ($page==='expenses') expense_handle_post($action);
         if ($page==='cashbox') cashbox_handle_post($action);
-        if ($page==='appointments' && str_starts_with($action,'appointment_')) { appointment_handle($action,tenant_id()); redirect('appointments','تغییر نوبت‌دهی ثبت شد.'); }
+        if ($page==='appointments' && str_starts_with($action,'appointment_')) { appointment_handle($action,tenant_id()); $_SESSION['flash']=$_SESSION['flash']??'تغییر نوبت‌دهی ثبت شد.'; header('Location: ?page=appointments&branch_id='.(int)($_POST['branch_id']??0));exit; }
         if ($page==='periods' && $action==='lock_period') {
             require_permission('periods.manage');
             accounting_lock_period(tenant_id(),(int)user()['id'],
@@ -1137,6 +1139,7 @@ if ($page==='driver_account') { require_permission('customers.view'); require_pe
 if ($page==='invoice_manager') require_permission('invoices.view');
 if ($page==='cashbox') require_permission('cashbox.view');
 if ($page==='appointments') require_permission('invoices.create');
+if($page==='appointments'&&isset($_GET['appointment_export'])){try{appointment_report_export(tenant_id());}catch(Throwable $ex){http_response_code(422);$error=$ex instanceof RuntimeException&&!$ex instanceof PDOException?$ex->getMessage():'تهیه گزارش نوبت‌دهی ممکن نیست.';}}
 if ($page==='periods'||$page==='finance_health') require_permission('periods.manage');
 if ($page==='invoices' && !can('invoices.view') && !can('invoices.create')) { http_response_code(403); exit('دسترسی مجاز نیست'); }
 if ($page==='receipt'||$page==='payment_receipt') require_permission('invoices.view');

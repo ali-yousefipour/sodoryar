@@ -1,5 +1,8 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/appointments_intake.php';
+require_once __DIR__.'/sms_inbox.php';
+require_once __DIR__.'/appointments_workspace.php';
 
 /** Branch-scoped appointment queue. All mutation entry points require the authenticated tenant and branch. */
 function appointment_ready(): bool {
@@ -20,53 +23,60 @@ function appointment_public_branch(string $token): ?array {
     if(!preg_match('/^[a-f0-9]{64}$/D',$token)) return null;
     return query('SELECT b.id branch_id,b.company_id FROM appointment_branch_settings s JOIN branches b ON b.id=s.branch_id AND b.company_id=s.company_id WHERE s.public_token=? AND b.is_active=1 LIMIT 1',[$token])->fetch() ?: null;
 }
-function appointment_issue(int $tenant,int $branch,int $actor,int $service): array {
+function appointment_issue(int $tenant,int $branch,int $actor,int $service,array $options=[]): array {
+    $ownsTransaction=!db()->inTransaction();
     branch_require($tenant,$actor,$branch);
     if(!query('SELECT 1 FROM appointment_services WHERE id=? AND company_id=? AND branch_id=? AND is_active=1',[$service,$tenant,$branch])->fetchColumn())throw new RuntimeException('خدمت فعال همین شعبه را انتخاب کنید.');
-    db()->beginTransaction();
+    if($ownsTransaction)db()->beginTransaction();
     try {
         query('INSERT INTO appointment_issue_limits(company_id,branch_id,actor_id,window_started_at,request_count) VALUES(?,?,?,NOW(),1) ON DUPLICATE KEY UPDATE request_count=IF(window_started_at<DATE_SUB(NOW(),INTERVAL 1 MINUTE),1,request_count+1),window_started_at=IF(window_started_at<DATE_SUB(NOW(),INTERVAL 1 MINUTE),NOW(),window_started_at)',[$tenant,$branch,$actor]);
         $rate=(int)query('SELECT request_count FROM appointment_issue_limits WHERE company_id=? AND branch_id=? AND actor_id=? FOR UPDATE',[$tenant,$branch,$actor])->fetchColumn();
-        db()->commit();
+        if($ownsTransaction)db()->commit();
         if($rate>30)throw new RuntimeException('محدودیت صدور نوبت در این دقیقه تکمیل شده است؛ کمی بعد دوباره تلاش کنید.');
-    } catch(Throwable $ex) { if(db()->inTransaction())db()->rollBack(); throw $ex; }
-    db()->beginTransaction();
+    } catch(Throwable $ex) { if($ownsTransaction&&db()->inTransaction())db()->rollBack(); throw $ex; }
+    if($ownsTransaction)db()->beginTransaction();
     try {
+        branch_require($tenant,$actor,$branch);
         $svc=query('SELECT id,title,queue_code FROM appointment_services WHERE id=? AND company_id=? AND branch_id=? AND is_active=1 FOR UPDATE',[$service,$tenant,$branch])->fetch();
         if(!$svc) throw new RuntimeException('خدمت فعال همین شعبه را انتخاب کنید.');
         $day=(new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran')))->format('Y-m-d');
         query('INSERT INTO appointment_counters(company_id,branch_id,service_id,queue_date,last_number) VALUES(?,?,?,?,0) ON DUPLICATE KEY UPDATE last_number=last_number',[$tenant,$branch,$service,$day]);
         $counter=query('SELECT last_number FROM appointment_counters WHERE company_id=? AND branch_id=? AND service_id=? AND queue_date=? FOR UPDATE',[$tenant,$branch,$service,$day])->fetch();
-        $number=(int)$counter['last_number']+1;
+        $number=appointment_intake_ready()?(int)query('SELECT COALESCE(MAX(last_number),0) FROM appointment_counters WHERE company_id=? AND branch_id=? AND queue_date=?',[$tenant,$branch,$day])->fetchColumn()+1:(int)$counter['last_number']+1;
         query('UPDATE appointment_counters SET last_number=? WHERE company_id=? AND branch_id=? AND service_id=? AND queue_date=?',[$number,$tenant,$branch,$service,$day]);
         $label=$svc['queue_code'].'-'.str_pad((string)$number,3,'0',STR_PAD_LEFT);
         query("INSERT INTO appointments(company_id,branch_id,service_id,queue_date,queue_number,status,created_by) VALUES(?,?,?,?,?,'waiting',?)",[$tenant,$branch,$service,$day,$label,$actor]);
         $id=(int)db()->lastInsertId();
-        query("INSERT INTO appointment_events(company_id,branch_id,appointment_id,actor_id,from_status,to_status,reason) VALUES(?,?,?,?,NULL,'waiting','صدور دستی')",[$tenant,$branch,$id,$actor]);
-        db()->commit();
+        if(appointment_intake_ready())query('UPDATE appointments SET queue_sequence=? WHERE id=? AND company_id=? AND branch_id=?',[$number,$id,$tenant,$branch]);
+        appointment_attach_person($tenant,$branch,$id,$options);
+        query("INSERT INTO appointment_events(company_id,branch_id,appointment_id,actor_id,from_status,to_status,reason) VALUES(?,?,?,?,NULL,'waiting',?)",[$tenant,$branch,$id,$actor,($options['source']??'manual')==='sms'?'صدور از پیامک ورودی':'صدور دستی']);
+        if($ownsTransaction)db()->commit();
         return ['id'=>$id,'number'=>$label];
-    } catch(Throwable $ex) { if(db()->inTransaction())db()->rollBack(); throw $ex; }
+    } catch(Throwable $ex) { if($ownsTransaction&&db()->inTransaction())db()->rollBack(); throw $ex; }
 }
 function appointment_transition(int $tenant,int $branch,int $actor,int $id,string $action,string $booth,string $reason=''): void {
+    $ownsTransaction=!db()->inTransaction();
     branch_require($tenant,$actor,$branch);
     $rules=['call'=>['waiting','called'],'start'=>['called','serving'],'complete'=>['serving','completed'],'noshow'=>['called','no_show'],'return'=>['called','waiting'],'cancel'=>['waiting','cancelled'],'recall'=>['called','called']];
     if(!isset($rules[$action])) throw new RuntimeException('عملیات نوبت نامعتبر است.');
     if(!preg_match('/^[\p{L}\p{N} _-]{1,40}$/u',$booth)) throw new RuntimeException('شماره یا نام باجه نامعتبر است.');
     if(in_array($action,['noshow','cancel'],true) && mb_strlen(trim($reason))<3) throw new RuntimeException('برای این تغییر، دلیل کوتاه لازم است.');
-    db()->beginTransaction();
+    if($ownsTransaction)db()->beginTransaction();
     try {
         $row=query('SELECT id,status FROM appointments WHERE id=? AND company_id=? AND branch_id=? FOR UPDATE',[$id,$tenant,$branch])->fetch();
         if(!$row || $row['status']!==$rules[$action][0]) throw new RuntimeException('نوبت در وضعیت فعلی قابل تغییر نیست.');
         $to=$rules[$action][1];
         query("UPDATE appointments SET status=?,booth=?,called_at=IF(?='called',NOW(),called_at),serving_at=IF(?='serving',NOW(),serving_at),completed_at=IF(?='completed',NOW(),completed_at) WHERE id=? AND company_id=? AND branch_id=?",[$to,$booth,$to,$to,$to,$id,$tenant,$branch]);
+        if($action==='start'&&appointment_intake_ready())query('UPDATE appointments SET serving_by=? WHERE id=? AND company_id=? AND branch_id=?',[$actor,$id,$tenant,$branch]);
         query('INSERT INTO appointment_events(company_id,branch_id,appointment_id,actor_id,from_status,to_status,booth,reason) VALUES(?,?,?,?,?,?,?,?)',[$tenant,$branch,$id,$actor,$row['status'],$to,$booth,trim($reason)]);
         if(in_array($action,['call','recall'],true)) query('INSERT INTO appointment_call_events(company_id,branch_id,appointment_id,queue_number,booth) SELECT company_id,branch_id,id,queue_number,booth FROM appointments WHERE id=? AND company_id=? AND branch_id=?',[$id,$tenant,$branch]);
-        db()->commit();
-    } catch(Throwable $ex) { if(db()->inTransaction())db()->rollBack(); throw $ex; }
+        if($ownsTransaction)db()->commit();
+    } catch(Throwable $ex) { if($ownsTransaction&&db()->inTransaction())db()->rollBack(); throw $ex; }
 }
 function appointment_handle(string $action,int $tenant): void {
     require_permission('invoices.create');
     $actor=(int)user()['id']; $branch=appointment_scope($tenant,$_POST['branch_id']??null);
+    if(appointment_intake_ready()&&appointment_workspace_post($tenant,$branch,$actor,$action))return;
     if($action==='appointment_service') {
         require_admin(); $title=trim((string)($_POST['title']??''));$code=strtoupper(trim((string)($_POST['queue_code']??'')));
         if(mb_strlen($title)<2||mb_strlen($title)>120||!preg_match('/^[A-Z0-9]{1,6}$/D',$code))throw new RuntimeException('نام خدمت یا کد صف نامعتبر است.');
@@ -102,6 +112,8 @@ function render_appointment_report(int $tenant,int $branch,array $services): voi
 }
 function render_appointments(int $tenant): void {
     require_permission('invoices.create');
+    if(appointment_intake_ready()){appointment_workspace($tenant);return;}
+    require_permission('invoices.create');
     if(!appointment_ready()||!appointment_branch_ready()){echo '<section class="card"><h1>نوبت‌دهی مراجعین</h1><p class="alert">برای فعال‌شدن، مهاجرت ۰۶۲ و جدول‌های شعبه لازم است.</p></section>';return;}
     $actor=(int)user()['id'];$branches=branch_choices($tenant,$actor);$branch=appointment_scope($tenant,$_GET['branch_id']??($branches[0]['id']??0));
     $services=query('SELECT id,title,queue_code FROM appointment_services WHERE company_id=? AND branch_id=? AND is_active=1 ORDER BY title',[$tenant,$branch])->fetchAll();
@@ -124,8 +136,9 @@ function appointment_public_api(): never {
     if((int)($_SESSION['appointment_poll_count']??0)>=30){http_response_code(429);header('Retry-After: 60');echo '{}';exit;}
     $_SESSION['appointment_poll_count']=(int)($_SESSION['appointment_poll_count']??0)+1;
     $after=max(0,(int)($_GET['after']??0));
+    $presentation=appointment_display_config((int)$branch['company_id'],(int)$branch['branch_id']);
     $data=query("SELECT c.id,c.queue_number,c.booth,'called' AS status FROM appointment_call_events c JOIN appointments a ON a.id=c.appointment_id AND a.company_id=c.company_id AND a.branch_id=c.branch_id WHERE c.company_id=? AND c.branch_id=? AND c.id>? AND c.created_at>=DATE_SUB(NOW(),INTERVAL 30 MINUTE) ORDER BY c.id ASC LIMIT 100",[$branch['company_id'],$branch['branch_id'],$after])->fetchAll();
-    $current=query("SELECT a.queue_number AS number,a.booth,a.status,s.title AS service FROM appointments a JOIN appointment_services s ON s.id=a.service_id AND s.company_id=a.company_id AND s.branch_id=a.branch_id WHERE a.company_id=? AND a.branch_id=? AND a.status IN ('called','serving') AND a.called_at>=DATE_SUB(NOW(),INTERVAL 30 MINUTE) ORDER BY a.called_at DESC,a.id DESC LIMIT 6",[$branch['company_id'],$branch['branch_id']])->fetchAll();
+    $current=query("SELECT a.queue_number AS number,a.booth,a.status,s.title AS service FROM appointments a JOIN appointment_services s ON s.id=a.service_id AND s.company_id=a.company_id AND s.branch_id=a.branch_id WHERE a.company_id=? AND a.branch_id=? AND a.status IN ('called','serving') AND a.called_at>=DATE_SUB(NOW(),INTERVAL 30 MINUTE) ORDER BY a.called_at DESC,a.id DESC LIMIT ".max(1,min(12,(int)$presentation['display_count'])),[$branch['company_id'],$branch['branch_id']])->fetchAll();
     echo json_encode(['current'=>$current,'events'=>array_map(static fn($r)=>['id'=>(int)$r['id'],'number'=>$r['queue_number'],'booth'=>$r['booth'],'status'=>$r['status']],$data)],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);exit;
 }
 function appointment_pager_heartbeat(): never {
@@ -145,7 +158,8 @@ function appointment_pager_claim(int $tenant,int $branch,string $deviceHash): bo
 }
 function render_appointment_public(string $mode,string $token): void {
     $branch=appointment_public_branch($token);if(!$branch){http_response_code(404);echo 'پیوند نمایشگر معتبر نیست.';return;}
+    $presentation=appointment_display_config((int)$branch['company_id'],(int)$branch['branch_id']);
     $cursor=(int)query('SELECT COALESCE(MAX(id),0) FROM appointment_call_events WHERE company_id=? AND branch_id=?',[$branch['company_id'],$branch['branch_id']])->fetchColumn();
-    $rows=query("SELECT a.queue_number,a.booth,a.status,s.title service_title FROM appointments a JOIN appointment_services s ON s.id=a.service_id AND s.company_id=a.company_id AND s.branch_id=a.branch_id WHERE a.company_id=? AND a.branch_id=? AND a.status IN ('called','serving') AND a.called_at>=DATE_SUB(NOW(),INTERVAL 30 MINUTE) ORDER BY a.called_at DESC,a.id DESC LIMIT 6",[$branch['company_id'],$branch['branch_id']])->fetchAll();
-    echo '<main data-queue-cursor="'.$cursor.'" class="queue-public" data-queue-token="'.e($token).'" data-queue-mode="'.e($mode).'"><h1>'.($mode==='pager'?'پیجر صوتی شعبه':'وضعیت نوبت‌های شعبه').'</h1><p data-queue-connection role="status">در حال اتصال…</p><section class="queue-sound-panel" data-queue-sound-controls><h2>راه‌اندازی پیجر صوتی</h2><p>این صفحه باید روی دستگاه متصل به بلندگوی شعبه باز بماند. صدا فقط پس از آزمون موفق فعال می‌شود.</p><label>صدای فارسی<select data-queue-voice aria-label="صدای فارسی پیجر"></select></label><p data-queue-audio role="status">صدا فعال نیست؛ ابتدا آزمون صدا را اجرا کنید.</p><div class="queue-sound-actions"><button type="button" data-queue-enable>آزمون و فعال‌سازی صدا</button><button type="button" data-queue-retry hidden>پخش فراخوان‌های معوق</button></div><p data-queue-pending aria-live="polite"></p></section><div class="queue-current">';foreach($rows as $r)echo '<article><strong>'.e($r['queue_number']).'</strong><span>'.e($r['service_title']).'</span><span>باجه '.e($r['booth']??'—').'</span><span>'.($r['status']==='serving'?'در حال خدمت':'لطفاً مراجعه کنید').'</span></article>';echo '</div><div data-queue-latest aria-live="polite"></div></main><script src="assets/appointments.js?v='.e((string)filemtime(SODORYAR_APP_ROOT.'/assets/appointments.js')).'" defer></script>';
+    $rows=query("SELECT a.queue_number,a.booth,a.status,s.title service_title FROM appointments a JOIN appointment_services s ON s.id=a.service_id AND s.company_id=a.company_id AND s.branch_id=a.branch_id WHERE a.company_id=? AND a.branch_id=? AND a.status IN ('called','serving') AND a.called_at>=DATE_SUB(NOW(),INTERVAL 30 MINUTE) ORDER BY a.called_at DESC,a.id DESC LIMIT ".max(1,min(12,(int)$presentation['display_count'])),[$branch['company_id'],$branch['branch_id']])->fetchAll();
+    echo '<main data-queue-cursor="'.$cursor.'" class="queue-public queue-theme-'.e($presentation['display_theme']).'" data-queue-audio-mode="'.e($presentation['audio_mode']).'" data-queue-token="'.e($token).'" data-queue-mode="'.e($mode).'"><h1>'.($mode==='pager'?'پیجر صوتی شعبه':e($presentation['display_title'])).'</h1><p data-queue-connection role="status">در حال اتصال…</p><section class="queue-sound-panel" data-queue-sound-controls><h2>راه‌اندازی پیجر صوتی</h2><p>این صفحه باید روی دستگاه متصل به بلندگوی شعبه باز بماند. صدا فقط پس از آزمون موفق فعال می‌شود.</p><label>صدای فارسی<select data-queue-voice aria-label="صدای فارسی پیجر"></select></label><p data-queue-audio role="status">صدا فعال نیست؛ ابتدا آزمون صدا را اجرا کنید.</p><div class="queue-sound-actions"><button type="button" data-queue-enable>آزمون و فعال‌سازی صدا</button><button type="button" data-queue-retry hidden>پخش فراخوان‌های معوق</button></div><p data-queue-pending aria-live="polite"></p></section><div class="queue-current">';foreach($rows as $r)echo '<article><strong>'.e($r['queue_number']).'</strong><span>'.e($r['service_title']).'</span><span>باجه '.e($r['booth']??'—').'</span><span>'.($r['status']==='serving'?'در حال خدمت':'لطفاً مراجعه کنید').'</span></article>';echo '</div><div data-queue-latest aria-live="polite"></div><footer class="queue-message">'.e($presentation['display_message']).'</footer></main><script src="assets/queue-recorded.js?v='.e((string)filemtime(SODORYAR_APP_ROOT.'/assets/queue-recorded.js')).'" defer></script><script src="assets/appointments.js?v='.e((string)filemtime(SODORYAR_APP_ROOT.'/assets/appointments.js')).'" defer></script>';
 }
