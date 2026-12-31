@@ -130,12 +130,13 @@ final class SodoryarNeginProvider implements SodoryarSmsProvider {
         foreach($response['data'] as $row){
             if(!is_array($row))continue;
             $id=sms_negin_message_id($row['id']??null);
+            $idValue=$id===null?false:filter_var($id,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
             $mobile=is_string($row['mobile']??null)?trim($row['mobile']):'';
             $line=is_string($row['line']??null)?trim($row['line']):'';
             $date=is_string($row['date']??null)?trim($row['date']):'';
             $message=is_string($row['message']??null)?$row['message']:'';
-            if($id===null||(int)$id<1||!preg_match('/^\\+?[0-9]{3,32}$/D',$mobile)||!preg_match('/^[0-9]{3,32}$/D',$line)||!preg_match('/^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}(?::\\d{2})?$/D',$date)||$message===''||strlen($message)>2000||!preg_match('//u',$message))continue;
-            $messages[]=['id'=>(int)$id,'mobile'=>$mobile,'line'=>$line,'date'=>$date,'message'=>$message];
+            if($idValue===false||!preg_match('/^\\+?[0-9]{3,32}$/D',$mobile)||!preg_match('/^[0-9]{3,32}$/D',$line)||!preg_match('/^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}(?::\\d{2})?$/D',$date)||$message===''||strlen($message)>2000||!preg_match('//u',$message))continue;
+            $messages[]=['id'=>$idValue,'mobile'=>$mobile,'line'=>$line,'date'=>$date,'message'=>$message];
         }
         usort($messages,static fn($a,$b)=>$a['id']<=>$b['id']);
         return $messages;
