@@ -17,8 +17,9 @@ function freight_financial_ready():bool {
     static $ready=null;if($ready===null){$ready=true;foreach(['customers','services','invoices','commissions'] as $table){if(!(bool)query("SHOW COLUMNS FROM ".$table." LIKE 'driver_type'")->fetch()){$ready=false;break;}}}return $ready;
 }
 function freight_workflows_enabled(int $tenant):bool {
-    if(!database_table_exists('app_settings'))return false;
-    return query("SELECT setting_value FROM app_settings WHERE company_id=? AND setting_key='freight_workflows_enabled'",[$tenant])->fetchColumn()==='1';
+    if(!freight_financial_ready())return false;
+    $setting=query("SELECT setting_value FROM app_settings WHERE company_id=? AND setting_key='freight_workflows_enabled'",[$tenant])->fetchColumn();
+    return $setting===false || $setting===null || (string)$setting==='1';
 }
 function freight_driver_type(mixed $value,int $tenant):string {
     if(!is_string($value)||!in_array($value,['taxi','freight'],true))throw new RuntimeException('نوع فعالیت راننده معتبر نیست.');
@@ -35,12 +36,26 @@ function register_freight_customer(int $tenant,string $nationalCode,array $field
     query("INSERT INTO customers(company_id,national_code,driver_type,first_name,last_name,mobile) VALUES(?,?,'freight',?,?,?)",[$tenant,$code,$first,$last,$mobile?:null]);
     audit('freight.driver.create','source=invoice',$tenant);return (int)db()->lastInsertId();
 }
+function freight_registry_header_key(string $value):string {
+    $value=mb_strtolower(registry_import_text(ltrim($value,"\xEF\xBB\xBF")));
+    $value=str_replace(["\u{200c}","\u{200f}","\u{0640}"],'',$value);
+    return preg_replace('/[\\s_\\-:：،,()（）\\[\\]{}]+/u','',$value)??$value;
+}
 function freight_registry_parse(string $dataset,iterable $source):array {
     if(!isset(FREIGHT_REPORTS[$dataset]))throw new RuntimeException('نوع گزارش حمل بار معتبر نیست.');
-    $aliases=['source_id'=>['شناسه','شناسه پروانه','کد پروانه','id'],'special_license_type'=>['نوع مجوز ویژه'],'license_type'=>['نوع مجوز'],'broker_company'=>['شرکت کارگزار'],'owner_name'=>['مالک حقیقی'],'ceo'=>['مدیر عامل','مدیرعامل'],'company_name'=>['شرکت','نام شرکت'],'fleet_id'=>['شناسه ناوگان','کد ناوگان']];
+    $aliases=[
+        'source_id'=>['شناسه','شناسه پروانه','شناسه پروانه فعالیت','شماره پروانه','شماره پروانه فعالیت','کد پروانه','کد پروانه فعالیت','شناسه رکورد','id'],
+        'special_license_type'=>['نوع مجوز ویژه','نوع پروانه ویژه','نوع مجوز خاص'],
+        'license_type'=>['نوع مجوز','نوع پروانه','عنوان مجوز','نوع فعالیت'],
+        'broker_company'=>['شرکت کارگزار','نام شرکت کارگزار','کارگزار'],
+        'owner_name'=>['مالک حقیقی','نام مالک','نام مالک حقیقی'],
+        'ceo'=>['مدیر عامل','مدیرعامل','نام مدیرعامل'],
+        'company_name'=>['شرکت','نام شرکت','نام شرکت حمل و نقل'],
+        'fleet_id'=>['شناسه ناوگان','کد ناوگان','شماره ناوگان']
+    ];
     $headers=null;$map=[];$rows=[];$seen=[];$duplicates=0;$line=0;
     foreach($source as $row){if(++$line>10001)throw new RuntimeException('فایل گزارش بیش از ۱۰٬۰۰۰ ردیف دارد.');if(!is_array($row)||count($row)>100)throw new RuntimeException('ساختار ردیف فایل معتبر نیست.');if(!array_filter($row,static fn($v)=>trim((string)$v)!==''))continue;
-        if($headers===null){$headers=array_map(static fn($v)=>mb_strtolower(registry_import_text(ltrim((string)$v,"\xEF\xBB\xBF"))),$row);foreach(FREIGHT_REPORTS[$dataset]['fields'] as $field=>$label){$candidates=array_map(static fn($v)=>mb_strtolower(registry_import_text($v)),[$field,$label,...($aliases[$field]??[])]);foreach($headers as $i=>$header)if(in_array($header,$candidates,true)){$map[$field]=$i;break;}}foreach(FREIGHT_REPORTS[$dataset]['required'] as $required)if(!isset($map[$required]))throw new RuntimeException('ستون الزامی «'.FREIGHT_REPORTS[$dataset]['fields'][$required].'» پیدا نشد.');continue;}
+        if($headers===null){$headers=array_map(static fn($v)=>freight_registry_header_key((string)$v),$row);foreach(FREIGHT_REPORTS[$dataset]['fields'] as $field=>$label){$candidates=array_map(static fn($v)=>freight_registry_header_key((string)$v),[$field,$label,...($aliases[$field]??[])]);foreach($headers as $i=>$header)if(in_array($header,$candidates,true)){$map[$field]=$i;break;}}foreach(FREIGHT_REPORTS[$dataset]['required'] as $required)if(!isset($map[$required]))throw new RuntimeException('ستون الزامی «'.FREIGHT_REPORTS[$dataset]['fields'][$required].'» پیدا نشد.');continue;}
         $record=[];foreach($map as $field=>$i){$value=registry_import_text((string)($row[$i]??''));$max=$field==='source_id'?80:200;if(mb_strlen($value)>$max||preg_match('/[\x00-\x1f\x7f]/u',$value))throw new RuntimeException('مقدار ردیف '.fa_digits((string)$line).' طولانی یا نامعتبر است.');if($value!=='')$record[$field]=$value;}
         $key=registry_import_digits(trim((string)($record['source_id']??'')));if(!preg_match('/^[A-Za-z0-9._\/-]{1,80}$/D',$key))throw new RuntimeException('شناسهٔ ردیف '.fa_digits((string)$line).' معتبر نیست.');$record['source_id']=$key;
         if(isset($seen[$key])){$duplicates++;$rows[$seen[$key]]=$record;}else{$seen[$key]=count($rows);$rows[]=$record;}
