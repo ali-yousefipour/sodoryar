@@ -256,6 +256,7 @@ function appointment_public_api(): never {
     if(time()-$window>=60){$_SESSION['appointment_poll_window']=time();$_SESSION['appointment_poll_count']=0;}
     if((int)($_SESSION['appointment_poll_count']??0)>=120){http_response_code(429);header('Retry-After: 60');echo '{}';exit;}
     $_SESSION['appointment_poll_count']=(int)($_SESSION['appointment_poll_count']??0)+1;
+    if(session_status()===PHP_SESSION_ACTIVE)session_write_close();
     $after=max(0,(int)($_GET['after']??0));
     $data=query("SELECT c.id,c.queue_number,c.booth,'called' AS status FROM appointment_call_events c JOIN appointments a ON a.id=c.appointment_id AND a.company_id=c.company_id AND a.branch_id=c.branch_id WHERE c.company_id=? AND c.branch_id=? AND c.id>? AND c.created_at>=DATE_SUB(NOW(),INTERVAL 30 MINUTE) ORDER BY c.id ASC LIMIT 100",[$branch['company_id'],$branch['branch_id'],$after])->fetchAll();
     $today=(new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran')))->format('Y-m-d');
