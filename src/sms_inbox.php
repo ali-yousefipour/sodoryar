@@ -61,7 +61,7 @@ function sms_inbox_process(int $tenant,int $messageId,?int $confirmedBranch=null
         $u=query('SELECT * FROM users WHERE id=? AND company_id=?',[$actor,$tenant])->fetch();
         $_SESSION['user']=$u;$_SESSION['auth_version']=(int)$u['auth_version'];if($u['role']==='superadmin')$_SESSION['selected_company']=$tenant;
         $recent=(int)query("SELECT COUNT(*) FROM sms_inbox_messages WHERE company_id=? AND sender=? AND status='issued' AND imported_at>=DATE_SUB(NOW(),INTERVAL 1 HOUR)",[$tenant,$msg['sender']])->fetchColumn();
-        if($recent>=5){query("UPDATE sms_inbox_messages SET status='review',status_reason='بیش از پنج نوبت در ساعت برای یک فرستنده؛ بررسی اپراتور لازم است.' WHERE company_id=? AND id=?",[$tenant,$messageId]);db()->commit();return ['status'=>'review'];}
+        if($recent>=5&&$confirmedBranch===null){query("UPDATE sms_inbox_messages SET status='review',status_reason='بیش از پنج نوبت در ساعت برای یک فرستنده؛ بررسی اپراتور لازم است.' WHERE company_id=? AND id=?",[$tenant,$messageId]);db()->commit();return ['status'=>'review'];}
         $issued=appointment_issue($tenant,$branch,$actor,(int)$route['service_id'],['source'=>'sms','person'=>appointment_sms_person($tenant,$branch,$msg['sender'])]);
         query("UPDATE sms_inbox_messages SET branch_id=?,appointment_id=?,status='issued',status_reason='',processed_at=NOW() WHERE company_id=? AND id=?",[$branch,$issued['id'],$tenant,$messageId]);
         db()->commit();return $issued+['status'=>'issued'];
