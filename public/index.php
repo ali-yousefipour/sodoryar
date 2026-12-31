@@ -114,7 +114,7 @@ if (in_array($page,['queue_public','queue_pager','queue_events'],true)) {
     if ($page==='queue_events') appointment_public_api();
     header("Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
     header('Cache-Control: no-store, private');header('Referrer-Policy: no-referrer');
-    $mode=$page==='queue_pager'?'pager':'display'; ?><!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>نمایش وضعیت نوبت</title><link rel="stylesheet" href="assets/appointments.css"></head><body><?php render_appointment_public($mode,(string)($_GET['token']??'')); ?></body></html><?php exit;
+    $mode=$page==='queue_pager'?'pager':'display'; ?><!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>نمایش وضعیت نوبت</title><link rel="stylesheet" href="assets/appointments.css?v=<?=e((string)filemtime(__DIR__.'/assets/appointments.css'))?>"></head><body><?php render_appointment_public($mode,(string)($_GET['token']??'')); ?></body></html><?php exit;
 }
 if ($page==='extension_api') sodoryar_extension_api_handle();
 if ($page==='user_photo') {
