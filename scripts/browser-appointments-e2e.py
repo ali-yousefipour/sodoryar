@@ -64,8 +64,8 @@ def main():
             assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth+1')
             if width==390:
                 region=page.locator('[data-appointment-live]')
-                assert region.evaluate('(el)=>el.scrollWidth<=el.clientWidth+1'), 'Mobile queue actions must not need horizontal scrolling'
-            page.evaluate('window.scrollTo(0,0)')
+                assert region.locator('.table-wrap').evaluate('(el)=>el.scrollWidth<=el.clientWidth+1'), 'Mobile queue actions must not need horizontal scrolling'
+            page.evaluate("window.scrollTo({top:0,left:0,behavior:'instant'})")
             page.screenshot(path=str(OUTPUT/f'appointments-{width}.png'),full_page=True)
         # Existing session-to-extension bridge; do not print the disposable bearer.
         auth=context.request.post(f'{ORIGIN}/?page=extension_api&op=web_session',headers={'Origin':'https://taxiranico.ir'}).json()
