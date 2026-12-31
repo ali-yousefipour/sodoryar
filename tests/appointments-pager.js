@@ -66,5 +66,5 @@ test('pager audio preferences persist and selected speech rate is applied',async
  const saved=JSON.parse(h.storage.get(key));
  assert.equal(saved.rate,1.05);assert.equal(saved.chime,false);assert.equal(saved.volume,45);
  h.elements['[data-queue-enable]'].click();
- assert.equal(h.utterances[0].rate,1.05);
+ assert.equal(h.utterances[0].rate,1.05);assert.equal(h.utterances[0].volume,0.45);
 });
