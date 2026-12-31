@@ -710,6 +710,13 @@ def main() -> None:
             if width > viewport + 2:
                 manager_a.screenshot(path=str(OUTPUT / f"route-{route}-overflow.png"), full_page=True)
                 raise AssertionError(f"{route} overflows 390px viewport ({width}px > {viewport}px)")
+        freight_nav = manager_a.locator("#primaryNav a[href='?page=services&driver_type=freight']")
+        expect(freight_nav).to_have_count(1)
+        manager_a.goto(f"{ORIGIN}/?page=services&driver_type=freight", wait_until="domcontentloaded")
+        freight_active = manager_a.locator("#primaryNav a[aria-current='page']")
+        expect(freight_active).to_have_count(1)
+        assert freight_active.get_attribute("href") == "?page=services&driver_type=freight"
+        assert "تعرفه حمل‌ونقل بار درون‌شهری" in manager_a.locator("body").inner_text()
         # Sweep the remaining tenant screens with the same disposable manager account.
         for route in (
             "expenses", "expense_reports", "branches", "branch_users", "bank_accounts",
