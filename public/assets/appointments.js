@@ -11,7 +11,7 @@
   const voiceSelect = root.querySelector('[data-queue-voice]');
   const pendingLabel = root.querySelector('[data-queue-pending]');
   const retry = root.querySelector('[data-queue-retry]');
-  const storageKey = `sodoryar-pager-state-${token}`;
+  const storageKey = `sodoryar-${pager ? 'pager' : 'display'}-state-${token}`;
   const read = key => { try { return localStorage.getItem(key); } catch { return null; } };
   const write = (key, value) => { try { localStorage.setItem(key, value); } catch { audio.textContent = 'ذخیره وضعیت در این مرورگر ممکن نیست؛ صفحه را هنگام کار نبندید.'; } };
   let saved;
