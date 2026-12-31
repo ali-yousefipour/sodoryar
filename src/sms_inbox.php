@@ -33,7 +33,7 @@ function sms_inbox_import(int $tenant,array $messages,string $expectedLine): int
     }catch(Throwable $e){if(db()->inTransaction())db()->rollBack();throw $e;}
 }
 function appointment_sms_person(int $tenant,int $branch,string $mobile): array {
-    $rows=query('SELECT first_name,last_name,national_code,mobile,driver_type FROM appointment_visitors WHERE company_id=? AND branch_id=? AND mobile=? LIMIT 2',[$tenant,$branch,$mobile])->fetchAll();
+    $rows=query('SELECT first_name,last_name,national_code,mobile,driver_type FROM appointment_visitors WHERE company_id=? AND branch_id=? AND mobile=? AND national_code IS NOT NULL LIMIT 2',[$tenant,$branch,$mobile])->fetchAll();
     if(!$rows)$rows=query('SELECT first_name,last_name,national_code,mobile,driver_type FROM customers WHERE company_id=? AND mobile=? LIMIT 2',[$tenant,$mobile])->fetchAll();
     if(!$rows)$rows=query("SELECT first_name,last_name,national_code,mobile,'taxi' AS driver_type FROM global_drivers WHERE mobile=? LIMIT 2",[$mobile])->fetchAll();
     // A shared family phone must never choose one person's identity arbitrarily.
