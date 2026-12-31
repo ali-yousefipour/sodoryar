@@ -21,6 +21,7 @@ for js in public/assets/*.js extension/taxiranico/*.js; do
 done
 node --test tests/taxiranico-extension-*.js
 node --test tests/appointments-pager.js
+node --test tests/appointments-audio.js
 for test_file in tests/*.php; do
   echo "Running ${test_file}"
   php "$test_file"

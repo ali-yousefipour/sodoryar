@@ -13,7 +13,7 @@ $checks=[
  'isolated call events'=>$migration!==false && str_contains($migration,'appointment_call_events') && str_contains($migration,'uq_appointment_public_token'),
  'public API omits PII'=>$module!==false && str_contains($module,'queue_number') && !str_contains($module,'national_code'),
  'public route is read-only'=>$index!==false && str_contains($index,"in_array(\$page,['queue_public','queue_pager','queue_events'],true)"),
- 'no parallel SMS inbox'=>$module!==false && !str_contains($module,'sms_inbox'),
+ 'existing SMS provider reused'=>str_contains(file_get_contents($root.'/src/sms_inbox.php'),'sms_settings_secret') && str_contains(file_get_contents($root.'/src/sms_settings.php'),"GetReceivedSms"),
 ];
 $failed=[];foreach($checks as $name=>$ok){echo ($ok?'PASS':'FAIL')." $name\n";if(!$ok)$failed[]=$name;}
 exit($failed?1:0);

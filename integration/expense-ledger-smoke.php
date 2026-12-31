@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 // This prerequisite refuses any database except the disposable localhost test schema.
+define('SODORYAR_TEST_PRE065',true);
 require __DIR__.'/mysql-tenant-smoke.php';
 require $root.'/src/branches.php';
 require $root.'/src/expenses.php';
@@ -22,6 +23,8 @@ $appointmentMigration=glob($root.'/database/migrations/062_appointments_queue.sq
 integration_assert(count($appointmentMigration)===1,'Missing or ambiguous appointment queue migration 062');
 apply_sql_fixture($appointmentMigration[0]);
 apply_sql_fixture($appointmentMigration[0]);
+apply_sql_fixture($root.'/database/migrations/065_appointment_intake.sql');
+apply_sql_fixture($root.'/database/migrations/065_appointment_intake.sql');
 integration_assert(appointment_ready()&&appointment_branch_ready(),'Appointment schema readiness check failed');
 integration_assert(expenses_ready()&&expense_extensions_ready()&&expense_returns_ready(),'Expense schema not ready');
 integration_assert(count(array_filter(sodoryar_finance_schema_checks(),static fn($check)=>$check['installed']))===14,'Finance health did not detect all migrated expense stages');
@@ -52,6 +55,28 @@ integration_assert((int)(appointment_public_branch(str_repeat('a',64))['branch_i
 integration_assert(appointment_pager_claim($companyA,$branch,hash('sha256','ci-pager-one')),'First pager device was not claimed');
 integration_assert(!appointment_pager_claim($companyA,$branch,hash('sha256','ci-pager-two')),'A second pager device took the active branch lease');
 integration_assert(appointment_pager_claim($companyA,$branch,hash('sha256','ci-pager-one')),'Active pager heartbeat was rejected');
+query('UPDATE appointment_issue_limits SET request_count=0 WHERE company_id=? AND branch_id=? AND actor_id=?',[$companyA,$branch,$userA]);
+$queueThird=appointment_command($companyA,$branch,$userA,['operation'=>'issue','service_id'=>$queueService,'request_key'=>str_repeat('c',32),'person_mode'=>'anonymous']);
+$queueThirdRetry=appointment_command($companyA,$branch,$userA,['operation'=>'issue','service_id'=>$queueService,'request_key'=>str_repeat('c',32),'person_mode'=>'anonymous']);
+integration_assert($queueThird['id']===$queueThirdRetry['id']&&!empty($queueThirdRetry['duplicate']),'Repeated issue request created another appointment');
+query('INSERT INTO appointment_sms_routes(company_id,branch_id,service_id,sms_code,actor_id) VALUES(?,?,?,?,?)',[$companyA,$branch,$queueService,'15',$userA]);
+$smsFixture=(object)['id'=>'650001','mobile'=>'989120000123','line'=>'300065','message'=>'۱۵','date'=>'CI synthetic'];
+integration_assert(sms_inbox_import($companyA,[$smsFixture],'300065')===1,'Synthetic SMS not imported');
+integration_assert(sms_inbox_import($companyA,[$smsFixture],'300065')===0,'SMS retry was not deduplicated');
+$smsFixtureId=(int)query('SELECT id FROM sms_inbox_messages WHERE company_id=? AND provider_message_id=?',[$companyA,'650001'])->fetchColumn();
+$smsIssued=sms_inbox_process($companyA,$smsFixtureId);$smsRetried=sms_inbox_process($companyA,$smsFixtureId);
+integration_assert(($smsIssued['status']??'')==='issued'&&($smsRetried['appointment_id']??0)===$smsIssued['id'],'SMS issue/retry was not atomic and idempotent');
+integration_assert((int)query("SELECT COUNT(*) FROM appointments WHERE company_id=? AND id=? AND source='sms' AND visitor_id IS NOT NULL",[$companyA,$smsIssued['id']])->fetchColumn()===1,'SMS did not attach private visitor data');
+$smsInvalid=clone $smsFixture;$smsInvalid->id='650002';$smsInvalid->message='invalid';sms_inbox_import($companyA,[$smsInvalid],'300065');
+$invalidId=(int)query('SELECT id FROM sms_inbox_messages WHERE company_id=? AND provider_message_id=?',[$companyA,'650002'])->fetchColumn();
+integration_assert((sms_inbox_process($companyA,$invalidId)['status']??'')==='invalid','Malformed SMS created an appointment');
+$crossInbox=false;try{sms_inbox_process($companyB,$smsFixtureId);}catch(RuntimeException){$crossInbox=true;}
+integration_assert($crossInbox,'Cross-company inbox processing was accepted');
+$otherQueueService=insert_fixture('INSERT INTO appointment_services(company_id,branch_id,title,queue_code,created_by) VALUES(?,?,?,?,?)',[$companyA,$branch,'CI second queue service','CI2',$userA]);
+$otherQueue=appointment_issue($companyA,$branch,$userA,$otherQueueService);
+integration_assert((int)substr($otherQueue['number'],strrpos($otherQueue['number'],'-')+1)>(int)substr($smsIssued['number'],strrpos($smsIssued['number'],'-')+1),'Two branch services received the same audible sequence');
+$queueReport=appointment_report_data($companyA,$branch,['date_from'=>date('Y-m-01'),'date_to'=>date('Y-m-d')]);
+integration_assert(count($queueReport['rows'])>=5,'Appointment report lost branch rows');
 $category=(int)query("SELECT id FROM expense_categories WHERE company_id=? AND classification='expense' LIMIT 1",[$companyA])->fetchColumn();
 $register=insert_fixture('INSERT INTO cash_registers(company_id,branch_id,name) VALUES(?,?,?)',[$companyA,$branch,'CI expenses isolated']);
 $shift=insert_fixture("INSERT INTO cash_shifts(company_id,register_id,operator_id,opening_cash,started_at) VALUES(?,?,?,?,NOW())",[$companyA,$register,$userA,2000000]);
