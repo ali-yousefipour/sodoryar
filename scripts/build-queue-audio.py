@@ -55,7 +55,12 @@ for number in range(1, 100):
     if number == 55:  # Absent from supplied ZIP; composed as 50 + conjunction + 5.
         continue
     name = f"{number:02d}.mp3" if number < 10 else f"{number}.mp3"
-    save(str(number), decode(name))
+    samples=trimmed(decode(name))
+    # 03/07 in the supplied archive contain entire counting sequences. Keep
+    # only the initial spoken 3/7, before the measured silent inter-word gap.
+    if number in (3,7):
+        samples=samples[:int((1.6 if number==3 else 1.1)*16000)]
+    save(str(number), samples)
 save("100", decode("100.mp3"))
 for number in [100, 200, 300, 400, 500, 600, 700, 800, 900,
                1000, 2000, 3000, 4000, 5000, 6000, 8000, 9000]:

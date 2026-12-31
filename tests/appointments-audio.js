@@ -8,6 +8,7 @@ test('every supported queue number has a complete, integrity-checked owner-suppl
  for(const [name,hash] of Object.entries(manifest)){
   const bytes=fs.readFileSync(`public/assets/queue-audio/${name}`);
   assert.equal(bytes.toString('ascii',0,4),'RIFF');assert.equal(bytes.toString('ascii',8,12),'WAVE');
+  assert.ok(bytes.length<3*16000*2+100,`${name} contains an unexpected long announcement`);
   assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'),hash);
  }
  for(let n=1;n<=9999;n++)for(const clip of audio.plan({number:`Q-${n}`,booth:'۲'}))assert.ok(manifest[`${clip}.wav`],`${n}: ${clip}`);

@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const code = fs.readFileSync('public/assets/appointments.js','utf8');
 const flush = async () => { for(let i=0;i<12;i++) await Promise.resolve(); };
-function harness({voices=[{lang:'fa-IR',name:'Persian'}], lease=true, lock=true, stored=null, mode='pager'}={}) {
+function harness({voices=[{lang:'fa-IR',name:'Persian'}], lease=true, lock=true, stored=null, mode='pager', recorded=false}={}) {
  const elements={};
  class El {
   constructor(){this.textContent='';this.value='';this.hidden=false;this.children=[];this.listeners={};}
@@ -13,13 +13,14 @@ function harness({voices=[{lang:'fa-IR',name:'Persian'}], lease=true, lock=true,
   replaceChildren(){this.children=[];}
   click(){return this.listeners.click?.();}
  }
- const root=new El();root.dataset={queueToken:'synthetic',queueMode:mode,queueCursor:'10'};
+ const root=new El();root.dataset={queueToken:'synthetic',queueMode:mode,queueCursor:'10',queueAudioMode:recorded?'recorded':'speech'};
  root.querySelector=s=>elements[s]??=new El();
  const storage=new Map(stored?[['sodoryar-pager-state-synthetic',stored]]:[]);
- const utterances=[],timers=[];let events=[];
+ const utterances=[],timers=[],recordings=[];let events=[];
  const context={document:{querySelector:()=>root,createElement:()=>new El()},localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},crypto:{randomUUID:()=> 'a'.repeat(32)},navigator:{locks:{request:(n,o,fn)=>Promise.resolve(fn(lock?{}:null))}},URLSearchParams,SpeechSynthesisUtterance:class{constructor(text){this.text=text;}},clearTimeout:()=>{},window:{speechSynthesis:{getVoices:()=>voices,addEventListener:()=>{},resume:()=>{},cancel:()=>{},speak:u=>utterances.push(u)},setTimeout:()=>1,setInterval:fn=>timers.push(fn)},fetch:async url=>url.includes('heartbeat')?{ok:lease,status:lease?200:409}:{ok:true,json:async()=>({events,current:[]})}};
+ if(recorded)context.window.SodoryarQueueAudio={create:()=>({test:()=>new Promise((resolve,reject)=>recordings.push({resolve,reject})),announce:event=>new Promise((resolve,reject)=>recordings.push({event,resolve,reject}))})};
  vm.runInNewContext(code,context);
- return {elements,storage,utterances,timers,setEvents:v=>{events=v;}};
+ return {elements,storage,utterances,timers,recordings,setEvents:v=>{events=v;}};
 }
 const call={id:11,number:'A-۰۰۱',booth:'۲',status:'called'};
 test('call received before audio activation remains queued and is acknowledged only after spoken completion',async()=>{
@@ -55,4 +56,13 @@ test('the public display never rewrites pager playback storage',async()=>{
  assert.equal(h.storage.get('sodoryar-pager-state-synthetic'),state);
  assert.equal(JSON.parse(h.storage.get('sodoryar-display-state-synthetic')).last,12);
  assert.equal(h.utterances.length,0);
+});
+test('recorded mode works without system voices and acknowledges only completed audio',async()=>{
+ const h=harness({voices:[],recorded:true});await flush();h.setEvents([call]);await h.timers[0]();
+ h.elements['[data-queue-enable]'].click();h.recordings[0].resolve();await flush();
+ assert.equal(h.recordings[1].event.id,call.id);assert.equal(h.utterances.length,0);
+ h.recordings[1].reject(new Error('synthetic playback failure'));await flush();
+ assert.equal(JSON.parse(h.storage.get('sodoryar-pager-state-synthetic')).pending.length,1);
+ h.elements['[data-queue-enable]'].click();h.recordings[2].resolve();await flush();h.recordings[3].resolve();await flush();
+ assert.equal(JSON.parse(h.storage.get('sodoryar-pager-state-synthetic')).pending.length,0);
 });
