@@ -18,7 +18,7 @@ $checks=[
  'pager JS and CSS are verified on production host'=>$workflow!==false&&str_contains($workflow,'appointments.css appointments.js'),
  'no parallel SMS inbox'=>$module!==false && !str_contains($module,'sms_inbox'),
  'branch-scoped display design migration'=>$designMigration!==false&&str_contains($designMigration,'display_theme')&&str_contains($designMigration,'display_columns'),
- 'display settings are admin-only and validated'=>$module!==false&&str_contains($module,"if($action==='appointment_display_settings')")&&str_contains($module,"in_array($theme,['dark','light','blue'],true)"),
+ 'display settings are admin-only and validated'=>$module!==false&&str_contains($module,"if(\$action==='appointment_display_settings')")&&str_contains($module,"in_array(\$theme,['dark','light','blue'],true)"),
  'public display renders configured theme and layout'=>$module!==false&&str_contains($module,'queue-theme-')&&str_contains($module,'queue-columns-'),
 ];
 $failed=[];foreach($checks as $name=>$ok){echo ($ok?'PASS':'FAIL')." $name\n";if(!$ok)$failed[]=$name;}
