@@ -56,3 +56,15 @@ test('the public display never rewrites pager playback storage',async()=>{
  assert.equal(JSON.parse(h.storage.get('sodoryar-display-state-synthetic')).last,12);
  assert.equal(h.utterances.length,0);
 });
+
+test('pager audio preferences persist and selected speech rate is applied',async()=>{
+ const h=harness();await flush();
+ const rate=h.elements['[data-queue-rate]'];rate.value='1.05';rate.listeners.change();
+ const chime=h.elements['[data-queue-chime-enabled]'];chime.checked=false;chime.listeners.change();
+ const volume=h.elements['[data-queue-volume]'];volume.value='45';volume.listeners.input();
+ const key='sodoryar-pager-audio-settings-synthetic';
+ const saved=JSON.parse(h.storage.get(key));
+ assert.equal(saved.rate,1.05);assert.equal(saved.chime,false);assert.equal(saved.volume,45);
+ h.elements['[data-queue-enable]'].click();
+ assert.equal(h.utterances[0].rate,1.05);
+});
