@@ -135,8 +135,11 @@ final class SodoryarNeginProvider implements SodoryarSmsProvider {
             $line=is_string($row['line']??null)?trim($row['line']):'';
             $date=is_string($row['date']??null)?trim($row['date']):'';
             $message=is_string($row['message']??null)?$row['message']:'';
-            if($idValue===false||!preg_match('/^\\+?[0-9]{3,32}$/D',$mobile)||!preg_match('/^[0-9]{3,32}$/D',$line)||!preg_match('/^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}(?::\\d{2})?$/D',$date)||$message===''||strlen($message)>2000||!preg_match('//u',$message))continue;
-            $messages[]=['id'=>$idValue,'mobile'=>$mobile,'line'=>$line,'date'=>$date,'message'=>$message];
+            if($idValue===false)continue;
+            $valid=preg_match('/^\+?[0-9]{3,32}$/D',$mobile)&&preg_match('/^[0-9]{3,32}$/D',$line)&&preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})?$/D',$date)&&$message!==''&&strlen($message)<=2000&&preg_match('//u',$message);
+            $messages[]=$valid
+                ?['id'=>$idValue,'mobile'=>$mobile,'line'=>$line,'date'=>$date,'message'=>$message]
+                :['id'=>$idValue,'mobile'=>'','line'=>'','date'=>'','message'=>''];
         }
         usort($messages,static fn($a,$b)=>$a['id']<=>$b['id']);
         return $messages;
