@@ -82,7 +82,7 @@
     if (!rows.length) { const empty = document.createElement('p'); empty.textContent = 'در انتظار فراخوان نوبت بعدی'; board.append(empty); }
     rows.forEach(row => {
       const card = document.createElement('article');
-      [row.number, row.service, `باجه ${row.booth || '—'}`, row.status === 'serving' ? 'در حال خدمت' : 'لطفاً مراجعه کنید'].forEach((value, i) => { const el = document.createElement(i === 0 ? 'strong' : 'span'); el.textContent = value; card.append(el); });
+      [row.number, ...(root.dataset.showService === '1' ? [row.service] : []), ...(root.dataset.showBooth === '1' ? [`باجه ${row.booth || '—'}`] : []), row.status === 'serving' ? 'در حال خدمت' : 'لطفاً مراجعه کنید'].forEach((value, i) => { const el = document.createElement(i === 0 ? 'strong' : 'span'); el.textContent = value; card.append(el); });
       board.append(card);
     });
   };
