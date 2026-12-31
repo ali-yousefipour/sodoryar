@@ -67,7 +67,7 @@
     };
     const announce = () => {
       if (finished) return;
-      activeUtterance = new SpeechSynthesisUtterance(text); activeUtterance.voice = voice; activeUtterance.lang = voice.lang; activeUtterance.rate = Math.max(0.6, Math.min(1.4, Number(rateControl?.value || 0.9)));
+      activeUtterance = new SpeechSynthesisUtterance(text); activeUtterance.voice = voice; activeUtterance.lang = voice.lang; activeUtterance.rate = Math.max(0.6, Math.min(1.4, Number(rateControl?.value || 0.9))); activeUtterance.volume = Math.max(0, Math.min(1, Number(volumeControl?.value ?? 80) / 100));
       activeUtterance.onend = () => finish(true);
       activeUtterance.onerror = () => finish(false);
       watchdog = window.setTimeout(() => { finish(false); window.speechSynthesis.cancel(); }, 30000);
