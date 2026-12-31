@@ -18,6 +18,8 @@ $checks=[
  'SMS replies are persisted before sending and never blindly retried'=>$appointments!==false&&str_contains($appointments,"response_status='pending'")&&str_contains($appointments,"'unknown'"),
  'service slot duration is bounded'=>$appointments!==false&&str_contains($appointments,'$slot<1||$slot>60'),
  'inbound SMS poll is enabled only for verified accounts with a configured line'=>$appointments!==false&&str_contains($appointments,"connection_status='verified'")&&str_contains($appointments,"COALESCE(NULLIF(s.expected_line,''),NULLIF(s.provider_line,'')) IS NOT NULL"),
+ 'verified provider line is used when expected_line is blank'=>$appointments!==false&&str_contains($appointments,"$settings['expected_line']?:$settings['provider_line']"),
+ 'inactive companies and branches cannot receive SMS bookings'=>$appointments!==false&&str_contains($appointments,'co.is_active=1')&&str_contains($appointments,'b.is_active=1'),
 ];
 $failed=[];foreach($checks as $name=>$ok){echo ($ok?'PASS':'FAIL')." $name\n";if(!$ok)$failed[]=$name;}
 exit($failed?1:0);
