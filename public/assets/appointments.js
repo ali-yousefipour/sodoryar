@@ -61,7 +61,7 @@
     if (chime) {
       try { chime.pause(); chime.currentTime = 0; const play = chime.play(); if (play && typeof play.catch === 'function') play.catch(() => {}); }
       catch { /* Speech synthesis remains the fallback. */ }
-      window.setTimeout(announce, 300);
+      announce();
     } else announce();
   };
   const drain = () => {
