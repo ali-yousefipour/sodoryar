@@ -138,7 +138,7 @@ function appointment_sms_flush_responses(int $company,SodoryarNeginProvider $pro
     }
     return $sent;
 }
-function appointment_sms_poll_once(): int {
+function appointment_sms_poll_once(int $maxGroups=4): int {
     if(!appointment_sms_ready()||!sms_settings_ready()||!class_exists(SodoryarNeginProvider::class))return 0;
     $rows=query("SELECT company_id FROM company_sms_settings WHERE provider='negin' AND enabled=1 AND connection_status='verified' AND expected_line IS NOT NULL AND expected_line<>'' ORDER BY company_id")->fetchAll(PDO::FETCH_COLUMN);
     $groups=[];$provider=new SodoryarNeginProvider();
@@ -146,14 +146,16 @@ function appointment_sms_poll_once(): int {
         $company=(int)$companyValue;
         try{$settings=sms_settings_secret($company);$line=ltrim(ascii_digits((string)$settings['expected_line']),'+');if(!preg_match('/^[0-9]{3,32}$/D',$line))continue;$accountHash=hash('sha256',(string)$settings['credentials']['username']);$key=$accountHash.'|'.$line;$groups[$key]??=['company'=>$company,'hash'=>$accountHash,'line'=>$line,'credentials'=>$settings['credentials'],'count'=>0];$groups[$key]['count']++;}catch(Throwable $e){continue;}
     }
-    $processed=0;
+    $processed=0;$handled=0;
     foreach($groups as $group){
+        if($handled >= max(1,min(20,$maxGroups)))break;
         if($group['count']!==1)continue;
         $company=(int)$group['company'];$cursor=query('SELECT last_message_id FROM appointment_sms_cursors WHERE company_id=?',[$company])->fetchColumn();
         $after=$cursor===false?0:(int)$cursor;
         query('INSERT IGNORE INTO appointment_sms_cursors(company_id,provider_account_hash,line_number,last_message_id) VALUES(?,?,?,?)',[$company,$group['hash'],$group['line'],$after]);
         $cursorOwner=query('SELECT provider_account_hash,line_number,last_message_id FROM appointment_sms_cursors WHERE company_id=?',[$company])->fetch();
         if(!$cursorOwner||!hash_equals((string)$cursorOwner['provider_account_hash'],$group['hash'])||!hash_equals((string)$cursorOwner['line_number'],$group['line']))continue;
+        $handled++;
         try{
             $messages=$provider->nextInboxes($group['credentials'],$after+1,date('Y-m-d',time()-86400),100);
             $last=$after;
