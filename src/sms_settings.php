@@ -121,7 +121,7 @@ final class SodoryarNeginProvider implements SodoryarSmsProvider {
     public function nextInboxes(array $credentials,int $afterId,string $startDate,int $count=100): array {
         if($afterId<0||$count<1||$count>100||!preg_match('/^\\d{4}-\\d{2}-\\d{2}$/D',$startDate))throw new InvalidArgumentException('Inbox cursor is invalid.');
         $payload=json_encode(['username'=>$credentials['username'],'password'=>$credentials['password'],'id'=>$afterId,'startDate'=>$startDate,'count'=>$count],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
-        $context=stream_context_create(['http'=>['method'=>'POST','timeout'=>20,'ignore_errors'=>true,'follow_location'=>0,'max_redirects'=>0,'header'=>"Content-Type: application/json\\r\\nAccept: application/json\\r\\n",'content'=>$payload],'ssl'=>['verify_peer'=>true,'verify_peer_name'=>true,'allow_self_signed'=>false]]);
+        $context=stream_context_create(['http'=>['method'=>'POST','timeout'=>20,'ignore_errors'=>true,'follow_location'=>0,'max_redirects'=>0,'header'=>"Content-Type: application/json\r\nAccept: application/json\r\n",'content'=>$payload],'ssl'=>['verify_peer'=>true,'verify_peer_name'=>true,'allow_self_signed'=>false]]);
         $body=@file_get_contents('https://sms.3300.ir/api/wsNextInboxes.ashx',false,$context);
         if(!is_string($body)||strlen($body)>1048576)throw new RuntimeException('Negin inbox is unavailable.');
         $response=json_decode($body,true,16,JSON_THROW_ON_ERROR);
