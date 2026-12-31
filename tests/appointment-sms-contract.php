@@ -21,5 +21,6 @@ $checks=[
  'verified provider line is used when expected_line is blank'=>$appointments!==false&&str_contains($appointments,"\$settings['expected_line']?:\$settings['provider_line']"),
  'inactive companies and branches cannot receive SMS bookings'=>$appointments!==false&&str_contains($appointments,'co.is_active=1')&&str_contains($appointments,'b.is_active=1'),
 ];
+$checks['Negin advanced inbox uses documented HTTP request headers']=$provider!==false&&str_contains($provider,"'method'=>'POST'")&&str_contains($provider,'Content-Type: application/json\\r\\nAccept: application/json\\r\\n')&&!str_contains($provider,'application/json\\\\r\\\\n');
 $failed=[];foreach($checks as $name=>$ok){echo ($ok?'PASS':'FAIL')." $name\n";if(!$ok)$failed[]=$name;}
 exit($failed?1:0);
