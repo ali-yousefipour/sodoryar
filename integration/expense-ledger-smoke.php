@@ -68,7 +68,8 @@ appointment_transition($companyA,$branch,$userA,$queueFirst['id'],'start','1');
 appointment_transition($companyA,$branch,$userA,$queueFirst['id'],'complete','1');
 appointment_transition($companyA,$branch,$userA,$queueSecond['id'],'call','2');
 appointment_transition($companyA,$branch,$userA,$queueSecond['id'],'noshow','2','CI no-show');
-integration_assert((int)query('SELECT COUNT(*) FROM appointment_events WHERE company_id=? AND branch_id=?',[$companyA,$branch])->fetchColumn()===7,'Appointment status history incomplete');
+integration_assert((int)query('SELECT COUNT(*) FROM appointment_events e JOIN appointments a ON a.id=e.appointment_id AND a.company_id=e.company_id AND a.branch_id=e.branch_id WHERE e.company_id=? AND e.branch_id=? AND a.service_id=?',[$companyA,$branch,$queueService])->fetchColumn()===7,'Appointment status history incomplete');
+integration_assert((int)query('SELECT COUNT(*) FROM appointment_events e JOIN appointments a ON a.id=e.appointment_id WHERE e.company_id=? AND e.branch_id=? AND a.service_id=? AND e.reason=\'رزرو پیامکی\'',[$companyA,$branch,$smsQueueService])->fetchColumn()===1,'SMS appointment audit event missing');
 $foreignBranch=(int)query('SELECT id FROM branches WHERE company_id=? AND is_default=1',[$companyB])->fetchColumn();
 $foreignQueueBlocked=false;try{appointment_issue($companyA,$foreignBranch,$userA,$queueService);}catch(RuntimeException){$foreignQueueBlocked=true;}
 integration_assert($foreignQueueBlocked,'Cross-company queue issue was accepted');
