@@ -151,15 +151,16 @@ function appointment_sms_poll_once(int $maxGroups=4): int {
     foreach($groups as $group){
         if($handled >= max(1,min(20,$maxGroups)))break;
         if($group['count']!==1)continue;
-        $company=(int)$group['company'];$cursor=query('SELECT last_message_id FROM appointment_sms_cursors WHERE company_id=?',[$company])->fetchColumn();
-        $after=$cursor===false?0:(int)$cursor;
+        $company=(int)$group['company'];$cursor=query('SELECT last_message_id,last_polled_at FROM appointment_sms_cursors WHERE company_id=?',[$company])->fetch();
+        $after=$cursor===false?0:(int)$cursor['last_message_id'];
+        $startDate=$cursor&&$cursor['last_polled_at']?date('Y-m-d',strtotime((string)$cursor['last_polled_at'].' -1 day')):date('Y-m-d',time()-86400);
         query('INSERT IGNORE INTO appointment_sms_cursors(company_id,provider_account_hash,line_number,last_message_id) VALUES(?,?,?,?)',[$company,$group['hash'],$group['line'],$after]);
         $cursorOwner=query('SELECT provider_account_hash,line_number,last_message_id FROM appointment_sms_cursors WHERE company_id=?',[$company])->fetch();
         if(!$cursorOwner||!hash_equals((string)$cursorOwner['provider_account_hash'],$group['hash'])||!hash_equals((string)$cursorOwner['line_number'],$group['line']))continue;
         $handled++;
         try{
             appointment_sms_flush_responses($company,$provider,$group['credentials']);
-            $messages=$provider->nextInboxes($group['credentials'],$after+1,date('Y-m-d',time()-86400),100);
+            $messages=$provider->nextInboxes($group['credentials'],$after+1,$startDate,100);
             $last=$after;
             foreach($messages as $message){$last=max($last,(int)$message['id']);if(appointment_sms_ingest($company,$group['hash'],$group['line'],$message))$processed++;}
             query('UPDATE appointment_sms_cursors SET last_message_id=?,last_polled_at=NOW() WHERE company_id=? AND provider_account_hash=? AND line_number=?',[$last,$company,$group['hash'],$group['line']]);
