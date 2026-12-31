@@ -34,6 +34,7 @@ integration_assert(count(array_filter(sodoryar_finance_schema_checks(),static fn
 query("UPDATE users SET role='company_admin' WHERE company_id=? AND id=?",[$companyA,$userA]);
 $_SESSION['user']=['id'=>$userA,'company_id'=>$companyA,'full_name'=>'CI expense manager','role'=>'company_admin'];
 $branch=(int)query('SELECT id FROM branches WHERE company_id=? AND is_default=1',[$companyA])->fetchColumn();
+query('INSERT INTO appointment_branch_settings(company_id,branch_id,public_token) VALUES(?,?,?)',[$companyA,$branch,str_repeat('a',64)]);
 $displayCfg=query('SELECT display_theme,display_columns FROM appointment_branch_settings WHERE company_id=? AND branch_id=?',[$companyA,$branch])->fetch();
 query("UPDATE appointment_branch_settings SET display_theme='blue',display_columns=2,display_title='CI queue' WHERE company_id=? AND branch_id=?",[$companyA,$branch]);
 $displayCfg=query('SELECT display_theme,display_columns,display_title FROM appointment_branch_settings WHERE company_id=? AND branch_id=?',[$companyA,$branch])->fetch();
@@ -71,7 +72,7 @@ integration_assert((int)query('SELECT COUNT(*) FROM appointment_events WHERE com
 $foreignBranch=(int)query('SELECT id FROM branches WHERE company_id=? AND is_default=1',[$companyB])->fetchColumn();
 $foreignQueueBlocked=false;try{appointment_issue($companyA,$foreignBranch,$userA,$queueService);}catch(RuntimeException){$foreignQueueBlocked=true;}
 integration_assert($foreignQueueBlocked,'Cross-company queue issue was accepted');
-query('INSERT INTO appointment_branch_settings(company_id,branch_id,public_token) VALUES(?,?,?)',[$companyA,$branch,str_repeat('a',64)]);
+
 integration_assert((int)(appointment_public_branch(str_repeat('a',64))['branch_id']??0)===$branch,'Public queue token resolved to the wrong branch');
 integration_assert(appointment_pager_claim($companyA,$branch,hash('sha256','ci-pager-one')),'First pager device was not claimed');
 integration_assert(!appointment_pager_claim($companyA,$branch,hash('sha256','ci-pager-two')),'A second pager device took the active branch lease');
