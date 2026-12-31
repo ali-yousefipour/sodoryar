@@ -18,6 +18,7 @@ try{
     if(session_status()===PHP_SESSION_ACTIVE)session_write_close();
     sms_worker_recover();
     $deadline=microtime(true)+45;
+    appointment_sms_poll_once(2);
     for($i=0;$i<20&&microtime(true)<$deadline;$i++){
         $claimed=sms_worker_claim();
         if(!$claimed)break;
@@ -41,7 +42,7 @@ try{
         unset($claimed,$q,$result);
     }
     if(microtime(true)<$deadline)sms_worker_delivery_once();
-    if(microtime(true)<$deadline)appointment_sms_poll_once(4);
+    if(microtime(true)<$deadline)appointment_sms_poll_once(2);
 }catch(Throwable $e){fwrite(STDERR,"SMS worker failed safely; check queue state and server configuration.\n");$exitCode=1;}
 finally{sms_provider_lock_release();}
 exit($exitCode);
