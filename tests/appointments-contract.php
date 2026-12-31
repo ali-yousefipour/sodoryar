@@ -2,6 +2,7 @@
 declare(strict_types=1);
 $root=dirname(__DIR__);
 $module=file_get_contents($root.'/src/appointments.php');
+$js=file_get_contents($root.'/public/assets/appointments.js');
 $migration=file_get_contents($root.'/database/migrations/062_appointments_queue.sql');
 $designMigration=file_get_contents($root.'/database/migrations/065_appointment_display_design.sql');
 $index=file_get_contents($root.'/public/index.php');
@@ -16,7 +17,7 @@ $checks=[
  'public API omits PII'=>$module!==false && str_contains($module,'queue_number') && !str_contains($module,'national_code'),
  'public route is read-only'=>$index!==false && str_contains($index,"in_array(\$page,['queue_public','queue_pager','queue_events'],true)"),
  'pager JS CSS and WAV are verified on production host'=>$workflow!==false&&str_contains($workflow,'appointments.css appointments.js pager-chime.wav'),
- 'public pager loads hosted chime before Persian voice'=>$index!==false&&str_contains($index,'data-queue-chime')&&str_contains($index,'assets/pager-chime.wav')&&$module!==false&&str_contains($module,'const chime = root.querySelector')&&str_contains($module,'chime.play()'),
+ 'public pager loads hosted chime before Persian voice'=>$module!==false&&str_contains($module,'data-queue-chime')&&str_contains($module,'assets/pager-chime.wav')&&$js!==false&&str_contains($js,'const chime = root.querySelector')&&str_contains($js,'chime.play()'),
  'SMS booking uses the existing appointment queue and durable inbox'=>$module!==false&&str_contains($module,'appointment_sms_ingest')&&str_contains($module,'INSERT INTO appointments')&&str_contains($module,'appointment_sms_inbox'),
  'branch-scoped display design migration'=>$designMigration!==false&&str_contains($designMigration,'display_theme')&&str_contains($designMigration,'display_columns'),
  'display settings are admin-only and validated'=>$module!==false&&str_contains($module,"if(\$action==='appointment_display_settings')")&&str_contains($module,"in_array(\$theme,['dark','light','blue'],true)"),
