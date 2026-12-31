@@ -3,6 +3,7 @@ declare(strict_types=1);
 $root=dirname(__DIR__);
 $module=file_get_contents($root.'/src/appointments.php');
 $migration=file_get_contents($root.'/database/migrations/062_appointments_queue.sql');
+$designMigration=file_get_contents($root.'/database/migrations/065_appointment_display_design.sql');
 $index=file_get_contents($root.'/public/index.php');
 $workflow=file_get_contents($root.'/.github/workflows/deploy-shared-host.yml');
 $checks=[
@@ -16,6 +17,9 @@ $checks=[
  'public route is read-only'=>$index!==false && str_contains($index,"in_array(\$page,['queue_public','queue_pager','queue_events'],true)"),
  'pager JS and CSS are verified on production host'=>$workflow!==false&&str_contains($workflow,'appointments.css appointments.js'),
  'no parallel SMS inbox'=>$module!==false && !str_contains($module,'sms_inbox'),
+ 'branch-scoped display design migration'=>$designMigration!==false&&str_contains($designMigration,'display_theme')&&str_contains($designMigration,'display_columns'),
+ 'display settings are admin-only and validated'=>$module!==false&&str_contains($module,"if($action==='appointment_display_settings')")&&str_contains($module,"in_array($theme,['dark','light','blue'],true)"),
+ 'public display renders configured theme and layout'=>$module!==false&&str_contains($module,'queue-theme-')&&str_contains($module,'queue-columns-'),
 ];
 $failed=[];foreach($checks as $name=>$ok){echo ($ok?'PASS':'FAIL')." $name\n";if(!$ok)$failed[]=$name;}
 exit($failed?1:0);
