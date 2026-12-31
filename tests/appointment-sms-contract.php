@@ -17,7 +17,7 @@ $checks=[
  'booking code is unique per company and optional per service'=>$migration!==false&&str_contains($migration,'UNIQUE KEY uq_appointment_sms_code(company_id,sms_code)'),
  'SMS replies are persisted before sending and never blindly retried'=>$appointments!==false&&str_contains($appointments,"response_status='pending'")&&str_contains($appointments,"'unknown'"),
  'service slot duration is bounded'=>$appointments!==false&&str_contains($appointments,'$slot<1||$slot>60'),
- 'inbound SMS poll is enabled only for verified accounts with a configured line'=>$appointments!==false&&str_contains($appointments,"connection_status='verified'")&&str_contains($appointments,'expected_line IS NOT NULL'),
+ 'inbound SMS poll is enabled only for verified accounts with a configured line'=>$appointments!==false&&str_contains($appointments,"connection_status='verified'")&&str_contains($appointments,"COALESCE(NULLIF(s.expected_line,''),NULLIF(s.provider_line,'')) IS NOT NULL"),
 ];
 $failed=[];foreach($checks as $name=>$ok){echo ($ok?'PASS':'FAIL')." $name\n";if(!$ok)$failed[]=$name;}
 exit($failed?1:0);
