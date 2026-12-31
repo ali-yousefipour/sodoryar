@@ -104,7 +104,7 @@ function appointment_sms_ingest(int $company,string $accountHash,string $expecte
             $pdo->commit();return true;
         }
         $code=appointment_sms_code_value((string)$message['message']);
-        $service=$code===null?false:query('SELECT id,branch_id,queue_code,title,created_by,slot_minutes FROM appointment_services WHERE company_id=? AND sms_code=? AND sms_enabled=1 AND is_active=1 LIMIT 1 FOR UPDATE',[$company,$code])->fetch();
+        $service=$code===null?false:query('SELECT s.id,s.branch_id,s.queue_code,s.title,s.created_by,s.slot_minutes FROM appointment_services s JOIN branches b ON b.id=s.branch_id AND b.company_id=s.company_id AND b.is_active=1 WHERE s.company_id=? AND s.sms_code=? AND s.sms_enabled=1 AND s.is_active=1 LIMIT 1 FOR UPDATE',[$company,$code])->fetch();
         if(!$service){
             $reply='کد نوبت معتبر یا فعال نیست. کد عددی فعال را دوباره ارسال کنید.';
             query("UPDATE appointment_sms_inbox SET processing_status='invalid_code',response_text=?,response_status='pending',processed_at=NOW() WHERE id=? AND company_id=?",[$reply,$inboxId,$company]);
@@ -141,7 +141,7 @@ function appointment_sms_flush_responses(int $company,SodoryarNeginProvider $pro
 }
 function appointment_sms_poll_once(int $maxGroups=4): int {
     if(!appointment_sms_ready()||!sms_settings_ready()||!class_exists(SodoryarNeginProvider::class))return 0;
-    $rows=query("SELECT s.company_id FROM company_sms_settings s LEFT JOIN appointment_sms_cursors c ON c.company_id=s.company_id WHERE s.provider='negin' AND s.enabled=1 AND s.connection_status='verified' AND COALESCE(NULLIF(s.expected_line,''),NULLIF(s.provider_line,'')) IS NOT NULL ORDER BY COALESCE(c.last_polled_at,'1970-01-01') ASC,s.company_id")->fetchAll(PDO::FETCH_COLUMN);
+    $rows=query("SELECT s.company_id FROM company_sms_settings s JOIN companies co ON co.id=s.company_id AND co.is_active=1 LEFT JOIN appointment_sms_cursors c ON c.company_id=s.company_id WHERE s.provider='negin' AND s.enabled=1 AND s.connection_status='verified' AND COALESCE(NULLIF(s.expected_line,''),NULLIF(s.provider_line,'')) IS NOT NULL ORDER BY COALESCE(c.last_polled_at,'1970-01-01') ASC,s.company_id")->fetchAll(PDO::FETCH_COLUMN);
     $groups=[];$provider=new SodoryarNeginProvider();
     foreach($rows as $companyValue){
         $company=(int)$companyValue;
