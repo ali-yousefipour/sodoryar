@@ -415,7 +415,13 @@ document.addEventListener('DOMContentLoaded',()=>{
     const serviceList=servicePicker.querySelector('#invoiceServiceList');
     const rateStatus=document.getElementById('invoiceRateStatus');
     let catalogRequest=0;
-    const updateDriverTypeButtons=type=>driverTypeButtons.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.invoiceDriverType===type)));
+    const updateDriverTypeButtons=type=>{
+      driverTypeButtons.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.invoiceDriverType===type)));
+      const label=invoiceForm.querySelector('[data-invoice-driver-label]');
+      const description=invoiceForm.querySelector('[data-invoice-driver-description]');
+      if(label)label.textContent=type==='freight'?'کد ملی راننده حمل بار':'کد ملی تاکسیران';
+      if(description)description.textContent=type==='freight'?'راننده حمل بار و تاریخ انجام خدمت':'تاکسیران و تاریخ انجام خدمت';
+    };
     const loadInvoiceCatalog=async type=>{
       if(!driverTypeField||!serviceList||!['taxi','freight'].includes(type)||type===driverTypeField.value)return;
       const previous=driverTypeField.value;
