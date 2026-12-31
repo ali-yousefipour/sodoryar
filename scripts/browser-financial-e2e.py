@@ -697,8 +697,10 @@ def main() -> None:
                 raise AssertionError(f"{route} HTTP {status}, body={body[:1200]}")
             active_route = manager_a.locator("#primaryNav a[aria-current='page']")
             expect(active_route).to_have_count(1)
-            assert active_route.get_attribute("href") == f"?page={route}", (
-                f"{route} sidebar highlight points to a different page"
+            active_href = active_route.get_attribute("href")
+            assert active_href == f"?page={route}", (
+                f"{route} sidebar highlight points to a different page: "
+                f"href={active_href!r}, url={manager_a.url!r}"
             )
             if route in ("dashboard", "customers", "services", "invoices", "users",
                          "roles", "reports", "bills", "settings", "templates", "profile"):
