@@ -92,7 +92,7 @@ function appointment_settings_save(int $tenant,int $branch,array $input): void {
     $theme=(string)($input['display_theme']??'teal');$audio=(string)($input['audio_mode']??'recorded');$count=(int)($input['display_count']??6);
     if($title===''||mb_strlen($title)>120||mb_strlen($message)>240||!in_array($theme,['teal','navy','light'],true)||!in_array($audio,['recorded','speech'],true)||$count<1||$count>12)throw new RuntimeException('تنظیمات نمایشگر معتبر نیست.');
     query('UPDATE appointment_branch_settings SET display_title=?,display_message=?,display_theme=?,display_count=?,audio_mode=? WHERE company_id=? AND branch_id=?',[$title,$message,$theme,$count,$audio,$tenant,$branch]);
-    audit('appointment.settings','branch='.$branch,$tenant);
+    audit('appointment.settings',json_encode(['branch_id'=>$branch],JSON_THROW_ON_ERROR),$tenant);
 }
 function appointment_command(int $tenant,int $branch,int $actor,array $input): array {
     branch_require($tenant,$actor,$branch);

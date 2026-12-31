@@ -29,7 +29,7 @@ function sms_inbox_post(int $tenant,string $action): bool {
     if($action==='inbox_receive'){sms_inbox_receive($tenant);return true;}
     if($action==='inbox_confirm'){
         if(!preg_match('/^([1-9][0-9]*):([1-9][0-9]*)$/D',(string)($_POST['route']??''),$m))throw new RuntimeException('خدمت و شعبه را انتخاب کنید.');
-        $branch=appointment_scope($tenant,$m[1]);$id=(int)($_POST['message_id']??0);sms_inbox_process($tenant,$id,$branch,(int)$m[2]);audit('appointment.sms.confirm','message='.$id.' branch='.$branch,$tenant);return true;
+        $branch=appointment_scope($tenant,$m[1]);$id=(int)($_POST['message_id']??0);sms_inbox_process($tenant,$id,$branch,(int)$m[2]);audit('appointment.sms.confirm',json_encode(['branch_id'=>$branch,'record_id'=>$id],JSON_THROW_ON_ERROR),$tenant);return true;
     }
     return false;
 }

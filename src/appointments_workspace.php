@@ -17,7 +17,7 @@ function appointment_workspace_post(int $tenant,int $branch,int $actor,string $a
         $taken=query('SELECT branch_id,service_id FROM appointment_sms_routes WHERE company_id=? AND sms_code=?',[$tenant,$code])->fetch();
         if($taken&&((int)$taken['branch_id']!==$branch||(int)$taken['service_id']!==$service))throw new RuntimeException('این عدد به خدمت یا شعبه دیگری اختصاص دارد.');
         query('INSERT INTO appointment_sms_routes(company_id,branch_id,service_id,sms_code,actor_id,is_active) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE sms_code=VALUES(sms_code),actor_id=VALUES(actor_id),is_active=VALUES(is_active)',[$tenant,$branch,$service,$code,$processor,isset($_POST['is_active'])?1:0]);
-        audit('appointment.sms_route','branch='.$branch,$tenant);return true;
+        audit('appointment.sms_route',json_encode(['branch_id'=>$branch],JSON_THROW_ON_ERROR),$tenant);return true;
     }
     if($action==='appointment_sms_confirm'){
         require_permission('sms.settings.manage');
@@ -74,7 +74,7 @@ function appointment_report_export(int $tenant): never {
     if(!appointment_intake_ready())throw new RuntimeException('مهاجرت نوبت‌دهی آماده نیست.');
     $data=appointment_report_data($tenant,$branch,$_GET);$rows=[];
     foreach($data['rows'] as $r)$rows[]=[$r['queue_number'],$r['queue_date'],$r['visitor_name']?:'مراجعه‌کننده',$r['service_title'],appointment_status_label($r['status']),$r['serving_name']?:'—',$r['booth']?:'—',$r['source']==='sms'?'پیامکی':'اپراتور',$r['created_at'],$r['serving_at']?:'',$r['completed_at']?:'',$r['wait_seconds']===null?'':round((int)$r['wait_seconds']/60,2),$r['service_seconds']===null?'':round((int)$r['service_seconds']/60,2)];
-    audit('appointment.report.export','branch='.$branch,$tenant);
+    audit('appointment.report.export',json_encode(['branch_id'=>$branch],JSON_THROW_ON_ERROR),$tenant);
     export_excel_xlsx('sodoryar-appointments',['شماره نوبت','تاریخ','مراجعه‌کننده','خدمت','وضعیت','کاربر خدمت‌دهنده','باجه','روش صدور','زمان صدور','شروع خدمت','اتمام خدمت','انتظار (دقیقه)','مدت خدمت (دقیقه)'],$rows,[11,12]);
 }
 function appointment_status_label(string $status): string {return ['waiting'=>'در انتظار','called'=>'فراخوان‌شده','serving'=>'در حال خدمت','completed'=>'اتمام خدمت','no_show'=>'عدم حضور','cancelled'=>'لغوشده'][$status]??'نامشخص';}
