@@ -173,9 +173,13 @@ if ($page==='service_rate_quotes') {
         http_response_code(422); echo json_encode(['error'=>'تاریخ نامعتبر است.'],JSON_UNESCAPED_UNICODE);exit;
     }
     try {
+        $driverType=$_GET['driver_type']??'taxi';
+        if(!is_string($driverType)||!in_array($driverType,['taxi','freight'],true)||($driverType==='freight'&&!freight_workflows_enabled(tenant_id()))){
+            http_response_code(422);echo json_encode(['error'=>'نوع فاکتور نامعتبر است.'],JSON_UNESCAPED_UNICODE);exit;
+        }
         $quoteTenant=tenant_id();
         $quoteBranch=branches_ready()?branch_require($quoteTenant,(int)user()['id'],$_GET['branch_id']??null):null;
-        $rows=effective_service_rows($quoteTenant,$dateValue,[],$quoteBranch);
+        $rows=effective_service_rows($quoteTenant,$dateValue,[],$quoteBranch,$driverType);
         echo json_encode(['services'=>$rows],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
     } catch(Throwable $ex){
         error_log('Sodoryar rate quotes: '.$ex->getCode());
@@ -1601,7 +1605,7 @@ $userListSQL=user_photo_table_ready()?'SELECT u.id,u.full_name,u.username,u.role
 <section data-wizard-stage="1" class="invoice-panel invoice-panel-details" aria-labelledby="invoiceDetailsTitle">
 <?php if(branches_ready()): $branchOptions=branch_choices($tenant,(int)user()['id']); ?><label for="invoiceBranch">شعبه<select id="invoiceBranch" name="branch_id" required><option value="">انتخاب شعبه</option><?php foreach($branchOptions as $branch): ?><option value="<?=e($branch['id'])?>" <?=count($branchOptions)===1?'selected':''?>><?=e($branch['name'])?></option><?php endforeach; ?></select></label><?php endif; ?>
 <div class="invoice-panel-heading"><span class="invoice-step">۱</span><div><h2 id="invoiceDetailsTitle">اطلاعات فاکتور</h2><p><?= $invoiceDriverTypeUi==='freight'?'راننده حمل بار و تاریخ انجام خدمت':'تاکسیران و تاریخ انجام خدمت' ?></p></div></div>
-<?php if(freight_workflows_enabled((int)$tenant)): ?><label for="invoiceDriverType">نوع فاکتور<select id="invoiceDriverType" name="driver_type"><option value="taxi" <?=$invoiceDriverTypeUi==='taxi'?'selected':''?>>تاکسیرانی</option><option value="freight" <?=$invoiceDriverTypeUi==='freight'?'selected':''?>>حمل‌ونقل بار درون‌شهری</option></select></label><?php else: ?><input type="hidden" name="driver_type" value="taxi"><?php endif; ?>
+<?php if(freight_workflows_enabled((int)$tenant)): ?><input type="hidden" id="invoiceDriverType" name="driver_type" value="<?=e($invoiceDriverTypeUi)?>"><div class="invoice-driver-type-switch payment-mode-group" role="group" aria-label="نوع فاکتور"><button type="button" class="secondary" data-invoice-driver-type="taxi" aria-pressed="<?=$invoiceDriverTypeUi==='taxi'?'true':'false'?>">تاکسیرانی</button><button type="button" class="secondary" data-invoice-driver-type="freight" aria-pressed="<?=$invoiceDriverTypeUi==='freight'?'true':'false'?>">حمل بار</button></div><?php else: ?><input type="hidden" name="driver_type" value="taxi"><?php endif; ?>
 <div class="invoice-details-grid">
 <div class="invoice-driver-wrap"><label class="invoice-driver-field" for="invoiceDriverNational">کد ملی تاکسیران<input id="invoiceDriverNational" name="driver_national_code" data-driver-lookup data-driver-autocomplete inputmode="numeric" pattern="[0-9۰-۹٠-٩]{10}" maxlength="10" placeholder="از رقم ششم جستجو می‌شود" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="invoiceDriverSuggestions" aria-describedby="invoiceDriverStatus" required autofocus><small id="invoiceDriverStatus" class="lookup-result" data-driver-result role="status" aria-live="polite">با ورود حداقل ۶ رقم، رانندگان مشابه نمایش داده می‌شوند.</small></label><div id="invoiceDriverSuggestions" class="invoice-driver-suggestions" data-driver-suggestions role="listbox" aria-label="رانندگان مشابه" hidden></div></div>
 <div class="invoice-date-wrap"><label id="invoiceDateLabel">تاریخ فاکتور <span class="invoice-required" aria-hidden="true">*</span></label><div class="jalali-field invoice-date-picker" role="group" aria-labelledby="invoiceDateLabel"><input type="hidden" name="invoice_date" value="<?=e((new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran')))->format('Y-m-d'))?>" data-jalali-iso required><button type="button" class="secondary jalali-picker-button" data-jalali-open aria-label="انتخاب تاریخ فاکتور از تقویم"></button><button type="button" class="secondary invoice-date-today" data-jalali-today>امروز</button></div><small class="invoice-help">پیش‌فرض: امروز، قابل تغییر از تقویم</small><small id="invoiceRateStatus" role="status" aria-live="polite"></small></div>
