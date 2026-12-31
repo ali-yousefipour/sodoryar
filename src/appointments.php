@@ -69,6 +69,101 @@ function appointment_transition(int $tenant,int $branch,int $actor,int $id,strin
         db()->commit();
     } catch(Throwable $ex) { if(db()->inTransaction())db()->rollBack(); throw $ex; }
 }
+function appointment_sms_ready(): bool {
+    static $ready=null;
+    if($ready===null){
+        $tables=(int)query("SELECT COUNT(DISTINCT TABLE_NAME) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('appointment_sms_cursors','appointment_sms_inbox')")->fetchColumn()===2;
+        $columns=(int)query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='appointment_services' AND COLUMN_NAME IN ('sms_code','sms_enabled','slot_minutes')")->fetchColumn()===3;
+        $ready=$tables&&$columns;
+    }
+    return $ready;
+}
+function appointment_sms_phone(string $value): ?string {
+    $value=ascii_digits(trim($value));
+    if(str_starts_with($value,'+'))$value=substr($value,1);
+    if(preg_match('/^989[0-9]{9}$/D',$value))$value='0'.substr($value,2);
+    elseif(preg_match('/^9[0-9]{9}$/D',$value))$value='0'.$value;
+    return preg_match('/^09[0-9]{9}$/D',$value)?$value:null;
+}
+function appointment_sms_code_value(string $message): ?string {
+    $value=preg_replace('/\\s+/u','',ascii_digits(trim($message)));
+    return is_string($value)&&preg_match('/^[0-9]{4,8}$/D',$value)?$value:null;
+}
+function appointment_sms_ingest(int $company,string $accountHash,string $expectedLine,array $message): bool {
+    $mobile=appointment_sms_phone((string)$message['mobile']);
+    if($mobile===null||!hash_equals($expectedLine,(string)$message['line']))return false;
+    $pdo=db();$pdo->beginTransaction();
+    try{
+        $insert=query("INSERT IGNORE INTO appointment_sms_inbox(provider_account_hash,provider_message_id,company_id,sender_mobile,line_number,message_text,received_at,processing_status) VALUES(?,?,?,?,?,?,?,'received')",[$accountHash,(int)$message['id'],$company,$mobile,(string)$message['line'],(string)$message['message'],(new DateTimeImmutable((string)$message['date'],new DateTimeZone('Asia/Tehran')))->format('Y-m-d H:i:s')]);
+        if($insert->rowCount()!==1){$pdo->commit();return false;}
+        $inboxId=(int)$pdo->lastInsertId();
+        $recent=(int)query('SELECT COUNT(*) FROM appointment_sms_inbox WHERE company_id=? AND sender_mobile=? AND received_at>=DATE_SUB(NOW(),INTERVAL 1 DAY)',[$company,$mobile])->fetchColumn();
+        if($recent>5){
+            $reply='درخواست‌های پیامکی شما بیش از حد مجاز است. لطفاً بعداً تلاش کنید.';
+            query("UPDATE appointment_sms_inbox SET processing_status='rejected',response_text=?,response_status='pending',processed_at=NOW() WHERE id=? AND company_id=?",[$reply,$inboxId,$company]);
+            $pdo->commit();return true;
+        }
+        $code=appointment_sms_code_value((string)$message['message']);
+        $service=$code===null?false:query('SELECT id,branch_id,queue_code,title,created_by,slot_minutes FROM appointment_services WHERE company_id=? AND sms_code=? AND sms_enabled=1 AND is_active=1 LIMIT 1 FOR UPDATE',[$company,$code])->fetch();
+        if(!$service){
+            $reply='کد نوبت معتبر یا فعال نیست. کد عددی فعال را دوباره ارسال کنید.';
+            query("UPDATE appointment_sms_inbox SET processing_status='invalid_code',response_text=?,response_status='pending',processed_at=NOW() WHERE id=? AND company_id=?",[$reply,$inboxId,$company]);
+            $pdo->commit();return true;
+        }
+        $branch=(int)$service['branch_id'];$serviceId=(int)$service['id'];$actor=(int)$service['created_by'];
+        $day=(new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran')))->format('Y-m-d');
+        query('INSERT INTO appointment_counters(company_id,branch_id,service_id,queue_date,last_number) VALUES(?,?,?,?,0) ON DUPLICATE KEY UPDATE last_number=last_number',[$company,$branch,$serviceId,$day]);
+        $counter=query('SELECT last_number FROM appointment_counters WHERE company_id=? AND branch_id=? AND service_id=? AND queue_date=? FOR UPDATE',[$company,$branch,$serviceId,$day])->fetch();
+        $number=(int)$counter['last_number']+1;
+        query('UPDATE appointment_counters SET last_number=? WHERE company_id=? AND branch_id=? AND service_id=? AND queue_date=?',[$number,$company,$branch,$serviceId,$day]);
+        $label=$service['queue_code'].'-'.str_pad((string)$number,3,'0',STR_PAD_LEFT);
+        query("INSERT INTO appointments(company_id,branch_id,service_id,queue_date,queue_number,status,created_by) VALUES(?,?,?,?,?,'waiting',?)",[$company,$branch,$serviceId,$day,$label,$actor]);
+        $appointmentId=(int)$pdo->lastInsertId();
+        query("INSERT INTO appointment_events(company_id,branch_id,appointment_id,actor_id,from_status,to_status,reason) VALUES(?,?,?,?,NULL,'waiting','رزرو پیامکی')",[$company,$branch,$appointmentId,$actor]);
+        $ahead=(int)query("SELECT COUNT(*) FROM appointments WHERE company_id=? AND branch_id=? AND service_id=? AND queue_date=? AND id<? AND status IN ('waiting','called','serving')",[$company,$branch,$serviceId,$day,$appointmentId])->fetchColumn();
+        $eta=(new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran')))->modify('+'.($ahead*(int)$service['slot_minutes'].' minutes'))->format('H:i');
+        $reply='نوبت شما ثبت شد: '.$label.'؛ زمان تقریبی مراجعه: '.fa_digits($eta).'.';
+        query("UPDATE appointment_sms_inbox SET branch_id=?,appointment_id=?,processing_status='booked',response_text=?,response_status='pending',processed_at=NOW() WHERE id=? AND company_id=?",[$branch,$appointmentId,$reply,$inboxId,$company]);
+        $pdo->commit();return true;
+    }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
+}
+function appointment_sms_flush_responses(int $company,SodoryarNeginProvider $provider,array $credentials): int {
+    $rows=query("SELECT id,sender_mobile,response_text FROM appointment_sms_inbox WHERE company_id=? AND response_status='pending' ORDER BY id LIMIT 20",[$company])->fetchAll();
+    $sent=0;
+    foreach($rows as $row){
+        $result=$provider->send($credentials,(string)$row['sender_mobile'],(string)$row['response_text']);
+        $status=in_array($result['status']??'unknown',['accepted','failed'],true)?$result['status']:'unknown';
+        query('UPDATE appointment_sms_inbox SET response_status=?,response_provider_id=? WHERE id=? AND company_id=? AND response_status=\'pending\'',[$status,$result['provider_id']??null,$row['id'],$company]);
+        if($status==='accepted')$sent++;
+    }
+    return $sent;
+}
+function appointment_sms_poll_once(): int {
+    if(!appointment_sms_ready()||!sms_settings_ready()||!class_exists(SodoryarNeginProvider::class))return 0;
+    $rows=query("SELECT company_id FROM company_sms_settings WHERE provider='negin' AND enabled=1 AND connection_status='verified' AND expected_line IS NOT NULL AND expected_line<>'' ORDER BY company_id")->fetchAll(PDO::FETCH_COLUMN);
+    $groups=[];$provider=new SodoryarNeginProvider();
+    foreach($rows as $companyValue){
+        $company=(int)$companyValue;
+        try{$settings=sms_settings_secret($company);$line=ltrim(ascii_digits((string)$settings['expected_line']),'+');if(!preg_match('/^[0-9]{3,32}$/D',$line))continue;$accountHash=hash('sha256',(string)$settings['credentials']['username']);$key=$accountHash.'|'.$line;$groups[$key]??=['company'=>$company,'hash'=>$accountHash,'line'=>$line,'credentials'=>$settings['credentials'],'count'=>0];$groups[$key]['count']++;}catch(Throwable $e){continue;}
+    }
+    $processed=0;
+    foreach($groups as $group){
+        if($group['count']!==1)continue;
+        $company=(int)$group['company'];$cursor=query('SELECT last_message_id FROM appointment_sms_cursors WHERE company_id=?',[$company])->fetchColumn();
+        $after=$cursor===false?0:(int)$cursor;
+        query('INSERT IGNORE INTO appointment_sms_cursors(company_id,provider_account_hash,line_number,last_message_id) VALUES(?,?,?,?)',[$company,$group['hash'],$group['line'],$after]);
+        $cursorOwner=query('SELECT provider_account_hash,line_number,last_message_id FROM appointment_sms_cursors WHERE company_id=?',[$company])->fetch();
+        if(!$cursorOwner||!hash_equals((string)$cursorOwner['provider_account_hash'],$group['hash'])||!hash_equals((string)$cursorOwner['line_number'],$group['line']))continue;
+        try{
+            $messages=$provider->nextInboxes($group['credentials'],$after+1,date('Y-m-d',time()-86400),100);
+            $last=$after;
+            foreach($messages as $message){$last=max($last,(int)$message['id']);if(appointment_sms_ingest($company,$group['hash'],$group['line'],$message))$processed++;}
+            query('UPDATE appointment_sms_cursors SET last_message_id=?,last_polled_at=NOW() WHERE company_id=? AND provider_account_hash=? AND line_number=?',[$last,$company,$group['hash'],$group['line']]);
+            appointment_sms_flush_responses($company,$provider,$group['credentials']);
+        }catch(Throwable $e){error_log('Sodoryar appointment SMS poll failed for company '.$company.'.');}
+    }
+    return $processed;
+}
 function appointment_handle(string $action,int $tenant): void {
     require_permission('invoices.create');
     $actor=(int)user()['id']; $branch=appointment_scope($tenant,$_POST['branch_id']??null);
