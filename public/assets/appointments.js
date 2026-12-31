@@ -9,6 +9,7 @@
   const enable = root.querySelector('[data-queue-enable]');
   const latest = root.querySelector('[data-queue-latest]');
   const voiceSelect = root.querySelector('[data-queue-voice]');
+  const chime = root.querySelector('[data-queue-chime]');
   const pendingLabel = root.querySelector('[data-queue-pending]');
   const retry = root.querySelector('[data-queue-retry]');
   const storageKey = `sodoryar-${pager ? 'pager' : 'display'}-state-${token}`;
@@ -43,17 +44,25 @@
     const voice = voices[Number(voiceSelect.value)];
     if (!voice || voiceSelect.value === '') { soundReady = false; audio.textContent = 'ابتدا یک صدای فارسی انتخاب و آزمون صدا را اجرا کنید.'; return; }
     speaking = true;
-    activeUtterance = new SpeechSynthesisUtterance(text); activeUtterance.voice = voice; activeUtterance.lang = voice.lang; activeUtterance.rate = 0.9;
     let finished = false;
     const finish = success => {
       if (finished) return; finished = true; clearTimeout(watchdog); speaking = false; activeUtterance = null;
       if (!success) { soundReady = false; audio.textContent = 'پخش صدا کامل نشد؛ فراخوان حذف نشده است. بلندگو و صدای سیستم را بررسی و آزمون صدا را تکرار کنید.'; enable.disabled = false; return; }
       done();
     };
-    activeUtterance.onend = () => finish(true);
-    activeUtterance.onerror = () => finish(false);
-    watchdog = window.setTimeout(() => { finish(false); window.speechSynthesis.cancel(); }, 30000);
-    try { window.speechSynthesis.resume(); window.speechSynthesis.speak(activeUtterance); } catch { finish(false); }
+    const announce = () => {
+      if (finished) return;
+      activeUtterance = new SpeechSynthesisUtterance(text); activeUtterance.voice = voice; activeUtterance.lang = voice.lang; activeUtterance.rate = 0.9;
+      activeUtterance.onend = () => finish(true);
+      activeUtterance.onerror = () => finish(false);
+      watchdog = window.setTimeout(() => { finish(false); window.speechSynthesis.cancel(); }, 30000);
+      try { window.speechSynthesis.resume(); window.speechSynthesis.speak(activeUtterance); } catch { finish(false); }
+    };
+    if (chime) {
+      try { chime.pause(); chime.currentTime = 0; const play = chime.play(); if (play && typeof play.catch === 'function') play.catch(() => {}); }
+      catch { /* Speech synthesis remains the fallback. */ }
+      announce();
+    } else announce();
   };
   const drain = () => {
     if (!pager || !tabOwnsPager || !soundReady || !leaseActive || speaking || !pending.length) return;
@@ -82,7 +91,7 @@
     if (!rows.length) { const empty = document.createElement('p'); empty.textContent = 'در انتظار فراخوان نوبت بعدی'; board.append(empty); }
     rows.forEach(row => {
       const card = document.createElement('article');
-      [row.number, row.service, `باجه ${row.booth || '—'}`, row.status === 'serving' ? 'در حال خدمت' : 'لطفاً مراجعه کنید'].forEach((value, i) => { const el = document.createElement(i === 0 ? 'strong' : 'span'); el.textContent = value; card.append(el); });
+      [row.number, ...(root.dataset.showService === '1' ? [row.service] : []), ...(root.dataset.showBooth === '1' ? [`باجه ${row.booth || '—'}`] : []), row.status === 'serving' ? 'در حال خدمت' : 'لطفاً مراجعه کنید'].forEach((value, i) => { const el = document.createElement(i === 0 ? 'strong' : 'span'); el.textContent = value; card.append(el); });
       board.append(card);
     });
   };

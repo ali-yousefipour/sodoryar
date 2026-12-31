@@ -697,8 +697,10 @@ def main() -> None:
                 raise AssertionError(f"{route} HTTP {status}, body={body[:1200]}")
             active_route = manager_a.locator("#primaryNav a[aria-current='page']")
             expect(active_route).to_have_count(1)
-            assert active_route.get_attribute("href") == f"?page={route}", (
-                f"{route} sidebar highlight points to a different page"
+            active_href = active_route.get_attribute("href")
+            assert active_href == f"?page={route}", (
+                f"{route} sidebar highlight points to a different page: "
+                f"href={active_href!r}, url={manager_a.url!r}"
             )
             if route in ("dashboard", "customers", "services", "invoices", "users",
                          "roles", "reports", "bills", "settings", "templates", "profile"):
@@ -710,6 +712,13 @@ def main() -> None:
             if width > viewport + 2:
                 manager_a.screenshot(path=str(OUTPUT / f"route-{route}-overflow.png"), full_page=True)
                 raise AssertionError(f"{route} overflows 390px viewport ({width}px > {viewport}px)")
+        freight_nav = manager_a.locator("#primaryNav a[href='?page=services&driver_type=freight']")
+        expect(freight_nav).to_have_count(1)
+        manager_a.goto(f"{ORIGIN}/?page=services&driver_type=freight", wait_until="domcontentloaded")
+        freight_active = manager_a.locator("#primaryNav a[aria-current='page']")
+        expect(freight_active).to_have_count(1)
+        assert freight_active.get_attribute("href") == "?page=services&driver_type=freight"
+        assert "تعرفه حمل‌ونقل بار درون‌شهری" in manager_a.locator("body").inner_text()
         # Sweep the remaining tenant screens with the same disposable manager account.
         for route in (
             "expenses", "expense_reports", "branches", "branch_users", "bank_accounts",
