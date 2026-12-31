@@ -6,7 +6,7 @@ const BUSINESS_CACHE_KEY='sodoryar-business-catalog-v2';
 let authGeneration=0,driverRequestId=0,lookupTimer=null,lookupPromise=null,registeringDriver=false;
 function identityKey(user){return ['companyId','userId','authVersion'].every(k=>Number.isSafeInteger(user?.[k])&&user[k]>0)?[user.companyId,user.userId,user.authVersion].join(':'):null;}
 function currentRequest(generation,token){return generation===authGeneration&&token===state.token;}
-function resetAccountView(){authGeneration++;resetDriverFlow();state.business=null;state.catalogReady=false;state.catalogPromise=null;state.catalogError=null;state.preview=null;state.driverFound=false;state.invoiceSaved=false;state.createdInvoiceId=null;state.requestKey='';state.stage=0;state.review=null;invoiceView.hidden=true;form.reset();for(const id of ['branch','terminal','serviceList'])$(id).replaceChildren();$('accountLabel').textContent='';$('preview')?.replaceChildren();}
+function resetAccountView(){authGeneration++;resetDriverFlow();state.business=null;state.catalogReady=false;state.catalogPromise=null;state.catalogError=null;state.preview=null;state.driverFound=false;state.invoiceSaved=false;state.createdInvoiceId=null;state.requestKey='';state.stage=0;state.review=null;invoiceView.hidden=true;form.reset();for(const id of ['branch','terminal','serviceList'])$(id).replaceChildren();$('accountLabel').textContent='';$('preview')?.replaceChildren();resetAppointmentQueue();}
 const BUSINESS_CACHE_TTL_MS=2*60*1000;
 let challengeId='';
 let challengeDifficulty=0;
@@ -14,6 +14,12 @@ let proofWorker=null;
 let challengeLoadId=0;
 let apiPermissionRetry=null;
 let queueRows=[],queueBusy=false,queueKeys=new Map();
+function resetAppointmentQueue(){
+  queueRows=[];queueKeys.clear();queueBusy=false;
+  for(const id of ['queueRows','queueBranch'])$(id).replaceChildren();
+  $('queuePanel').open=false;$('queueConnection').textContent='';$('queueStatus').textContent='';
+  $('queuePanel').querySelectorAll('button').forEach(button=>{button.disabled=false;});
+}
 async function refreshAppointmentQueue(){
   if(!state.business)return;
   const generation=authGeneration,branch=$('queueBranch').value;
@@ -32,8 +38,8 @@ async function refreshAppointmentQueue(){
       $('queueRows').append(card);
     }
     $('queueStatus').textContent=queueRows.length?`${numberText(queueRows.length)} نوبت فعال`:'صف امروز خالی است.';
-  }catch(error){$('queueStatus').textContent=error.message;}
-  finally{$('queueRefresh').disabled=false;}
+  }catch(error){if(generation===authGeneration)$('queueStatus').textContent=error.message;}
+  finally{if(generation===authGeneration)$('queueRefresh').disabled=false;}
 }
 async function callAppointment(id,operation){
   if(queueBusy)return;queueBusy=true;const branch=$('queueBranch').value,generation=authGeneration,key=`${branch}:${id}:${operation}`;
@@ -43,7 +49,7 @@ async function callAppointment(id,operation){
     await request('queue_call',{method:'POST',body:{branchId:branch,appointmentId:id,operation,requestKey:queueKeys.get(key)}});
     if(generation!==authGeneration)return;queueKeys.delete(key);await refreshAppointmentQueue();
   }catch(error){if(generation===authGeneration)$('queueStatus').textContent=error.message;}
-  finally{queueBusy=false;$('queuePanel').querySelectorAll('button').forEach(b=>{b.disabled=false;});}
+  finally{if(generation===authGeneration){queueBusy=false;$('queuePanel').querySelectorAll('button').forEach(b=>{b.disabled=false;});}}
 }
 $('queuePanel').addEventListener('toggle',()=>{
   if(!$('queuePanel').open||!state.business)return;
