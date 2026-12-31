@@ -88,7 +88,7 @@ final class SodoryarNeginProvider implements SodoryarSmsProvider {
     private const ENDPOINT='https://sms.3300.ir/almassms.asmx';
     private function call(string $operation,array $parameters): object {
         if(!class_exists('SoapClient'))throw new RuntimeException('افزونه SOAP سرور فعال نیست.');
-        $ctx=stream_context_create(['ssl'=>['verify_peer'=>true,'verify_peer_name'=>true,'allow_self_signed'=>false],'http'=>['timeout'=>20,'follow_location'=>0,'max_redirects'=>0]]);
+        $ctx=stream_context_create(['ssl'=>['verify_peer'=>true,'verify_peer_name'=>true,'allow_self_signed'=>false],'http'=>['timeout'=>8,'follow_location'=>0,'max_redirects'=>0]]);
         $old=ini_get('default_socket_timeout');ini_set('default_socket_timeout','20');
         try{
             // Local pinned service contract; no tenant-controlled URL or remote WSDL.
