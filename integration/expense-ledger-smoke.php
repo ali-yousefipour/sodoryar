@@ -77,6 +77,22 @@ $otherQueue=appointment_issue($companyA,$branch,$userA,$otherQueueService);
 integration_assert((int)substr($otherQueue['number'],strrpos($otherQueue['number'],'-')+1)>(int)substr($smsIssued['number'],strrpos($smsIssued['number'],'-')+1),'Two branch services received the same audible sequence');
 $queueReport=appointment_report_data($companyA,$branch,['date_from'=>date('Y-m-01'),'date_to'=>date('Y-m-d')]);
 integration_assert(count($queueReport['rows'])>=5,'Appointment report lost branch rows');
+$queueProcesses=[];
+foreach(range(0,5) as $i){
+    $pipes=[];$process=proc_open([PHP_BINARY,__DIR__.'/appointment-concurrent-worker.php','issue',(string)$companyA,(string)$branch,(string)$userA,(string)($i%2?$queueService:$otherQueueService)],[1=>['pipe','w'],2=>['pipe','w']],$pipes);
+    integration_assert(is_resource($process),'Could not start isolated appointment concurrency worker');$queueProcesses[]=[$process,$pipes];
+}
+$parallelNumbers=[];
+foreach($queueProcesses as [$process,$pipes]){
+    $result=json_decode(stream_get_contents($pipes[1]),true);$stderr=stream_get_contents($pipes[2]);fclose($pipes[1]);fclose($pipes[2]);$exit=proc_close($process);
+    integration_assert($exit===0&&$stderr===''&&($result['ok']??false),'Concurrent appointment issue failed');$parallelNumbers[]=(int)substr($result['number'],strrpos($result['number'],'-')+1);
+}
+integration_assert(count(array_unique($parallelNumbers))===6,'Simultaneous services received duplicate audible numbers');
+$queueProcesses=[];
+foreach(range(1,2) as $i){$pipes=[];$process=proc_open([PHP_BINARY,__DIR__.'/appointment-concurrent-worker.php','call',(string)$companyA,(string)$branch,(string)$userA,(string)$queueThird['id']],[1=>['pipe','w'],2=>['pipe','w']],$pipes);$queueProcesses[]=[$process,$pipes];}
+$successfulCalls=0;
+foreach($queueProcesses as [$process,$pipes]){$result=json_decode(stream_get_contents($pipes[1]),true);$stderr=stream_get_contents($pipes[2]);fclose($pipes[1]);fclose($pipes[2]);$exit=proc_close($process);integration_assert($exit===0&&$stderr==='','Concurrent call worker failed');$successfulCalls+=!empty($result['ok'])?1:0;}
+integration_assert($successfulCalls===1,'One waiting appointment was assigned by simultaneous operators more than once');
 $category=(int)query("SELECT id FROM expense_categories WHERE company_id=? AND classification='expense' LIMIT 1",[$companyA])->fetchColumn();
 $register=insert_fixture('INSERT INTO cash_registers(company_id,branch_id,name) VALUES(?,?,?)',[$companyA,$branch,'CI expenses isolated']);
 $shift=insert_fixture("INSERT INTO cash_shifts(company_id,register_id,operator_id,opening_cash,started_at) VALUES(?,?,?,?,NOW())",[$companyA,$register,$userA,2000000]);
