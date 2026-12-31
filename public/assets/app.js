@@ -402,13 +402,58 @@ document.addEventListener('DOMContentLoaded',()=>{
   if(servicePicker){
     const search=servicePicker.querySelector('[data-service-search]');
     const clear=servicePicker.querySelector('[data-service-clear]');
-    const options=[...servicePicker.querySelectorAll('[data-service-option]')];
+    let options=[...servicePicker.querySelectorAll('[data-service-option]')];
     const count=servicePicker.querySelector('[data-service-count]');
     const selected=servicePicker.querySelector('[data-service-selected]');
     const total=servicePicker.querySelector('[data-service-total]');
     const empty=servicePicker.querySelector('[data-service-empty]');
     const normalize=value=>String(value).normalize('NFKC').replace(/[ي]/g,'ی').replace(/[ك]/g,'ک').replace(/[\u064B-\u065F\u0670\u200C]/g,'').replace(/\s+/g,' ').trim().toLocaleLowerCase('fa');
     const moneyFormat=new Intl.NumberFormat('fa-IR');
+    const invoiceForm=servicePicker.closest('form');
+    const driverTypeField=invoiceForm?.elements.driver_type;
+    const driverTypeButtons=[...servicePicker.closest('dialog')?.querySelectorAll('[data-invoice-driver-type]')||[]];
+    const serviceList=servicePicker.querySelector('#invoiceServiceList');
+    const rateStatus=document.getElementById('invoiceRateStatus');
+    let catalogRequest=0;
+    const updateDriverTypeButtons=type=>{
+      driverTypeButtons.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.invoiceDriverType===type)));
+      const label=invoiceForm.querySelector('[data-invoice-driver-label]');
+      const description=invoiceForm.querySelector('[data-invoice-driver-description]');
+      if(label)label.textContent=type==='freight'?'کد ملی راننده حمل بار':'کد ملی تاکسیران';
+      if(description)description.textContent=type==='freight'?'راننده حمل بار و تاریخ انجام خدمت':'تاکسیران و تاریخ انجام خدمت';
+    };
+    const loadInvoiceCatalog=async type=>{
+      if(!driverTypeField||!serviceList||!['taxi','freight'].includes(type)||type===driverTypeField.value)return;
+      const previous=driverTypeField.value;
+      const serial=++catalogRequest;
+      driverTypeField.value=type;updateDriverTypeButtons(type);
+      driverTypeButtons.forEach(button=>button.disabled=true);
+      if(rateStatus)rateStatus.textContent='در حال دریافت تعرفه‌های '+(type==='freight'?'حمل بار':'تاکسیرانی')+'…';
+      const url=new URL(window.location.href);url.search='';url.searchParams.set('page','service_rate_quotes');
+      url.searchParams.set('date',invoiceForm.querySelector('[name="invoice_date"]')?.value||new Date().toISOString().slice(0,10));
+      url.searchParams.set('driver_type',type);
+      const branch=invoiceForm.querySelector('[name="branch_id"]')?.value;if(branch)url.searchParams.set('branch_id',branch);
+      try{
+        const response=await fetch(url,{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
+        const payload=await response.json();
+        if(serial!==catalogRequest)return;
+        if(!response.ok||!Array.isArray(payload.services))throw new Error(payload.error||'تعرفه‌ها دریافت نشدند.');
+        serviceList.replaceChildren();
+        payload.services.forEach(service=>{
+          const option=document.createElement('label');option.className='invoice-service-option';option.dataset.serviceOption='';option.dataset.serviceTitle=String(service.title??'');
+          const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.name='service_ids[]';checkbox.value=String(service.id);checkbox.dataset.servicePrice=String(service.price??0);
+          const title=document.createElement('span');title.className='invoice-service-title';title.textContent=String(service.title??'');
+          const price=document.createElement('strong');price.className='invoice-service-price';price.append(document.createTextNode(moneyFormat.format(Number(service.price)||0)+' '));
+          const unit=document.createElement('small');unit.textContent='تومان';price.append(unit);option.append(checkbox,title,price);serviceList.append(option);
+        });
+        options=[...serviceList.querySelectorAll('[data-service-option]')];search.value='';updateServices();
+        if(rateStatus)rateStatus.textContent=options.length?moneyFormat.format(options.length)+' خدمت برای این نوع فاکتور بارگذاری شد.':'برای این نوع فاکتور خدمتی تعریف نشده است.';
+      }catch(error){
+        if(serial!==catalogRequest)return;driverTypeField.value=previous;updateDriverTypeButtons(previous);
+        if(rateStatus)rateStatus.textContent=error.message||'دریافت تعرفه ناموفق بود؛ دوباره تلاش کنید.';
+      }finally{if(serial===catalogRequest)driverTypeButtons.forEach(button=>button.disabled=false);}
+    };
+    driverTypeButtons.forEach(button=>button.addEventListener('click',()=>loadInvoiceCatalog(button.dataset.invoiceDriverType)));
     const updateServices=()=>{
       const term=normalize(search.value);
       let visible=0,chosen=0,sum=0n;
@@ -720,10 +765,6 @@ document.addEventListener('DOMContentLoaded',()=>{
     const mobileField=dialog.querySelector('[data-driver-mobile]');
     const lineSearch=dialog.querySelector('[data-driver-line-search]');
     const lineSelect=dialog.querySelector('[data-driver-line-select]');
-    form.elements.driver_type?.addEventListener('change',()=>{
-      const target=new URL(window.location.href);target.searchParams.set('page','invoices');target.searchParams.set('driver_type',form.elements.driver_type.value);
-      window.location.assign(target.href);
-    });
     const lineOptions=[...lineSelect.options].slice(1).map(option=>({value:option.value,label:option.textContent}));
     const normalizeLine=value=>String(value??'').normalize('NFKC').replace(/ي/g,'ی').replace(/ك/g,'ک').trim().toLocaleLowerCase('fa');
     const updateLineOptions=()=>{

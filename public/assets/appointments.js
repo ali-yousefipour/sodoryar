@@ -10,11 +10,24 @@
   const latest = root.querySelector('[data-queue-latest]');
   const voiceSelect = root.querySelector('[data-queue-voice]');
   const chime = root.querySelector('[data-queue-chime]');
+  const rateControl = root.querySelector('[data-queue-rate]');
+  const chimeEnabled = root.querySelector('[data-queue-chime-enabled]');
+  const volumeControl = root.querySelector('[data-queue-volume]');
   const pendingLabel = root.querySelector('[data-queue-pending]');
   const retry = root.querySelector('[data-queue-retry]');
   const storageKey = `sodoryar-${pager ? 'pager' : 'display'}-state-${token}`;
+  const audioSettingsKey = `sodoryar-pager-audio-settings-${token}`;
   const read = key => { try { return localStorage.getItem(key); } catch { return null; } };
   const write = (key, value) => { try { localStorage.setItem(key, value); } catch { audio.textContent = 'ذخیره وضعیت در این مرورگر ممکن نیست؛ صفحه را هنگام کار نبندید.'; } };
+  let audioSettings = {};
+  try { audioSettings = JSON.parse(read(audioSettingsKey) || '{}') || {}; } catch { audioSettings = {}; }
+  if (rateControl) rateControl.value = String([0.75, 0.9, 1.05, 1.2].includes(Number(audioSettings.rate)) ? audioSettings.rate : 0.9);
+  if (chimeEnabled) chimeEnabled.checked = audioSettings.chime !== false;
+  if (volumeControl) volumeControl.value = String(Math.max(0, Math.min(100, Number.isFinite(Number(audioSettings.volume)) ? Number(audioSettings.volume) : 80)));
+  const saveAudioSettings = () => {
+    audioSettings = { rate: Number(rateControl?.value || 0.9), chime: chimeEnabled?.checked !== false, volume: Number(volumeControl?.value || 80), voiceName: voices[Number(voiceSelect?.value)]?.name || audioSettings.voiceName || '', voiceLang: voices[Number(voiceSelect?.value)]?.lang || audioSettings.voiceLang || '' };
+    write(audioSettingsKey, JSON.stringify(audioSettings));
+  };
   let saved;
   try { saved = JSON.parse(read(storageKey) || 'null'); } catch { saved = null; }
   let last = Number(saved?.last ?? read(`sodoryar-queue-call-${token}`) ?? root.dataset.queueCursor ?? 0);
@@ -35,8 +48,10 @@
     voiceSelect.replaceChildren();
     const fallback = document.createElement('option'); fallback.value = ''; fallback.textContent = voices.length ? 'انتخاب صدای فارسی' : 'صدای فارسی نصب نیست'; voiceSelect.append(fallback);
     voices.forEach((v, i) => { const option = document.createElement('option'); option.value = String(i); option.textContent = v.name; voiceSelect.append(option); });
-    voiceSelect.value = selected && voices[Number(selected)] ? selected : (voices.length ? '0' : '');
+    const preferred = voices.findIndex(v => v.name === audioSettings.voiceName && v.lang === audioSettings.voiceLang);
+    voiceSelect.value = selected && voices[Number(selected)] ? selected : (preferred >= 0 ? String(preferred) : (voices.length ? '0' : ''));
     if (!voices.length) { soundReady = false; audio.textContent = 'صدای فارسی در این مرورگر پیدا نشد. صدای فارسی سیستم را نصب کنید یا پیجر را روی دستگاه دارای گفتار فارسی باز کنید. فراخوان‌ها در صف باقی می‌مانند.'; }
+    else saveAudioSettings();
   };
   const digits = value => String(value).replace(/[۰-۹]/g, c => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[٠-٩]/g, c => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)));
   const announcement = event => `شماره نوبت ${digits(event.number).replace(/[-_]/g, ' ')}، لطفاً به باجه ${digits(event.booth || '')} مراجعه کنید.`;
@@ -52,14 +67,14 @@
     };
     const announce = () => {
       if (finished) return;
-      activeUtterance = new SpeechSynthesisUtterance(text); activeUtterance.voice = voice; activeUtterance.lang = voice.lang; activeUtterance.rate = 0.9;
+      activeUtterance = new SpeechSynthesisUtterance(text); activeUtterance.voice = voice; activeUtterance.lang = voice.lang; activeUtterance.rate = Math.max(0.6, Math.min(1.4, Number(rateControl?.value || 0.9))); activeUtterance.volume = Math.max(0, Math.min(1, Number(volumeControl?.value ?? 80) / 100));
       activeUtterance.onend = () => finish(true);
       activeUtterance.onerror = () => finish(false);
       watchdog = window.setTimeout(() => { finish(false); window.speechSynthesis.cancel(); }, 30000);
       try { window.speechSynthesis.resume(); window.speechSynthesis.speak(activeUtterance); } catch { finish(false); }
     };
-    if (chime) {
-      try { chime.pause(); chime.currentTime = 0; const play = chime.play(); if (play && typeof play.catch === 'function') play.catch(() => {}); }
+    if (chime && chimeEnabled?.checked !== false) {
+      try { chime.pause(); chime.currentTime = 0; chime.volume = Math.max(0, Math.min(1, Number(volumeControl?.value ?? 80) / 100)); const play = chime.play(); if (play && typeof play.catch === 'function') play.catch(() => {}); }
       catch { /* Speech synthesis remains the fallback. */ }
       announce();
     } else announce();
@@ -85,7 +100,10 @@
     });
   });
   retry.addEventListener('click', () => { if (!soundReady) enable.click(); else drain(); });
-  voiceSelect.addEventListener('change', () => { soundReady = false; audio.textContent = 'صدا تغییر کرد؛ آزمون صدا را اجرا کنید.'; });
+  voiceSelect.addEventListener('change', () => { soundReady = false; saveAudioSettings(); audio.textContent = 'صدا تغییر کرد؛ آزمون صدا را اجرا کنید.'; });
+  rateControl?.addEventListener('change', () => { soundReady = false; saveAudioSettings(); audio.textContent = 'سرعت گفتار تغییر کرد؛ آزمون صدا را اجرا کنید.'; });
+  chimeEnabled?.addEventListener('change', () => { saveAudioSettings(); audio.textContent = chimeEnabled.checked ? 'صدای هشدار فعال شد.' : 'صدای هشدار غیرفعال شد؛ اعلام گفتاری برقرار می‌ماند.'; });
+  volumeControl?.addEventListener('input', saveAudioSettings);
   const renderCurrent = rows => {
     const board = root.querySelector('.queue-current'); board.replaceChildren();
     if (!rows.length) { const empty = document.createElement('p'); empty.textContent = 'در انتظار فراخوان نوبت بعدی'; board.append(empty); }

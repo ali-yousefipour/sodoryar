@@ -20,6 +20,11 @@ $checks['same-file retry is tenant and dataset unique']=$migration!==false&&str_
 $checks['import transaction serializes tenant']=str_contains($source,'SELECT id FROM companies WHERE id=? FOR UPDATE')&&str_contains($source,'$db->beginTransaction()');
 $checks['freight tariff navigation is separate and scoped']=$index!==false&&str_contains($index,'تعرفه حمل‌ونقل بار درون‌شهری')&&str_contains($index,"rawurlencode(\$navDriverType)")&&str_contains($index,"'freight'")&&str_contains($index,"AND driver_type=? ORDER BY id DESC");
 $checks['invoice creation exposes explicit taxi and freight selection']=$index!==false&&str_contains($index,'id="invoiceDriverType" name="driver_type"')&&str_contains($index,'حمل‌ونقل بار درون‌شهری');
+$js=file_get_contents(dirname(__DIR__).'/public/assets/app.js');
+$checks['invoice type switch uses buttons and keeps the existing modal open']=$index!==false&&str_contains($index,'data-invoice-driver-type="taxi"')&&str_contains($index,'data-invoice-driver-type="freight"')&&str_contains($index,'id="invoiceWizard"');
+$checks['invoice catalog API validates and filters the selected activity type']=$index!==false&&str_contains($index,'$driverType=$_GET[\'driver_type\']??\'taxi\'')&&str_contains($index,'$quoteBranch,$driverType');
+$checks['invoice type switch refreshes service catalog without navigation']=$js!==false&&str_contains($js,'loadInvoiceCatalog')&&str_contains($js,"searchParams.set('driver_type',type)")&&!str_contains($js,'window.location.assign(target.href)');
+
 $checks['freight tariff history preserves selected driver type']=$index!==false&&str_contains($index,'page=service_rate_history&amp;id=')&&str_contains($index,'&amp;driver_type=<?=e($r[\'driver_type\']??\'taxi\')?>')&&str_contains($index,"freight_financial_ready()?',driver_type':'");
 $checks['private registry query is tenant scoped']=str_contains($source,'WHERE j.company_id=? ORDER BY j.id DESC');
 $checks['empty sample does not create records']=true;
