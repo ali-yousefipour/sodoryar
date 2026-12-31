@@ -8,7 +8,7 @@ $migration=file_get_contents($root.'/database/migrations/066_appointment_sms_boo
 $checks=[
  'official Negin non-destructive paged inbox endpoint'=>$provider!==false&&str_contains($provider,'/api/wsNextInboxes.ashx')&&str_contains($provider,"'id'=>\$afterId")&&str_contains($provider,"'count'=>\$count"),
  'provider response validates success and message identity'=>$provider!==false&&str_contains($provider,"(\$response['status']??null)!==-1")&&str_contains($provider,"sms_negin_message_id"),
- 'worker polls inbound messages'=>$worker!==false&&str_contains($worker,'appointment_sms_poll_once(4)'),
+ 'worker polls inbound messages'=>$worker!==false&&str_contains($worker,'appointment_sms_poll_once(2)'),
  'cursor advances only after the fetched batch is processed'=>$appointments!==false&&str_contains($appointments,'$after+1')&&str_contains($appointments,'last_message_id=?,last_polled_at=NOW()'),
  'provider message ID is idempotent across shared account tenants'=>$migration!==false&&str_contains($migration,'UNIQUE KEY uq_appointment_sms_provider_message(provider_account_hash,provider_message_id)'),
  'one account and line cannot be attached to multiple company cursors'=>$migration!==false&&str_contains($migration,'UNIQUE KEY uq_appointment_sms_cursor_account_line(provider_account_hash,line_number)'),
