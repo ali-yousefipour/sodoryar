@@ -69,6 +69,16 @@ def main():
                 region=page.locator('[data-appointment-live]')
                 assert region.locator('.table-wrap').evaluate('(el)=>el.scrollWidth<=el.clientWidth+1'), 'Mobile queue actions must not need horizontal scrolling'
         # Existing session-to-extension bridge; do not print the disposable bearer.
+        page.goto(f'{ORIGIN}/?page=sms_center&tab=inbox')
+        invalid=page.locator('section.card').filter(has=page.locator('h3')).filter(has_text='invalid')
+        expect(invalid).to_be_visible()
+        route=invalid.locator('select[name="route"]')
+        assert route.input_value()=='','Ambiguous incoming SMS must not default to a branch/service'
+        selected=route.locator('option:not([value=""])').first.get_attribute('value')
+        route.select_option(selected)
+        invalid.get_by_role('button',name='تأیید و صدور نوبت',exact=True).click()
+        expect(page.locator('section.card').filter(has=page.locator('h3')).filter(has_text='invalid')).to_contain_text('نوبت صادر شد')
+        page.goto(f'{ORIGIN}/?page=appointments&branch_id={branch}')
         auth=context.request.post(f'{ORIGIN}/?page=extension_api&op=web_session',headers={'Origin':'https://taxiranico.ir'}).json()
         assert 'token' in auth
         snapshot=context.request.post(f'{ORIGIN}/?page=extension_api&op=queue',data={'extensionToken':auth['token'],'branchId':branch}).json()
