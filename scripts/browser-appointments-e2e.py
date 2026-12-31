@@ -61,12 +61,13 @@ def main():
             assert 'CI synthetic visitor' in content and 'کاربر خدمت‌دهنده' in content
         for width in [390,1366]:
             page.set_viewport_size({'width':width,'height':844})
-            assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth+1')
+            page.evaluate("window.scrollTo({top:0,left:0,behavior:'instant'})")
+            page.screenshot(path=str(OUTPUT/f'appointments-{width}.png'),full_page=True)
+            overflow=page.evaluate("""() => [...document.querySelectorAll('.appointment-workspace, .appointment-workspace *')].map(el=>({tag:el.tagName,cls:el.className,left:el.getBoundingClientRect().left,right:el.getBoundingClientRect().right,width:el.getBoundingClientRect().width})).filter(r=>r.right>innerWidth+1||r.left< -1).slice(0,15)""")
+            assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth+1'), str(overflow)
             if width==390:
                 region=page.locator('[data-appointment-live]')
                 assert region.locator('.table-wrap').evaluate('(el)=>el.scrollWidth<=el.clientWidth+1'), 'Mobile queue actions must not need horizontal scrolling'
-            page.evaluate("window.scrollTo({top:0,left:0,behavior:'instant'})")
-            page.screenshot(path=str(OUTPUT/f'appointments-{width}.png'),full_page=True)
         # Existing session-to-extension bridge; do not print the disposable bearer.
         auth=context.request.post(f'{ORIGIN}/?page=extension_api&op=web_session',headers={'Origin':'https://taxiranico.ir'}).json()
         assert 'token' in auth
