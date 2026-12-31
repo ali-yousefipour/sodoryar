@@ -29,6 +29,11 @@ $smsAppointmentMigration=glob($root.'/database/migrations/066_appointment_sms_bo
 integration_assert(count($smsAppointmentMigration)===1,'Missing appointment SMS booking migration 066');
 apply_sql_fixture($smsAppointmentMigration[0]);
 integration_assert(appointment_ready()&&appointment_branch_ready()&&appointment_display_ready()&&appointment_sms_ready(),'Appointment schema readiness check failed');
+integration_assert(expenses_ready()&&expense_extensions_ready()&&expense_returns_ready(),'Expense schema not ready');
+integration_assert(count(array_filter(sodoryar_finance_schema_checks(),static fn($check)=>$check['installed']))===14,'Finance health did not detect all migrated expense stages');
+query("UPDATE users SET role='company_admin' WHERE company_id=? AND id=?",[$companyA,$userA]);
+$_SESSION['user']=['id'=>$userA,'company_id'=>$companyA,'full_name'=>'CI expense manager','role'=>'company_admin'];
+$branch=(int)query('SELECT id FROM branches WHERE company_id=? AND is_default=1',[$companyA])->fetchColumn();
 $displayCfg=query('SELECT display_theme,display_columns FROM appointment_branch_settings WHERE company_id=? AND branch_id=?',[$companyA,$branch])->fetch();
 query("UPDATE appointment_branch_settings SET display_theme='blue',display_columns=2,display_title='CI queue' WHERE company_id=? AND branch_id=?",[$companyA,$branch]);
 $displayCfg=query('SELECT display_theme,display_columns,display_title FROM appointment_branch_settings WHERE company_id=? AND branch_id=?',[$companyA,$branch])->fetch();
@@ -46,11 +51,7 @@ integration_assert(query("SELECT processing_status FROM appointment_sms_inbox WH
 $wrongLine=$smsMessage;$wrongLine['id']=900003;$wrongLine['line']='9830003301';
 integration_assert(!appointment_sms_ingest($companyA,hash('sha256','ci-sms-account'),'9830003300',$wrongLine),'SMS from another receiving line crossed tenant line scope');
 integration_assert(!appointment_sms_ingest($companyB,hash('sha256','ci-sms-account'),'9830003300',$smsMessage),'Shared provider message was accepted by a second tenant');
-integration_assert(expenses_ready()&&expense_extensions_ready()&&expense_returns_ready(),'Expense schema not ready');
-integration_assert(count(array_filter(sodoryar_finance_schema_checks(),static fn($check)=>$check['installed']))===14,'Finance health did not detect all migrated expense stages');
-query("UPDATE users SET role='company_admin' WHERE company_id=? AND id=?",[$companyA,$userA]);
-$_SESSION['user']=['id'=>$userA,'company_id'=>$companyA,'full_name'=>'CI expense manager','role'=>'company_admin'];
-$branch=(int)query('SELECT id FROM branches WHERE company_id=? AND is_default=1',[$companyA])->fetchColumn();
+
 $queueService=insert_fixture('INSERT INTO appointment_services(company_id,branch_id,title,queue_code,created_by) VALUES(?,?,?,?,?)',[$companyA,$branch,'CI queue service','CI',$userA]);
 $queueFirst=appointment_issue($companyA,$branch,$userA,$queueService);
 $queueSecond=appointment_issue($companyA,$branch,$userA,$queueService);
