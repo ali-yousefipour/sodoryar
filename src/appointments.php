@@ -42,7 +42,7 @@ function appointment_issue(int $tenant,int $branch,int $actor,int $service,array
         $day=(new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran')))->format('Y-m-d');
         query('INSERT INTO appointment_counters(company_id,branch_id,service_id,queue_date,last_number) VALUES(?,?,?,?,0) ON DUPLICATE KEY UPDATE last_number=last_number',[$tenant,$branch,$service,$day]);
         $counter=query('SELECT last_number FROM appointment_counters WHERE company_id=? AND branch_id=? AND service_id=? AND queue_date=? FOR UPDATE',[$tenant,$branch,$service,$day])->fetch();
-        $number=appointment_intake_ready()?(int)query('SELECT COALESCE(MAX(last_number),0) FROM appointment_counters WHERE company_id=? AND branch_id=? AND queue_date=?',[$tenant,$branch,$day])->fetchColumn()+1:(int)$counter['last_number']+1;
+        $number=appointment_intake_ready()?(int)query('SELECT last_number FROM appointment_counters WHERE company_id=? AND branch_id=? AND queue_date=? ORDER BY last_number DESC,service_id DESC LIMIT 1 FOR UPDATE',[$tenant,$branch,$day])->fetchColumn()+1:(int)$counter['last_number']+1;
         query('UPDATE appointment_counters SET last_number=? WHERE company_id=? AND branch_id=? AND service_id=? AND queue_date=?',[$number,$tenant,$branch,$service,$day]);
         $label=$svc['queue_code'].'-'.str_pad((string)$number,3,'0',STR_PAD_LEFT);
         query("INSERT INTO appointments(company_id,branch_id,service_id,queue_date,queue_number,status,created_by) VALUES(?,?,?,?,?,'waiting',?)",[$tenant,$branch,$service,$day,$label,$actor]);
