@@ -41,6 +41,11 @@ test('absent Persian voice never reports sound enabled or discards calls',async(
 });
 test('another pager device or browser tab prevents call playback',async()=>{
  for(const options of [{lease:false},{lock:false}]){
-  const h=harness(options);await flush();h.setEvents([call]);await h.timers[0]();h.elements['[data-queue-enable]'].click();if(options.lock===false){assert.equal(h.utterances.length,0);}else{h.utterances[0].onend();assert.equal(h.utterances.length,1);}assert.equal(JSON.parse(h.storage.get('sodoryar-pager-state-synthetic')).pending.length,1);
+  const h=harness(options);await flush();h.setEvents([call]);await h.timers[0]();h.elements['[data-queue-enable]'].click();if(options.lock===false){assert.equal(h.utterances.length,0);assert.equal(h.storage.has('sodoryar-pager-state-synthetic'),false);}else{h.utterances[0].onend();assert.equal(h.utterances.length,1);assert.equal(JSON.parse(h.storage.get('sodoryar-pager-state-synthetic')).pending.length,1);}
  }
+});
+test('a second tab cannot overwrite the active pager queue state',async()=>{
+ const state=JSON.stringify({last:11,pending:[call]});
+ const h=harness({lock:false,stored:state});await flush();h.setEvents([{...call,id:12}]);await h.timers[0]();
+ assert.equal(h.storage.get('sodoryar-pager-state-synthetic'),state);
 });
