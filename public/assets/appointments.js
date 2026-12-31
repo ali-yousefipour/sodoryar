@@ -87,6 +87,7 @@
     });
   };
   const poll = async () => {
+    if (pager && !tabOwnsPager) return;
     if (busy) return; busy = true;
     try {
       const response = await fetch(`?page=queue_events&token=${encodeURIComponent(token)}&after=${last}`, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
@@ -113,12 +114,13 @@
       leaseActive = true; drain();
     } catch { leaseActive = false; status.textContent = 'ارتباط پیجر با شعبه قطع است؛ فراخوان‌های معوق حفظ شده‌اند.'; }
   };
-  save(); loadVoices();
+  if (!pager) save();
+  loadVoices();
   if ('speechSynthesis' in window) window.speechSynthesis.addEventListener('voiceschanged', loadVoices);
   if (pager && navigator.locks) {
     navigator.locks.request(`sodoryar-pager-${token}`, { ifAvailable: true }, lock => {
       if (!lock) { status.textContent = 'این پیجر در تب دیگری باز است؛ فقط یک تب صدا پخش می‌کند.'; return; }
-      tabOwnsPager = true; heartbeat().then(poll); return new Promise(() => {});
+      tabOwnsPager = true; save(); heartbeat().then(poll); return new Promise(() => {});
     }).catch(() => { audio.textContent = 'قفل پیجر در این مرورگر در دسترس نیست؛ مرورگر را به‌روزرسانی کنید.'; });
   } else if (pager) { audio.textContent = 'برای جلوگیری از پخش تکراری، پیجر به مرورگر دارای Web Locks مانند Chrome به‌روز نیاز دارد.'; }
   heartbeat().then(poll); window.setInterval(poll, 5000); window.setInterval(heartbeat, 15000);
