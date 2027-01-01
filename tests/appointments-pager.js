@@ -27,7 +27,7 @@ test('call received before audio activation remains queued and is acknowledged o
  const h=harness();await flush();h.setEvents([call]);await h.timers[0]();
  assert.equal(h.utterances.length,0);assert.equal(JSON.parse(h.storage.get('sodoryar-pager-state-synthetic')).pending.length,1);
  h.elements['[data-queue-enable]'].click();assert.equal(h.utterances.length,1);h.utterances[0].onend();
- assert.equal(h.utterances.length,2);assert.match(h.utterances[1].text,/A 001/);assert.match(h.utterances[1].text,/باجه 2/);
+ assert.equal(h.utterances.length,2);assert.match(h.utterances[1].text,/شماره نوبت 1/);assert.match(h.utterances[1].text,/باجه 2/);
  assert.equal(JSON.parse(h.storage.get('sodoryar-pager-state-synthetic')).pending.length,1);
  h.utterances[1].onend();assert.equal(JSON.parse(h.storage.get('sodoryar-pager-state-synthetic')).pending.length,0);
  await h.timers[0]();assert.equal(h.utterances.length,2);

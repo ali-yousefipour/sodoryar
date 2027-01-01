@@ -36,6 +36,7 @@
 })();
 (() => {
   'use strict';
+  const displayNumber=value=>{const m=String(value).match(/(?:^|[-_])([0-9]+)$/);return m?Number(m[1]).toLocaleString('fa-IR',{useGrouping:false}):value;};
   const region=document.querySelector('[data-appointment-live]');if(!region)return;
   const status=document.querySelector('[data-appointment-live-status]');let busy=false;
   const element=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
@@ -52,7 +53,7 @@
       for(const text of ['نوبت','مراجعه‌کننده','خدمت / روش صدور','وضعیت','اقدام'])heading.append(element('th',text));head.append(heading);table.append(head,body);wrap.append(table);
       for(const row of data.rows||[]){
         const tr=element('tr');
-        for(const text of [row.queue_number,row.visitor_name||'مراجعه‌کننده ناشناس',`${row.service_title} · ${row.source==='sms'?'پیامکی':'اپراتور'}`,{waiting:'در انتظار',called:'فراخوان‌شده',serving:'در حال خدمت'}[row.status]])tr.append(element('td',text));
+        for(const text of [displayNumber(row.queue_number),row.visitor_name||'مراجعه‌کننده ناشناس',`${row.service_title} · ${row.source==='sms'?'پیامکی':'اپراتور'}`,{waiting:'در انتظار',called:'فراخوان‌شده',serving:'در حال خدمت'}[row.status]])tr.append(element('td',text));
         const cell=element('td'),form=element('form');form.method='post';
         for(const [name,value] of Object.entries({csrf:region.dataset.csrf,branch_id:region.dataset.branch,action:'appointment_action',appointment_id:row.id,request_key:crypto.randomUUID().replaceAll('-','')})){const input=element('input');input.type='hidden';input.name=name;input.value=String(value);form.append(input);}
         const label=element('label','باجه'),booth=element('input');booth.name='booth';booth.value=row.booth||data.booth;booth.required=true;booth.maxLength=40;label.append(booth);form.append(label);
