@@ -28,7 +28,12 @@
     const Context=window.AudioContext||window.webkitAudioContext;
     const context=new Context(),cache=new Map();let source=null,cancel=null;
     const load=clip=>{
-      if(!cache.has(clip))cache.set(clip,fetch(`assets/queue-audio/${clip}.wav`,{credentials:'same-origin'}).then(r=>{if(!r.ok)throw new Error('audio');return r.arrayBuffer();}).then(b=>context.decodeAudioData(b)).catch(e=>{cache.delete(clip);throw e;}));
+      if(!cache.has(clip)){
+        const controller=typeof AbortController==='function'?new AbortController():null;let timer;
+        const timeout=new Promise((resolve,reject)=>{timer=setTimeout(()=>{if(controller)controller.abort();reject(new Error('بارگیری صوت طول کشید؛ اتصال را بررسی و دوباره تلاش کنید.'));},15000);});
+        const request=fetch(`assets/queue-audio/${clip}.wav`,{credentials:'same-origin',...(controller?{signal:controller.signal}:{})}).then(r=>{if(!r.ok)throw new Error('audio');return r.arrayBuffer();}).then(b=>context.decodeAudioData(b));
+        cache.set(clip,Promise.race([request,timeout]).finally(()=>clearTimeout(timer)).catch(e=>{cache.delete(clip);throw e;}));
+      }
       return cache.get(clip);
     };
     const play=async clips=>{
