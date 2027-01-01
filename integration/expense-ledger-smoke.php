@@ -775,6 +775,12 @@ $_SESSION['user']=['id'=>$managerA,'company_id'=>$companyA,'full_name'=>'CI mana
 $targetOnly=insert_fixture('INSERT INTO services(company_id,branch_id,title,price) VALUES(?,?,?,?)',[$companyA,$secondBranch,'Target only',123]);
 query('UPDATE services SET catalog_key=? WHERE id=?',[$targetOnly,$targetOnly]);
 register_initial_service_rate($companyA,$targetOnly,$managerA,'Target only',123);
+$freightSource=insert_fixture("INSERT INTO services(company_id,branch_id,driver_type,title,price) VALUES(?,?,'freight','CI freight source',321)",[$companyA,$rootBranch]);
+query('UPDATE services SET catalog_key=? WHERE id=?',[$freightSource,$freightSource]);
+register_initial_service_rate($companyA,$freightSource,$managerA,'CI freight source',321);
+$freightTarget=insert_fixture("INSERT INTO services(company_id,branch_id,driver_type,title,price) VALUES(?,?,'freight','CI freight target',654)",[$companyA,$secondBranch]);
+query('UPDATE services SET catalog_key=? WHERE id=?',[$freightTarget,$freightTarget]);
+register_initial_service_rate($companyA,$freightTarget,$managerA,'CI freight target',654);
 db()->beginTransaction();
 try{
     update_service_with_rates($companyA,$tariffService,'CI Branch Source',900,1,'','CI source tariff change',$managerA,$rootBranch);
@@ -789,4 +795,13 @@ integration_assert((int)$copiedFuture[0]['price']===900,'Obsolete destination fu
 integration_assert((int)query('SELECT is_active FROM services WHERE id=?',[$targetOnly])->fetchColumn()===0,'Target-only service stayed active after replacement');
 integration_assert(effective_service_rows($companyA,date('Y-m-d'),[$tariffService],$secondBranch)===[],'Another branch service ID was accepted for invoice pricing');
 integration_assert(effective_service_rows($companyB,date('Y-m-d'),[$clonedService],$secondBranch)===[],'Cross-tenant service leaked into branch quotation');
+integration_assert((int)query('SELECT is_active FROM services WHERE id=?',[$freightTarget])->fetchColumn()===1,'Taxi copy deactivated freight catalog');
+integration_assert((int)effective_service_rows($companyA,date('Y-m-d'),[$freightTarget],$secondBranch,'freight')[0]['price']===654,'Taxi copy changed freight price');
+db()->beginTransaction();
+try{$freightCopied=copy_branch_service_rates($companyA,$rootBranch,$secondBranch,$managerA,'freight');db()->commit();}catch(Throwable $ex){db()->rollBack();throw $ex;}
+integration_assert($freightCopied===1,'Freight copy mixed service catalogs');
+integration_assert((int)effective_service_rows($companyA,date('Y-m-d'),[$clonedService],$secondBranch)[0]['price']===900,'Freight copy changed taxi price');
+integration_assert((int)query('SELECT is_active FROM services WHERE id=?',[$clonedService])->fetchColumn()===1,'Freight copy deactivated taxi catalog');
+$freightClone=query("SELECT id FROM services WHERE company_id=? AND branch_id=? AND catalog_key=? AND driver_type='freight'",[$companyA,$secondBranch,$freightSource])->fetchColumn();
+integration_assert($freightClone&&(int)effective_service_rows($companyA,date('Y-m-d'),[(int)$freightClone],$secondBranch,'freight')[0]['price']===321,'Freight copy lost catalog classification or rate');
 echo "PASS: branch catalog migration, preserved history, current tariff copy, replacement and tenant isolation.\n";
