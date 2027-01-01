@@ -2,6 +2,7 @@
 import concurrent.futures
 import hashlib
 import json
+import time
 from pathlib import Path
 import urllib.request
 
@@ -15,13 +16,18 @@ def main():
         name,expected=item
         if '/' in name or not name.endswith('.wav'):
             return False
-        try:
-            request=urllib.request.Request('https://taxiranico.ir/assets/queue-audio/'+name+'?sha='+expected,headers={'Cache-Control':'no-cache'})
-            with urllib.request.build_opener(NoRedirect()).open(request,timeout=15) as response:
-                data=response.read(250001)
-                return len(data)<=250000 and hashlib.sha256(data).hexdigest()==expected
-        except Exception:
-            return False
+        # A transient HTTPS read failure must not trigger an unnecessary full FTP mirror.
+        for attempt in range(3):
+            try:
+                request=urllib.request.Request('https://taxiranico.ir/assets/queue-audio/'+name+'?sha='+expected,headers={'Cache-Control':'no-cache'})
+                with urllib.request.build_opener(NoRedirect()).open(request,timeout=15) as response:
+                    data=response.read(250001)
+                    # A real content mismatch is never retried into a pass.
+                    return len(data)<=250000 and hashlib.sha256(data).hexdigest()==expected
+            except Exception:
+                if attempt<2:
+                    time.sleep(attempt+1)
+        return False
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         results=list(pool.map(verify,manifest.items()))
     print('Verified hosted queue recordings: %d/%d'%(sum(results),len(results)))
