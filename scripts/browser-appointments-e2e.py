@@ -70,7 +70,7 @@ def main():
         assert all(set(r)<={'number','booth','status','service','person','operator'} for r in named['current'])
         pager.reload()
         expect(pager.locator('.queue-person')).to_contain_text('CI synthetic visitor Queue QA')
-        expect(pager.locator('.queue-booth')).to_contain_text('(')
+        expect(pager.locator('.queue-ticket').filter(has_text='CI synthetic visitor Queue QA').locator('.queue-booth')).to_contain_text('(')
         assert 'QAE-' not in pager.locator('.queue-current').inner_text()
         expect(pager.locator('.queue-guide')).to_contain_text('چگونه نوبت بگیریم')
 
