@@ -4,12 +4,13 @@
   if (!root) return;
   const token = root.dataset.queueToken;
   const pager = root.dataset.queueMode === 'pager';
+  const recorded = pager && root.dataset.queueAudioMode === 'recorded';
+  const recordedPlayer = recorded && window.SodoryarQueueAudio ? window.SodoryarQueueAudio.create() : null;
   const status = root.querySelector('[data-queue-connection]');
   const audio = root.querySelector('[data-queue-audio]');
   const enable = root.querySelector('[data-queue-enable]');
   const latest = root.querySelector('[data-queue-latest]');
   const voiceSelect = root.querySelector('[data-queue-voice]');
-  const chime = root.querySelector('[data-queue-chime]');
   const pendingLabel = root.querySelector('[data-queue-pending]');
   const retry = root.querySelector('[data-queue-retry]');
   const storageKey = `sodoryar-${pager ? 'pager' : 'display'}-state-${token}`;
@@ -29,6 +30,9 @@
     retry.hidden = !pager || pending.length === 0;
   };
   const loadVoices = () => {
+    if (recorded) {
+      voiceSelect.replaceChildren();const option=document.createElement('option');option.value='recorded';option.textContent='بستهٔ صوت فارسی شعبه (بدون نیاز به گفتار مرورگر)';voiceSelect.append(option);voiceSelect.disabled=true;return;
+    }
     if (!pager || !('speechSynthesis' in window)) return;
     const selected = voiceSelect.value;
     voices = window.speechSynthesis.getVoices().filter(v => /^fa(?:-|_|$)/i.test(v.lang));
@@ -40,42 +44,44 @@
   };
   const digits = value => String(value).replace(/[۰-۹]/g, c => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[٠-٩]/g, c => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)));
   const announcement = event => `شماره نوبت ${digits(event.number).replace(/[-_]/g, ' ')}، لطفاً به باجه ${digits(event.booth || '')} مراجعه کنید.`;
+  const playRecording = (event, done) => {
+    if(!recordedPlayer){soundReady=false;enable.disabled=false;audio.textContent='بستهٔ صوت بارگیری نشد؛ صفحه را تازه‌سازی و اتصال فایل‌های صوت را بررسی کنید.';return;}
+    speaking=true;
+    const failed=error=>{speaking=false;soundReady=false;enable.disabled=false;audio.textContent=`${error.message || 'پخش صدا انجام نشد.'} فراخوان حذف نشده است.`;};
+    try{(event?recordedPlayer.announce(event):recordedPlayer.test()).then(()=>{speaking=false;done();}).catch(failed);}catch(error){failed(error);}
+  };
   const speak = (text, done) => {
     const voice = voices[Number(voiceSelect.value)];
     if (!voice || voiceSelect.value === '') { soundReady = false; audio.textContent = 'ابتدا یک صدای فارسی انتخاب و آزمون صدا را اجرا کنید.'; return; }
     speaking = true;
+    activeUtterance = new SpeechSynthesisUtterance(text); activeUtterance.voice = voice; activeUtterance.lang = voice.lang; activeUtterance.rate = 0.9;
     let finished = false;
     const finish = success => {
       if (finished) return; finished = true; clearTimeout(watchdog); speaking = false; activeUtterance = null;
       if (!success) { soundReady = false; audio.textContent = 'پخش صدا کامل نشد؛ فراخوان حذف نشده است. بلندگو و صدای سیستم را بررسی و آزمون صدا را تکرار کنید.'; enable.disabled = false; return; }
       done();
     };
-    const announce = () => {
-      if (finished) return;
-      activeUtterance = new SpeechSynthesisUtterance(text); activeUtterance.voice = voice; activeUtterance.lang = voice.lang; activeUtterance.rate = 0.9;
-      activeUtterance.onend = () => finish(true);
-      activeUtterance.onerror = () => finish(false);
-      watchdog = window.setTimeout(() => { finish(false); window.speechSynthesis.cancel(); }, 30000);
-      try { window.speechSynthesis.resume(); window.speechSynthesis.speak(activeUtterance); } catch { finish(false); }
-    };
-    if (chime) {
-      try { chime.pause(); chime.currentTime = 0; const play = chime.play(); if (play && typeof play.catch === 'function') play.catch(() => {}); }
-      catch { /* Speech synthesis remains the fallback. */ }
-      announce();
-    } else announce();
+    activeUtterance.onend = () => finish(true);
+    activeUtterance.onerror = () => finish(false);
+    watchdog = window.setTimeout(() => { finish(false); window.speechSynthesis.cancel(); }, 30000);
+    try { window.speechSynthesis.resume(); window.speechSynthesis.speak(activeUtterance); } catch { finish(false); }
   };
   const drain = () => {
     if (!pager || !tabOwnsPager || !soundReady || !leaseActive || speaking || !pending.length) return;
     const event = pending[0];
     latest.textContent = `در حال فراخوان: ${event.number}، باجه ${event.booth || 'نامشخص'}`;
-    speak(announcement(event), () => {
+    const completed = () => {
       pending = pending.filter(item => item.id !== event.id); save(); audio.textContent = 'صدا فعال است؛ فراخوان با موفقیت پخش شد.'; drain();
-    });
+    };
+    if(recorded)playRecording(event,completed);else speak(announcement(event),completed);
   };
   if (!pager) { root.querySelector('[data-queue-sound-controls]').hidden = true; }
   enable.addEventListener('click', () => {
     if (speaking) return;
     if (!tabOwnsPager) { audio.textContent = 'پیجر در تب دیگری فعال است یا قفل مرورگر در دسترس نیست؛ فقط یک تب پیجر باز نگه دارید.'; return; }
+    if(recorded){
+      enable.disabled=true;playRecording(null,()=>{soundReady=true;enable.disabled=false;enable.textContent='آزمون دوباره صدا';audio.textContent='صوت ضبط‌شده فعال است؛ این صفحه را روی دستگاه پیجر باز نگه دارید.';drain();});return;
+    }
     if (!('speechSynthesis' in window)) { audio.textContent = 'این مرورگر گفتار را پشتیبانی نمی‌کند؛ از مرورگر دارای گفتار فارسی استفاده کنید.'; return; }
     loadVoices();
     if (!voices.length) return;
@@ -91,7 +97,7 @@
     if (!rows.length) { const empty = document.createElement('p'); empty.textContent = 'در انتظار فراخوان نوبت بعدی'; board.append(empty); }
     rows.forEach(row => {
       const card = document.createElement('article');
-      [row.number, ...(root.dataset.showService === '1' ? [row.service] : []), ...(root.dataset.showBooth === '1' ? [`باجه ${row.booth || '—'}`] : []), row.status === 'serving' ? 'در حال خدمت' : 'لطفاً مراجعه کنید'].forEach((value, i) => { const el = document.createElement(i === 0 ? 'strong' : 'span'); el.textContent = value; card.append(el); });
+      [row.number, ...(root.dataset.showService === '1' ? [row.service] : []), ...(root.dataset.showBooth === '1' ? [`باجه ${row.booth || '—'}`] : []), row.status === 'serving' ? 'در حال خدمت' : (row.status === 'completed' ? 'خدمت پایان یافت' : (row.status === 'no_show' ? 'عدم حضور' : 'لطفاً مراجعه کنید'))].forEach((value, i) => { const el = document.createElement(i === 0 ? 'strong' : 'span'); el.textContent = value; card.append(el); });
       board.append(card);
     });
   };

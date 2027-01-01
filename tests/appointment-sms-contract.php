@@ -24,3 +24,5 @@ $checks=[
 $checks['Negin advanced inbox uses documented HTTP request headers']=$provider!==false&&str_contains($provider,"'method'=>'POST'")&&str_contains($provider,'Content-Type: application/json\\r\\nAccept: application/json\\r\\n')&&!str_contains($provider,'application/json\\\\r\\\\n');
 $failed=[];foreach($checks as $name=>$ok){echo ($ok?'PASS':'FAIL')." $name\n";if(!$ok)$failed[]=$name;}
 exit($failed?1:0);
+
+if(!str_contains(file_get_contents(__DIR__.'/../src/appointments.php'),"config('APPOINTMENT_SMS_REPLIES_ENABLED','0')"))throw new RuntimeException('SMS replies must require separate opt-in');
