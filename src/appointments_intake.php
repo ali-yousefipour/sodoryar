@@ -92,6 +92,7 @@ function appointment_settings_save(int $tenant,int $branch,array $input): void {
     $theme=(string)($input['display_theme']??'teal');$audio=(string)($input['audio_mode']??'recorded');$count=(int)($input['display_count']??6);
     if($title===''||mb_strlen($title)>120||mb_strlen($message)>240||!in_array($theme,['teal','navy','light','dark','blue'],true)||!in_array($audio,['recorded','speech'],true)||$count<1||$count>12)throw new RuntimeException('تنظیمات نمایشگر معتبر نیست.');
     query('UPDATE appointment_branch_settings SET display_title=?,display_message=?,display_theme=?,display_count=?,audio_mode=? WHERE company_id=? AND branch_id=?',[$title,$message,$theme,$count,$audio,$tenant,$branch]);
+    if(appointment_public_names_ready())query('UPDATE appointment_branch_settings SET display_show_person=? WHERE company_id=? AND branch_id=?',[isset($input['display_show_person'])?1:0,$tenant,$branch]);
     audit('appointment.settings',json_encode(['branch_id'=>$branch],JSON_THROW_ON_ERROR),$tenant);
 }
 function appointment_command(int $tenant,int $branch,int $actor,array $input): array {
@@ -123,4 +124,21 @@ function appointment_command(int $tenant,int $branch,int $actor,array $input): a
         query('UPDATE appointment_action_requests SET appointment_id=? WHERE company_id=? AND branch_id=? AND actor_id=? AND request_key=?',[$result['id'],$tenant,$branch,$actor,$key]);
         db()->commit();return $result;
     }catch(Throwable $e){if(db()->inTransaction())db()->rollBack();throw $e;}
+}
+
+function appointment_public_names_ready(): bool {
+    static $ready=null;
+    if($ready===null)$ready=(bool)query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='appointment_branch_settings' AND COLUMN_NAME='display_show_person'")->fetchColumn();
+    return $ready;
+}
+function appointment_display_people(array $rows,int $company,int $branch): array {
+    $show=appointment_public_names_ready()&&(int)query('SELECT display_show_person FROM appointment_branch_settings WHERE company_id=? AND branch_id=?',[$company,$branch])->fetchColumn()===1;
+    foreach($rows as &$row){
+        if($show&&appointment_intake_ready()){
+            $person=query('SELECT v.first_name,v.last_name FROM appointments a JOIN appointment_visitors v ON v.id=a.visitor_id AND v.company_id=a.company_id AND v.branch_id=a.branch_id WHERE a.company_id=? AND a.branch_id=? AND a.id=?',[$company,$branch,(int)$row['id']])->fetch();
+            if($person){$name=trim($person['first_name'].' '.$person['last_name']);if($name!==''&&$name!=='مراجعه‌کننده')$row['person']=$name;}
+        }
+        unset($row['id']);
+    }unset($row);
+    return $rows;
 }

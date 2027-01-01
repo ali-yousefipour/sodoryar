@@ -1049,3 +1049,9 @@ CREATE TABLE IF NOT EXISTS appointment_sms_routes (
 ALTER TABLE appointment_branch_settings MODIFY COLUMN display_theme ENUM('dark','blue','light','teal','navy') NOT NULL DEFAULT 'dark';
 INSERT IGNORE INTO appointment_sms_routes(company_id,branch_id,service_id,sms_code,actor_id,is_active) SELECT company_id,branch_id,id,sms_code,created_by,is_active FROM appointment_services WHERE sms_enabled=1 AND sms_code IS NOT NULL;
 INSERT IGNORE INTO sms_inbox_messages(company_id,provider_message_id,sender,recipient,message_text,received_at,branch_id,appointment_id,status,status_reason,processed_at) SELECT company_id,CAST(provider_message_id AS CHAR),LEFT(sender_mobile,11),LEFT(line_number,24),LEFT(message_text,1600),CAST(received_at AS CHAR),branch_id,appointment_id,IF(processing_status='booked','issued','review'),'انتقال از صندوق قبلی؛ بازبینی بدون ارسال مجدد',processed_at FROM appointment_sms_inbox;
+
+-- 068: Explicit per-branch opt-in for visitor names on the public display.
+SET @appt068_sql=IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='appointment_branch_settings' AND COLUMN_NAME='display_show_person'),'SELECT 1','ALTER TABLE appointment_branch_settings ADD COLUMN display_show_person TINYINT(1) NOT NULL DEFAULT 0');
+PREPARE appt068_stmt FROM @appt068_sql;
+EXECUTE appt068_stmt;
+DEALLOCATE PREPARE appt068_stmt;

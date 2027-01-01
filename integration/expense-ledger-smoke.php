@@ -31,6 +31,7 @@ integration_assert(count($smsAppointmentMigration)===1,'Missing appointment SMS 
 apply_sql_fixture($smsAppointmentMigration[0]);
 integration_assert(appointment_ready()&&appointment_branch_ready()&&appointment_display_ready()&&appointment_sms_ready(),'Appointment schema readiness check failed');
 apply_sql_fixture($root.'/database/migrations/067_appointment_intake.sql');
+apply_sql_fixture($root.'/database/migrations/068_appointment_public_names.sql');
 apply_sql_fixture($root.'/database/migrations/067_appointment_intake.sql');
 
 integration_assert(expenses_ready()&&expense_extensions_ready()&&expense_returns_ready(),'Expense schema not ready');
@@ -851,3 +852,15 @@ integration_assert((int)query('SELECT is_active FROM services WHERE id=?',[$clon
 $freightClone=query("SELECT id FROM services WHERE company_id=? AND branch_id=? AND catalog_key=? AND driver_type='freight'",[$companyA,$secondBranch,$freightSource])->fetchColumn();
 integration_assert($freightClone&&(int)effective_service_rows($companyA,date('Y-m-d'),[(int)$freightClone],$secondBranch,'freight')[0]['price']===321,'Freight copy lost catalog classification or rate');
 echo "PASS: branch catalog migration, preserved history, current tariff copy, replacement and tenant isolation.\n";
+
+$displayVisitor=insert_fixture("INSERT INTO appointment_visitors(company_id,branch_id,first_name,last_name) VALUES(?,?,'CI public','Visitor')",[$companyA,$branch]);
+query('UPDATE appointments SET visitor_id=? WHERE id=? AND company_id=? AND branch_id=?',[$displayVisitor,$queueFirst['id'],$companyA,$branch]);
+$displayInput=[['id'=>$queueFirst['id'],'number'=>'CI-1']];
+$private=appointment_display_people($displayInput,$companyA,$branch);
+integration_assert(!isset($private[0]['person'])&&!isset($private[0]['id']),'Public names must default off and hide IDs');
+query('UPDATE appointment_branch_settings SET display_show_person=1 WHERE company_id=? AND branch_id=?',[$companyA,$branch]);
+$shown=appointment_display_people($displayInput,$companyA,$branch);
+integration_assert(($shown[0]['person']??'')==='CI public Visitor','Explicit branch name opt-in did not work');
+$foreignNames=appointment_display_people($displayInput,$companyB,$branch);
+integration_assert(!isset($foreignNames[0]['person']),'Cross-company public name disclosure');
+echo "PASS: public visitor names require branch opt-in and preserve tenant scope.\n";
