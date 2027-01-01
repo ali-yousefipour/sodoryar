@@ -21,7 +21,7 @@ $checks=[
  'public polling supports multiple display and pager tabs'=>$module!==false&&str_contains($module,"appointment_poll_count']??0)>=120")&&str_contains($module,'session_write_close();'),
  'pager JS CSS and WAV are verified on production host'=>$workflow!==false&&str_contains($workflow,'appointments.css appointments.js pager-chime.wav'),
  'hosted pager sound is a valid WAV file'=>is_string($chime)&&strlen($chime)>=44&&substr($chime,0,4)==='RIFF'&&substr($chime,8,4)==='WAVE',
- 'public pager loads hosted chime before Persian voice'=>$module!==false&&str_contains($module,'data-queue-chime')&&str_contains($module,'assets/pager-chime.wav')&&$js!==false&&str_contains($js,'const chime = root.querySelector')&&str_contains($js,'chime.play()'),
+ 'public pager uses owner recordings without a system voice'=>$module!==false&&str_contains($module,'data-queue-audio-mode=')&&str_contains($module,'assets/queue-recorded.js')&&$js!==false&&str_contains($js,'recordedPlayer.announce(event)')&&str_contains($js,'if(recorded)playRecording(event,completed)'),
  'SMS booking uses the existing appointment queue and durable inbox'=>$module!==false&&str_contains($module,'appointment_sms_ingest')&&str_contains($module,'INSERT INTO appointments')&&str_contains($module,'appointment_sms_inbox'),
  'branch-scoped display design migration'=>$designMigration!==false&&str_contains($designMigration,'display_theme')&&str_contains($designMigration,'display_columns'),
  'display settings are admin-only and validated'=>$module!==false&&str_contains($module,"if(\$action==='appointment_display_settings')")&&str_contains($module,"in_array(\$theme,['dark','light','blue'],true)"),

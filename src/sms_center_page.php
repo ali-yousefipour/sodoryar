@@ -1,8 +1,10 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/sms_inbox_page.php';
 function sms_center_post(string $action):never {
     $company=tenant_id();$actor=(int)user()['id'];
     if(!sms_queue_ready())throw new RuntimeException('ابتدا مهاجرت ۰۴۰ را اجرا کنید.');
+    if(str_starts_with($action,'inbox_')&&sms_inbox_post($company,$action)){header('Location: ?page=sms_center&tab=inbox');exit;}
     if($action==='save_reminder'){sms_reminder_save($company,$actor,$_POST);header('Location: ?page=sms_center&tab=reminders');exit;}
     if($action==='disable_reminder'){sms_reminder_disable($company,(int)($_POST['rule_id']??0));header('Location: ?page=sms_center&tab=reminders');exit;}
     if($action==='preview'){
@@ -165,9 +167,10 @@ function render_sms_center(int $company):void {
         if(can('sms.reports.view')||can('sms.send'))echo '<a class="sy-sms-nav__link" href="?page=sms_reports">گزارش‌ها</a>';
         if(can('sms.reminders.manage')&&can('customers.view'))echo $smsTabLink('یادآوری خودکار','reminders');
         if(can('sms.settings.view'))echo '<a class="sy-sms-nav__link" href="?page=sms_settings">تنظیمات حساب</a>';
-        if(can('sms.settings.manage'))echo $smsTabLink('ارسال آزمایشی','test');
+        if(can('sms.settings.manage'))echo $smsTabLink('صندوق ورودی','inbox').$smsTabLink('ارسال آزمایشی','test');
         echo '</div></div></nav>';
-        if($tab==='reminders'){render_sms_reminders($company);}
+        if($tab==='inbox'){render_sms_inbox($company);}
+        elseif($tab==='reminders'){render_sms_reminders($company);}
         elseif(can('sms.settings.manage')&&$tab==='test'){
             echo '<section class="card"><h2>ارسال پیامک آزمایشی</h2><form method="post" class="form-grid">'.csrf_field().'<input type="hidden" name="action" value="preview"><input type="hidden" name="kind" value="test"><label>شماره همراه آزمایشی<input name="numbers" required inputmode="tel" autocomplete="off" dir="ltr" value="'.e($draftValue('numbers')).'"></label><div class="wide"><button>پیش‌نمایش پیامک آزمایشی</button></div></form></section>';
         }elseif(can('sms.send')&&(in_array($tab,['normal','excel'],true)||(can('customers.view')&&in_array($tab,['taxi_license','operation_license','insurance','inspection'],true)))){

@@ -50,6 +50,10 @@
 <s:element minOccurs="1" maxOccurs="1" name="pCredit" type="s:long"/>
 <s:element minOccurs="1" maxOccurs="1" name="pEndDate" type="s:dateTime"/>
 </s:sequence></s:complexType></s:element>
+<s:element name="GetReceivedSms"><s:complexType><s:sequence><s:element minOccurs="0" name="pUsername" type="s:string"/><s:element minOccurs="0" name="pPassword" type="s:string"/></s:sequence></s:complexType></s:element>
+<s:element name="GetReceivedSmsResponse"><s:complexType><s:sequence><s:element name="GetReceivedSmsResult" type="s:long"/><s:element minOccurs="0" name="pResult" type="tns:ArrayOfInboxModel"/></s:sequence></s:complexType></s:element>
+<s:complexType name="ArrayOfInboxModel"><s:sequence><s:element minOccurs="0" maxOccurs="unbounded" name="InboxModel" type="tns:InboxModel" nillable="true"/></s:sequence></s:complexType>
+<s:complexType name="InboxModel"><s:sequence><s:element name="id" type="s:long"/><s:element minOccurs="0" name="date" type="s:string"/><s:element minOccurs="0" name="message" type="s:string"/><s:element minOccurs="0" name="mobile" type="s:string"/><s:element minOccurs="0" name="line" type="s:string"/></s:sequence></s:complexType>
 </s:schema>
 </wsdl:types>
 <wsdl:message name="SendSmsSoapIn"><wsdl:part name="parameters" element="tns:SendSms"/></wsdl:message>
@@ -60,7 +64,9 @@
 <wsdl:message name="GetCreditSoapOut"><wsdl:part name="parameters" element="tns:GetCreditResponse"/></wsdl:message>
 <wsdl:message name="GetInfoSoapIn"><wsdl:part name="parameters" element="tns:GetInfo"/></wsdl:message>
 <wsdl:message name="GetInfoSoapOut"><wsdl:part name="parameters" element="tns:GetInfoResponse"/></wsdl:message>
-<wsdl:portType name="AlmasSmsSoap">
+<wsdl:message name="GetReceivedSmsSoapIn"><wsdl:part name="parameters" element="tns:GetReceivedSms"/></wsdl:message>
+<wsdl:message name="GetReceivedSmsSoapOut"><wsdl:part name="parameters" element="tns:GetReceivedSmsResponse"/></wsdl:message>
+<wsdl:portType name="AlmasSmsSoap"><wsdl:operation name="GetReceivedSms"><wsdl:input message="tns:GetReceivedSmsSoapIn"/><wsdl:output message="tns:GetReceivedSmsSoapOut"/></wsdl:operation>
 <wsdl:operation name="SendSms"><wsdl:input message="tns:SendSmsSoapIn"/><wsdl:output message="tns:SendSmsSoapOut"/></wsdl:operation>
 <wsdl:operation name="GetMessageStatus"><wsdl:input message="tns:GetMessageStatusSoapIn"/><wsdl:output message="tns:GetMessageStatusSoapOut"/></wsdl:operation>
 <wsdl:operation name="GetCredit"><wsdl:input message="tns:GetCreditSoapIn"/><wsdl:output message="tns:GetCreditSoapOut"/></wsdl:operation>
@@ -68,6 +74,7 @@
 </wsdl:portType>
 <wsdl:binding name="AlmasSmsSoap" type="tns:AlmasSmsSoap">
 <soap:binding transport="http://schemas.xmlsoap.org/soap/http"/>
+<wsdl:operation name="GetReceivedSms"><soap:operation soapAction="http://www.neginalmas.ir/GetReceivedSms" style="document"/><wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output></wsdl:operation>
 <wsdl:operation name="SendSms"><soap:operation soapAction="http://www.neginalmas.ir/SendSms" style="document"/><wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output></wsdl:operation>
 <wsdl:operation name="GetMessageStatus"><soap:operation soapAction="http://www.neginalmas.ir/GetMessageStatus" style="document"/><wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output></wsdl:operation>
 <wsdl:operation name="GetCredit"><soap:operation soapAction="http://www.neginalmas.ir/GetCredit" style="document"/><wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output></wsdl:operation>

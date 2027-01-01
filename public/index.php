@@ -106,7 +106,7 @@ function admin_password_reset_dialog(string $dialogId,int $target,string $name,?
 </form></dialog>
 <?php }
 $page = (string) ($_GET['page'] ?? 'dashboard');
-$valid = ['extension_api','registry_reference','freight_registry','correspondence','sms_center','sms_reports','sms_settings','registry_import','expense_reports','expense_attachment','expenses','branches','branch_users','bank_accounts','login','logout','dashboard','companies','users','roles','customers','driver_account','payment_receipt','services','service_rate_history','invoices','invoice_manager','cashbox','periods','finance_health','reports','finance_center','receipt','bills','pos','commissions','templates','settings','activity','profile','driver_lookup','global_search','dashboard_detail','service_rate_quotes','user_preferences','user_photo','my_photo','template_logo','appointments','queue_public','queue_pager','queue_events','queue_heartbeat'];
+$valid = ['extension_api','registry_reference','freight_registry','correspondence','sms_center','sms_reports','sms_settings','registry_import','expense_reports','expense_attachment','expenses','branches','branch_users','bank_accounts','login','logout','dashboard','companies','users','roles','customers','driver_account','payment_receipt','services','service_rate_history','invoices','invoice_manager','cashbox','periods','finance_health','reports','finance_center','receipt','bills','pos','commissions','templates','settings','activity','profile','driver_lookup','global_search','dashboard_detail','service_rate_quotes','user_preferences','user_photo','my_photo','template_logo','appointment_queue','appointment_lookup','appointments','queue_public','queue_pager','queue_events','queue_heartbeat'];
 if (!in_array($page, $valid, true)) { http_response_code(404); exit('صفحه پیدا نشد'); }
 if($page==='queue_heartbeat') appointment_pager_heartbeat();
 if (in_array($page,['queue_public','queue_pager','queue_events'],true)) {
@@ -285,6 +285,8 @@ if ($page==='invoice_manager' && ($_GET['amount_editor']??'')==='1') {
     render_invoice_revision_form($tenant,$invoice,true);
     exit;
 }
+if($page==='appointment_queue'){require_login();appointment_operator_snapshot(tenant_id());}
+if($page==='appointment_lookup'){require_login();appointment_lookup_api(tenant_id());}
 if ($page==='driver_lookup') {
     require_login(); tenant_id();
     if (!can('customers.view') && !can('invoices.create')) { http_response_code(403); exit; }
@@ -759,7 +761,7 @@ try {
                 audit('service.create',$title);
                 db()->commit();
             } catch(Throwable $ex) {db()->rollBack();throw $ex;}
-            redirect_service_branch($branch,'خدمت ثبت شد.');
+            redirect_service_branch($branch,'خدمت ثبت شد.',$driverType);
         }
         if ($page === 'services' && $action === 'update') {
             require_admin(); $tenant=tenant_id();
@@ -776,7 +778,7 @@ try {
                 audit('service.update',(string)$id);
                 db()->commit();
             } catch(Throwable $ex) {db()->rollBack();throw $ex;}
-            redirect_service_branch($branch,'مشخصات و وضعیت خدمت به‌روزرسانی شد.');
+            redirect_service_branch($branch,'مشخصات و وضعیت خدمت به‌روزرسانی شد.',(string)query('SELECT driver_type FROM services WHERE id=? AND company_id=? AND branch_id=?',[$id,$tenant,$branch])->fetchColumn());
         }
         if ($page === 'services' && $action === 'copy_branch') {
             require_admin();$tenant=tenant_id();$actor=(int)user()['id'];
@@ -785,10 +787,11 @@ try {
             db()->beginTransaction();
             try {
                 query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
-                $copied=copy_branch_service_rates($tenant,$source,$target,$actor);
+                $copyType=freight_driver_type($_POST['driver_type']??'taxi',$tenant);
+                $copied=copy_branch_service_rates($tenant,$source,$target,$actor,$copyType);
                 db()->commit();
             } catch(Throwable $ex) {db()->rollBack();throw $ex;}
-            redirect_service_branch($target,$copied.' خدمت جاری در شعبه مقصد کپی شد.');
+            redirect_service_branch($target,$copied.' خدمت جاری در شعبه مقصد کپی شد.',$copyType);
         }
         if ($page === 'invoices' && $action === 'add') {
             require_permission('invoices.create');
@@ -1105,7 +1108,7 @@ try {
         if (in_array($page,['branches','branch_users','bank_accounts'],true)) company_resources_post($page,$action);
         if ($page==='expenses') expense_handle_post($action);
         if ($page==='cashbox') cashbox_handle_post($action);
-        if ($page==='appointments' && str_starts_with($action,'appointment_')) { appointment_handle($action,tenant_id()); redirect('appointments','تغییر نوبت‌دهی ثبت شد.'); }
+        if ($page==='appointments' && str_starts_with($action,'appointment_')) { appointment_handle($action,tenant_id()); $_SESSION['flash']=$_SESSION['flash']??'تغییر نوبت‌دهی ثبت شد.'; header('Location: ?page=appointments&branch_id='.(int)($_POST['branch_id']??0));exit; }
         if ($page==='periods' && $action==='lock_period') {
             require_permission('periods.manage');
             accounting_lock_period(tenant_id(),(int)user()['id'],
@@ -1137,6 +1140,7 @@ if ($page==='driver_account') { require_permission('customers.view'); require_pe
 if ($page==='invoice_manager') require_permission('invoices.view');
 if ($page==='cashbox') require_permission('cashbox.view');
 if ($page==='appointments') require_permission('invoices.create');
+if($page==='appointments'&&isset($_GET['appointment_export'])){try{appointment_report_export(tenant_id());}catch(Throwable $ex){http_response_code(422);$error=$ex instanceof RuntimeException&&!$ex instanceof PDOException?$ex->getMessage():'تهیه گزارش نوبت‌دهی ممکن نیست.';}}
 if ($page==='periods'||$page==='finance_health') require_permission('periods.manage');
 if ($page==='invoices' && !can('invoices.view') && !can('invoices.create')) { http_response_code(403); exit('دسترسی مجاز نیست'); }
 if ($page==='receipt'||$page==='payment_receipt') require_permission('invoices.view');
@@ -1581,10 +1585,10 @@ $userListSQL=user_photo_table_ready()?'SELECT u.id,u.full_name,u.username,u.role
 <?php if(!branch_service_rates_ready()): ?><div class="alert error">برای مدیریت تعرفه‌های شعب، ابتدا مهاجرت دیتابیس ۰۶۱ را اجرا کنید.</div><?php else: ?>
 <?php $serviceBranches=branch_choices((int)$tenant,(int)user()['id']);$serviceBranchId=(int)($serviceBranches[0]['id']??0);$serviceDriverTypeUi=freight_workflows_enabled((int)$tenant)&&($_GET['driver_type']??'')==='freight'?'freight':'taxi';foreach($serviceBranches as $branch){if((string)$branch['id']===(string)($_GET['branch_id']??'')){$serviceBranchId=(int)$branch['id'];break;}} ?>
 <div class="heading"><h1><?=$serviceDriverTypeUi==='freight'?'تعرفه حمل‌ونقل بار درون‌شهری':'تعرفه‌های تاکسیرانی'?></h1><?php if(user()['role']!=='operator'&&$serviceBranchId): ?><button type="button" data-dialog-open="serviceCreate">+ خدمت جدید</button><?php endif; ?></div>
-<?php if($serviceBranchId): ?><form method="get" class="card"><input type="hidden" name="page" value="services"><input type="hidden" name="driver_type" value="<?=e($serviceDriverTypeUi)?>"><label>شعبه<select name="branch_id" onchange="this.form.submit()" required><?php foreach($serviceBranches as $branch): ?><option value="<?=e($branch['id'])?>" <?=$serviceBranchId===(int)$branch['id']?'selected':''?>><?=e($branch['name'])?></option><?php endforeach; ?></select></label><noscript><button>نمایش تعرفه</button></noscript></form><?php else: ?><div class="alert error">شعبهٔ فعال و مجاز برای این حساب وجود ندارد.</div><?php endif; ?>
+<?php if($serviceBranchId): ?><form method="get" class="card"><input type="hidden" name="page" value="services"><input type="hidden" name="driver_type" value="<?=e($serviceDriverTypeUi)?>"><label>شعبه<select name="branch_id" required><?php foreach($serviceBranches as $branch): ?><option value="<?=e($branch['id'])?>" <?=$serviceBranchId===(int)$branch['id']?'selected':''?>><?=e($branch['name'])?></option><?php endforeach; ?></select></label><button>نمایش تعرفه</button></form><?php else: ?><div class="alert error">شعبهٔ فعال و مجاز برای این حساب وجود ندارد.</div><?php endif; ?>
 <?php if(user()['role']!=='operator'&&$serviceBranchId): ?>
 <dialog id="serviceCreate" class="app-dialog"><form method="post" class="stack"><?=csrf_field()?><input type="hidden" name="action" value="add"><input type="hidden" name="branch_id" value="<?=e($serviceBranchId)?>"><h2>ثبت خدمت جدید در این شعبه</h2><label>عنوان خدمت<input name="title" maxlength="200" required></label><?php if(freight_workflows_enabled((int)$tenant)): ?><label>فهرست خدمات<select name="driver_type"><option value="taxi" <?=$serviceDriverTypeUi==='taxi'?'selected':''?>>تاکسیرانی</option><option value="freight" <?=$serviceDriverTypeUi==='freight'?'selected':''?>>حمل‌ونقل بار</option></select></label><?php else: ?><input type="hidden" name="driver_type" value="taxi"><?php endif; ?><label>مبلغ (تومان)<input name="price" type="text" inputmode="numeric" data-money-input data-currency="تومان" maxlength="22" required></label><div class="dialog-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button>ذخیره خدمت</button></div></form></dialog>
-<?php if(count($serviceBranches)>1): ?><section class="card"><h2>کپی تعرفهٔ جاری از شعبهٔ دیگر</h2><p class="muted">خدمات فعال مبدأ با عنوان و نرخ معتبر امروز در این شعبه کپی می‌شوند. خدماتی که فقط در مقصد وجود دارند غیرفعال می‌شوند؛ فاکتورهای قبلی تغییر نمی‌کنند.</p><form method="post" class="form-grid"><?=csrf_field()?><input type="hidden" name="action" value="copy_branch"><input type="hidden" name="target_branch_id" value="<?=e($serviceBranchId)?>"><label>شعبه مبدأ<select name="source_branch_id" required><option value="">انتخاب کنید</option><?php foreach($serviceBranches as $branch): if((int)$branch['id']===$serviceBranchId)continue; ?><option value="<?=e($branch['id'])?>"><?=e($branch['name'])?></option><?php endforeach; ?></select></label><div class="dialog-actions"><button>کپی در شعبهٔ انتخاب‌شده</button></div></form></section><?php endif; ?>
+<?php if(count($serviceBranches)>1): ?><section class="card"><h2>کپی تعرفهٔ جاری از شعبهٔ دیگر</h2><p class="muted">خدمات فعال مبدأ با عنوان و نرخ معتبر امروز در این شعبه کپی می‌شوند. خدماتی که فقط در مقصد وجود دارند غیرفعال می‌شوند؛ فاکتورهای قبلی تغییر نمی‌کنند.</p><form method="post" class="form-grid"><?=csrf_field()?><input type="hidden" name="action" value="copy_branch"><input type="hidden" name="driver_type" value="<?=e($serviceDriverTypeUi)?>"><input type="hidden" name="target_branch_id" value="<?=e($serviceBranchId)?>"><label>شعبه مبدأ<select name="source_branch_id" required><option value="">انتخاب کنید</option><?php foreach($serviceBranches as $branch): if((int)$branch['id']===$serviceBranchId)continue; ?><option value="<?=e($branch['id'])?>"><?=e($branch['name'])?></option><?php endforeach; ?></select></label><div class="dialog-actions"><button>کپی در شعبهٔ انتخاب‌شده</button></div></form></section><?php endif; ?>
 <?php endif; ?>
 <?php if($serviceBranchId): ?><div class="card table-wrap"><table><thead><tr><th>شناسه</th><th>عنوان خدمت</th><th>فهرست</th><th>مبلغ</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody><?php foreach(query('SELECT id,title,price,is_active,driver_type FROM services WHERE company_id=? AND branch_id=? AND driver_type=? ORDER BY id DESC',[$tenant,$serviceBranchId,$serviceDriverTypeUi])->fetchAll() as $r): ?><tr><td><?=e($r['id'])?></td><td><?=e($r['title'])?></td><td><?=($r['driver_type']??'taxi')==='freight'?'حمل‌ونقل بار':'تاکسیرانی'?></td><td><span class="money-value"><?=money_toman($r['price'])?></span></td><td><span class="status-chip <?=$r['is_active']?'status-good':'status-muted'?>"><?=$r['is_active']?'فعال':'غیرفعال'?></span></td><td><?php if(user()['role']!=='operator'): ?><button type="button" class="small secondary" data-dialog-open="serviceEdit<?=e($r['id'])?>">ویرایش</button> <a class="small button-link" href="?page=service_rate_history&amp;id=<?=e($r['id'])?>&amp;driver_type=<?=e($r['driver_type']??'taxi')?>">تاریخچه تعرفه</a><dialog id="serviceEdit<?=e($r['id'])?>" class="app-dialog"><form method="post" class="stack"><?=csrf_field()?><input type="hidden" name="action" value="update"><input type="hidden" name="branch_id" value="<?=e($serviceBranchId)?>"><input type="hidden" name="service_id" value="<?=e($r['id'])?>"><h2>ویرایش خدمت</h2><label>عنوان خدمت<input name="title" maxlength="200" value="<?=e($r['title'])?>" required></label><label>مبلغ (تومان)<input name="price" type="text" inputmode="numeric" data-money-input data-currency="تومان" maxlength="22" value="<?=e($r['price'])?>" required></label><label>شروع اعتبار نرخ جدید (شمسی، اختیاری؛ پیش‌فرض امروز)</label><div class="jalali-field"><input name="effective_from" type="hidden" data-jalali-iso data-jalali-output="jalali"><button type="button" class="secondary" data-jalali-open>انتخاب شروع اعتبار</button></div><label>دلیل تغییر تعرفه<input name="change_reason" maxlength="500" placeholder="در صورت تغییر نرخ یا عنوان، دلیل الزامی است"></label><label class="choice"><input type="checkbox" name="is_active" value="1" <?=$r['is_active']?'checked':''?>>فعال باشد</label><div class="dialog-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button>ذخیره تغییرات</button></div></form></dialog><?php endif; ?></td></tr><?php endforeach; ?></tbody></table></div><?php endif; ?>
 <?php endif; ?>

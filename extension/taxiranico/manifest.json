@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "minimum_chrome_version": "102",
   "name": "صدوریار برای سامانه‌های رانندگان",
-  "version": "0.6.17",
+  "version": "0.6.18",
   "description": "صدور فاکتور تاکسیرانی و حمل‌ونقل بار در صدوریار",
   "permissions": [
     "activeTab",
