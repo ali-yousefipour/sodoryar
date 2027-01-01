@@ -147,6 +147,7 @@ function appointment_display_people(array $rows,int $company,int $branch): array
             $operator=query("SELECT u.full_name FROM appointment_events ev JOIN users u ON u.id=ev.actor_id AND u.company_id=ev.company_id AND u.is_active=1 WHERE ev.company_id=? AND ev.branch_id=? AND ev.appointment_id=? AND ev.to_status IN ('called','serving') ORDER BY ev.id DESC LIMIT 1",[$company,$branch,(int)$row['id']])->fetchColumn();
             if($operator)$row['operator']=(string)$operator;
         }
+        if(isset($row['booth']))$row['booth']=fa_digits((string)$row['booth']);
         if(isset($row['number']))$row['number']=appointment_number_label((string)$row['number']);
         if(isset($row['queue_number']))$row['queue_number']=appointment_number_label((string)$row['queue_number']);
         unset($row['id']);

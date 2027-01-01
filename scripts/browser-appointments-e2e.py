@@ -87,7 +87,8 @@ def main():
         for width in [390,1366]:
             pager.set_viewport_size({'width':width,'height':844})
             pager.screenshot(path=str(OUTPUT/f'queue-display-{width}.png'),full_page=True)
-            assert pager.evaluate('document.documentElement.scrollWidth<=window.innerWidth+1')
+            signage_overflow=pager.evaluate("() => [...document.querySelectorAll('main,main *')].map(el=>({tag:el.tagName,cls:el.className,left:el.getBoundingClientRect().left,right:el.getBoundingClientRect().right})).filter(r=>r.right>innerWidth+1||r.left< -1).slice(0,12)")
+            assert pager.evaluate('document.documentElement.scrollWidth<=window.innerWidth+1'),str(signage_overflow)
             page.set_viewport_size({'width':width,'height':844})
             page.evaluate("window.scrollTo({top:0,left:0,behavior:'instant'})")
             page.screenshot(path=str(OUTPUT/f'appointments-{width}.png'),full_page=True)
