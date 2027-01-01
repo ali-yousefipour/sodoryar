@@ -14,6 +14,9 @@ def main():
         context,page=log_in(browser,"ci_manager_a")
         page.goto(f"{ORIGIN}/?page=appointments")
         expect(page.locator(".appointment-workspace")).to_be_visible()
+        assert page.locator('input[name="display_show_person"]').count()==1
+        assert page.locator('input[name="display_count"]').count()==1
+        assert page.locator('select[name="audio_mode"]').count()==1
         branch=page.locator('.appointment-toolbar select[name="branch_id"]').input_value()
         page.locator('.appointment-admin summary').click()
         service=page.locator('form').filter(has=page.locator('[name="action"][value="appointment_service"]'))
