@@ -862,6 +862,8 @@ query('UPDATE appointment_branch_settings SET display_show_person=1 WHERE compan
 $shown=appointment_display_people($displayInput,$companyA,$branch);
 integration_assert(($shown[0]['person']??'')==='CI public Visitor','Explicit branch name opt-in did not work');
 $foreignNames=appointment_display_people($displayInput,$companyB,$branch);
-integration_assert(!isset($foreignNames[0]['person']),'Cross-company public name disclosure');
+integration_assert(!isset($foreignNames[0]['person'])&&!isset($foreignNames[0]['operator']),'Cross-company public name/staff disclosure');
+integration_assert(($shown[0]['number']??'')==='۱','Display must hide internal service prefix');
+integration_assert(!empty($shown[0]['operator']),'Scoped call history must identify the serving operator');
 query('UPDATE appointment_branch_settings SET display_show_person=0 WHERE company_id=? AND branch_id=?',[$companyA,$branch]);
 echo "PASS: public visitor names require branch opt-in and preserve tenant scope.\n";

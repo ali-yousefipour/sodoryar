@@ -330,7 +330,7 @@ function financial_control_exceptions(int $tenant,array $filter,int $limit=100):
 
 function activity_action_label(string $action): string {
     static $labels=[
-        'appointment.settings'=>'تغییر تنظیمات نمایشگر و پیجر شعبه','appointment.sms_route'=>'تعیین کد پیامکی خدمت شعبه','appointment.sms.confirm'=>'تأیید دستی پیامک و صدور نوبت','appointment.report.export'=>'دریافت خروجی اکسل نوبت‌ها','company.resources.branch_users.appointment_booth'=>'تعیین شماره باجه کاربر در شعبه',
+        'appointment.booth'=>'تعیین باجه کاربر شعبه','appointment.settings'=>'تغییر تنظیمات نمایشگر و پیجر شعبه','appointment.sms_route'=>'تعیین کد پیامکی خدمت شعبه','appointment.sms.confirm'=>'تأیید دستی پیامک و صدور نوبت','appointment.report.export'=>'دریافت خروجی اکسل نوبت‌ها','company.resources.branch_users.appointment_booth'=>'تعیین شماره باجه کاربر در شعبه',
         'login'=>'ورود به سامانه','auth.logout_all'=>'خروج از همه نشست‌ها','auth.reauth'=>'تأیید دوباره هویت','auth.reauth.failed'=>'تأیید هویت ناموفق',
         'company.create'=>'ایجاد شرکت','company.update'=>'ویرایش شرکت','company.activate'=>'فعال‌سازی شرکت','company.deactivate'=>'غیرفعال‌سازی شرکت','company.archive'=>'بایگانی شرکت','company.restore'=>'بازیابی شرکت','company.services.defaults'=>'افزودن خدمات پیش‌فرض شرکت',
         'user.create'=>'ایجاد کاربر','user.update'=>'ویرایش کاربر','user.activate'=>'فعال‌سازی کاربر','user.deactivate'=>'غیرفعال‌سازی کاربر','user.archive'=>'بایگانی کاربر','user.restore'=>'بازیابی کاربر','user.permissions.update'=>'تغییر دسترسی‌های کاربر','user.document_scope.update'=>'تغییر محدوده اسناد کاربر','user.role.assign'=>'تغییر نقش کاربر','user.photo.update'=>'تغییر تصویر کاربر','password.admin_reset'=>'بازنشانی رمز عبور توسط مدیر','password.change'=>'تغییر رمز عبور',

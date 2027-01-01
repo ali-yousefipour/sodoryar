@@ -43,7 +43,8 @@
     if (!voices.length) { soundReady = false; audio.textContent = 'صدای فارسی در این مرورگر پیدا نشد. صدای فارسی سیستم را نصب کنید یا پیجر را روی دستگاه دارای گفتار فارسی باز کنید. فراخوان‌ها در صف باقی می‌مانند.'; }
   };
   const digits = value => String(value).replace(/[۰-۹]/g, c => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[٠-٩]/g, c => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)));
-  const announcement = event => `شماره نوبت ${digits(event.number).replace(/[-_]/g, ' ')}، لطفاً به باجه ${digits(event.booth || '')} مراجعه کنید.`;
+  const numberLabel = value => { const found = digits(value).match(/(?:^|[-_])([0-9]+)$/); return found ? String(Number(found[1])).replace(/[0-9]/g,c=>'۰۱۲۳۴۵۶۷۸۹'[c]) : String(value); };
+  const announcement = event => `شماره نوبت ${digits(numberLabel(event.number))}، لطفاً به باجه ${digits(event.booth || '')} مراجعه کنید.`;
   const playRecording = (event, done) => {
     if(!recordedPlayer){soundReady=false;enable.disabled=false;audio.textContent='بستهٔ صوت بارگیری نشد؛ صفحه را تازه‌سازی و اتصال فایل‌های صوت را بررسی کنید.';return;}
     speaking=true;
@@ -69,7 +70,7 @@
   const drain = () => {
     if (!pager || !tabOwnsPager || !soundReady || !leaseActive || speaking || !pending.length) return;
     const event = pending[0];
-    latest.textContent = `در حال فراخوان: ${event.number}، باجه ${event.booth || 'نامشخص'}`;
+    latest.textContent = `در حال فراخوان: ${numberLabel(event.number)}، باجه ${event.booth || 'نامشخص'}`;
     const completed = () => {
       pending = pending.filter(item => item.id !== event.id); save(); audio.textContent = 'صدا فعال است؛ فراخوان با موفقیت پخش شد.'; drain();
     };
@@ -96,8 +97,13 @@
     const board = root.querySelector('.queue-current'); board.replaceChildren();
     if (!rows.length) { const empty = document.createElement('p'); empty.textContent = 'در انتظار فراخوان نوبت بعدی'; board.append(empty); }
     rows.forEach(row => {
-      const card = document.createElement('article');
-      [row.number, ...(row.person ? [row.person] : []), ...(root.dataset.showService === '1' ? [row.service] : []), ...(root.dataset.showBooth === '1' ? [`باجه ${row.booth || '—'}`] : []), row.status === 'serving' ? 'در حال خدمت' : (row.status === 'completed' ? 'خدمت پایان یافت' : (row.status === 'no_show' ? 'عدم حضور' : 'لطفاً مراجعه کنید'))].forEach((value, i) => { const el = document.createElement(i === 0 ? 'strong' : 'span'); el.textContent = value;if(row.person&&i===1)el.className='queue-person'; card.append(el); });
+      const card = document.createElement('article'); card.className='queue-ticket';
+      const add=(tag,value,className)=>{const el=document.createElement(tag);el.textContent=value;el.className=className;card.append(el);};
+      add('span','شماره نوبت','queue-ticket-label');add('strong',numberLabel(row.number),'queue-ticket-number');
+      if(root.dataset.showService==='1')add('span',row.service,'queue-service');
+      if(row.person)add('span',row.person,'queue-person');
+      if(root.dataset.showBooth==='1')add('span',`باجه ${row.booth || '—'}${row.operator ? ` (${row.operator})` : ''}`,'queue-booth');
+      add('span',row.status==='serving'?'در حال خدمت':'لطفاً مراجعه کنید','queue-ticket-status');
       board.append(card);
     });
   };
@@ -113,7 +119,7 @@
         if (event.id <= last) continue;
         if (pager && pending.length >= 100) { audio.textContent = 'صف صوت پر است؛ فراخوان‌های معوق را بررسی کنید.'; break; }
         if (pager) pending.push(event);
-        last = event.id; save(); latest.textContent = `آخرین فراخوان: ${event.number}، باجه ${event.booth || 'نامشخص'}`;
+        last = event.id; save(); latest.textContent = `آخرین فراخوان: ${numberLabel(event.number)}، باجه ${event.booth || 'نامشخص'}`;
       }
       if (Array.isArray(payload.current)) renderCurrent(payload.current);
       drain();

@@ -91,7 +91,11 @@ function appointment_settings_save(int $tenant,int $branch,array $input): void {
     $title=trim((string)($input['display_title']??''));$message=trim((string)($input['display_message']??''));
     $theme=(string)($input['display_theme']??'teal');$audio=(string)($input['audio_mode']??'recorded');$count=(int)($input['display_count']??6);
     if($title===''||mb_strlen($title)>120||mb_strlen($message)>240||!in_array($theme,['teal','navy','light','dark','blue'],true)||!in_array($audio,['recorded','speech'],true)||$count<1||$count>12)throw new RuntimeException('تنظیمات نمایشگر معتبر نیست.');
+    $columns=(int)($input['display_columns']??3);if($columns<1||$columns>4)throw new RuntimeException('تعداد ستون‌ها باید بین ۱ و ۴ باشد.');
     query('UPDATE appointment_branch_settings SET display_title=?,display_message=?,display_theme=?,display_count=?,audio_mode=? WHERE company_id=? AND branch_id=?',[$title,$message,$theme,$count,$audio,$tenant,$branch]);
+    if(appointment_display_ready()){
+        query('UPDATE appointment_branch_settings SET display_columns=?,display_show_booth=? WHERE company_id=? AND branch_id=?',[$columns,isset($input['display_show_booth'])?1:0,$tenant,$branch]);
+    }
     if(appointment_public_names_ready())query('UPDATE appointment_branch_settings SET display_show_person=? WHERE company_id=? AND branch_id=?',[isset($input['display_show_person'])?1:0,$tenant,$branch]);
     audit('appointment.settings',json_encode(['branch_id'=>$branch],JSON_THROW_ON_ERROR),$tenant);
 }
@@ -138,7 +142,44 @@ function appointment_display_people(array $rows,int $company,int $branch): array
             $person=query('SELECT v.first_name,v.last_name FROM appointments a JOIN appointment_visitors v ON v.id=a.visitor_id AND v.company_id=a.company_id AND v.branch_id=a.branch_id WHERE a.company_id=? AND a.branch_id=? AND a.id=?',[$company,$branch,(int)$row['id']])->fetch();
             if($person){$name=trim($person['first_name'].' '.$person['last_name']);if($name!==''&&$name!=='مراجعه‌کننده')$row['person']=$name;}
         }
+        // Public staff attribution comes from the scoped call/service audit, never a browser-supplied name.
+        if(appointment_intake_ready()){
+            $operator=query("SELECT u.full_name FROM appointment_events ev JOIN users u ON u.id=ev.actor_id AND u.company_id=ev.company_id AND u.is_active=1 WHERE ev.company_id=? AND ev.branch_id=? AND ev.appointment_id=? AND ev.to_status IN ('called','serving') ORDER BY ev.id DESC LIMIT 1",[$company,$branch,(int)$row['id']])->fetchColumn();
+            if($operator)$row['operator']=(string)$operator;
+        }
+        if(isset($row['booth']))$row['booth']=fa_digits((string)$row['booth']);
+        if(isset($row['number']))$row['number']=appointment_number_label((string)$row['number']);
+        if(isset($row['queue_number']))$row['queue_number']=appointment_number_label((string)$row['queue_number']);
         unset($row['id']);
     }unset($row);
     return $rows;
+}
+
+/** Internal service prefixes remain durable; only the human-facing ticket number is shortened. */
+function appointment_number_label(string $number): string {
+    $ascii=ascii_digits($number);
+    if(preg_match('/(?:^|[-_])([0-9]+)$/D',$ascii,$match))return fa_digits(ltrim($match[1],'0')?:'0');
+    return fa_digits($number);
+}
+function appointment_booth_save(int $tenant,int $branch,int $actor,string $booth): void {
+    require_admin();
+    $booth=trim(ascii_digits($booth));
+    if(!preg_match('/^[0-9]{1,4}$/D',$booth)||(int)$booth<1)throw new RuntimeException('شماره باجه باید عددی بین ۱ تا ۹۹۹۹ باشد.');
+    if(!appointment_actor_valid($tenant,$branch,$actor))throw new RuntimeException('کاربر فعال و مجاز همین شعبه را انتخاب کنید.');
+    query('INSERT INTO user_branch_assignments(company_id,user_id,branch_id,appointment_booth) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE appointment_booth=VALUES(appointment_booth)',[$tenant,$actor,$branch,(string)(int)$booth]);
+    audit('appointment.booth',json_encode(['branch_id'=>$branch,'user_id'=>$actor],JSON_THROW_ON_ERROR),$tenant);
+}
+function appointment_public_guide(int $tenant,int $branch): string {
+    $html='<section class="queue-guide" aria-labelledby="queueGuideTitle"><h2 id="queueGuideTitle">چگونه نوبت بگیریم؟</h2><p>برای دریافت نوبت حضوری، به اپراتور شعبه مراجعه کنید.</p>';
+    if(appointment_intake_ready()&&function_exists('sms_settings_ready')&&sms_settings_ready()){
+        $settings=sms_settings_public($tenant);
+        $line=trim((string)($settings['provider_line']??''));
+        if($settings&&!empty($settings['enabled'])&&$settings['connection_status']==='verified'&&preg_match('/^[+]?[0-9]{3,32}$/D',$line)&&(!$settings['expected_line']||$settings['expected_line']===$line)){
+            $routes=query('SELECT r.sms_code,s.title FROM appointment_sms_routes r JOIN appointment_services s ON s.id=r.service_id AND s.company_id=r.company_id AND s.branch_id=r.branch_id AND s.is_active=1 WHERE r.company_id=? AND r.branch_id=? AND r.is_active=1 ORDER BY s.title',[$tenant,$branch])->fetchAll();
+            $html.='<p>شماره سامانه پیامکی شرکت: <bdi class="queue-sms-line">'.e(fa_digits($line)).'</bdi></p>';
+            if($routes){$html.='<p>برای نوبت پیامکی، فقط عدد خدمت را به شماره بالا ارسال کنید.</p><ul>';foreach($routes as $route)$html.='<li><span>'.e($route['title']).'</span><strong>عدد '.e(fa_digits($route['sms_code'])).'</strong></li>';$html.='</ul>';}
+            else $html.='<p>دریافت نوبت پیامکی برای این شعبه هنوز فعال نشده است.</p>';
+        }else $html.='<p>شماره پیامکی تأییدشده برای این شرکت تنظیم نشده است؛ نوبت را حضوری دریافت کنید.</p>';
+    }
+    return $html.'</section>';
 }
