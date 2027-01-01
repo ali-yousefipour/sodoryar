@@ -863,4 +863,5 @@ $shown=appointment_display_people($displayInput,$companyA,$branch);
 integration_assert(($shown[0]['person']??'')==='CI public Visitor','Explicit branch name opt-in did not work');
 $foreignNames=appointment_display_people($displayInput,$companyB,$branch);
 integration_assert(!isset($foreignNames[0]['person']),'Cross-company public name disclosure');
+query('UPDATE appointment_branch_settings SET display_show_person=0 WHERE company_id=? AND branch_id=?',[$companyA,$branch]);
 echo "PASS: public visitor names require branch opt-in and preserve tenant scope.\n";
