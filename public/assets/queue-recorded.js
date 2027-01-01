@@ -22,7 +22,35 @@
     if(!/^[0-9]{1,4}$/.test(booth))throw new Error('برای پخش ضبط‌شده، باجهٔ عددی ۱ تا ۹۹۹۹ تعیین کنید.');
     return ['number',...integerClips(match[1]),'booth',...integerClips(booth),'please'];
   };
+  // Decode the full announcement before starting; individual HTTP requests never
+  // introduce a pause between the ticket number and booth.
+  const buffered=()=>{
+    const Context=window.AudioContext||window.webkitAudioContext;
+    const context=new Context(),cache=new Map();let source=null,cancel=null;
+    const load=clip=>{
+      if(!cache.has(clip))cache.set(clip,fetch(`assets/queue-audio/${clip}.wav`,{credentials:'same-origin'}).then(r=>{if(!r.ok)throw new Error('audio');return r.arrayBuffer();}).then(b=>context.decodeAudioData(b)).catch(e=>{cache.delete(clip);throw e;}));
+      return cache.get(clip);
+    };
+    const play=async clips=>{
+      if(cancel)throw new Error('فراخوان دیگری در حال پخش است.');
+      await context.resume();
+      const buffers=await Promise.all(clips.map(load));
+      const length=buffers.reduce((n,b)=>n+b.length,0);
+      const combined=context.createBuffer(1,length,context.sampleRate),output=combined.getChannelData(0);let offset=0;
+      for(const buffer of buffers){output.set(buffer.getChannelData(0),offset);offset+=buffer.length;}
+      return new Promise((resolve,reject)=>{
+        let finished=false,timer;
+        const finish=error=>{if(finished)return;finished=true;clearTimeout(timer);cancel=null;if(source){source.onended=null;source.disconnect();source=null;}error?reject(error):resolve();};
+        source=context.createBufferSource();source.buffer=combined;source.connect(context.destination);source.onended=()=>finish();
+        cancel=()=>{if(source)source.stop();finish(new Error('پخش فراخوان متوقف شد؛ دوباره تلاش کنید.'));};
+        timer=setTimeout(()=>{if(source)source.stop();finish(new Error('پخش کامل نشد؛ صدا را دوباره فعال کنید.'));},(combined.duration+5)*1000);
+        try{source.start();}catch(error){finish(error);}
+      });
+    };
+    return {test:()=>play(plan({number:'1',booth:'1'})),announce:event=>play(plan(event)),stop:()=>{if(cancel)cancel();}};
+  };
   const create=()=>{
+    if(typeof window!=='undefined'&&(window.AudioContext||window.webkitAudioContext))return buffered();
     const player=new Audio();player.preload='auto';
     let stopped=false,timer=null;
     const play=clips=>new Promise((resolve,reject)=>{
