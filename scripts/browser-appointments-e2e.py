@@ -14,6 +14,9 @@ def main():
         context,page=log_in(browser,"ci_manager_a")
         page.goto(f"{ORIGIN}/?page=appointments")
         expect(page.locator(".appointment-workspace")).to_be_visible()
+        assert page.locator('input[name="display_show_person"]').count()==1
+        assert page.locator('input[name="display_count"]').count()==1
+        assert page.locator('select[name="audio_mode"]').count()==1
         branch=page.locator('.appointment-toolbar select[name="branch_id"]').input_value()
         page.locator('.appointment-admin summary').click()
         service=page.locator('form').filter(has=page.locator('[name="action"][value="appointment_service"]'))
@@ -49,6 +52,17 @@ def main():
         token=pager.locator('[data-queue-token]').get_attribute('data-queue-token')
         public=context.request.get(f"{ORIGIN}/?page=queue_events&token={token}").json()
         assert all(set(r)=={'number','booth','status','service'} for r in public['current'])
+        page.locator('.appointment-admin summary').click()
+        design=page.locator('form').filter(has=page.locator('[name="action"][value="appointment_display_save"]'))
+        design.locator('[name="display_title"]').fill('CI public queue')
+        design.locator('[name="display_show_person"]').check()
+        design.get_by_role('button',name='ذخیره طراحی',exact=True).click()
+        named=context.request.get(f"{ORIGIN}/?page=queue_events&token={token}").json()
+        assert any(r.get('person')=='CI synthetic visitor Queue QA' for r in named['current'])
+        assert all(set(r)<={'number','booth','status','service','person'} for r in named['current'])
+        pager.reload()
+        expect(pager.locator('.queue-person')).to_contain_text('CI synthetic visitor Queue QA')
+
         row=page.locator('[data-appointment-live] tr').filter(has_text=number)
         row.get_by_role('button',name='شروع خدمت',exact=True).click()
         row=page.locator('[data-appointment-live] tr').filter(has_text=number)

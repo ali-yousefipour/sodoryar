@@ -97,7 +97,7 @@
     if (!rows.length) { const empty = document.createElement('p'); empty.textContent = 'در انتظار فراخوان نوبت بعدی'; board.append(empty); }
     rows.forEach(row => {
       const card = document.createElement('article');
-      [row.number, ...(root.dataset.showService === '1' ? [row.service] : []), ...(root.dataset.showBooth === '1' ? [`باجه ${row.booth || '—'}`] : []), row.status === 'serving' ? 'در حال خدمت' : (row.status === 'completed' ? 'خدمت پایان یافت' : (row.status === 'no_show' ? 'عدم حضور' : 'لطفاً مراجعه کنید'))].forEach((value, i) => { const el = document.createElement(i === 0 ? 'strong' : 'span'); el.textContent = value; card.append(el); });
+      [row.number, ...(row.person ? [row.person] : []), ...(root.dataset.showService === '1' ? [row.service] : []), ...(root.dataset.showBooth === '1' ? [`باجه ${row.booth || '—'}`] : []), row.status === 'serving' ? 'در حال خدمت' : (row.status === 'completed' ? 'خدمت پایان یافت' : (row.status === 'no_show' ? 'عدم حضور' : 'لطفاً مراجعه کنید'))].forEach((value, i) => { const el = document.createElement(i === 0 ? 'strong' : 'span'); el.textContent = value;if(row.person&&i===1)el.className='queue-person'; card.append(el); });
       board.append(card);
     });
   };
