@@ -403,6 +403,19 @@ jobs:
           EOF
           fi
           # Stage new include dependencies and local audio before an active module can reference them.
+          if ! python scripts/verify-queue-audio.py; then
+            lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
+          set cmd:fail-exit yes
+          set xfer:use-temp-file true
+          set ftp:ssl-allow false
+          set ftp:passive-mode true
+          set ftp:prefer-epsv false
+          set net:max-retries 3
+          set net:timeout 30
+          mirror -R --verbose --no-perms --max-errors=1 --parallel=1 deploy-payload/public/assets/queue-audio "$FTP_REMOTE_DIR/assets/queue-audio"
+          bye
+          EOF
+          fi
           lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
           set cmd:fail-exit yes
           set xfer:use-temp-file true
@@ -411,7 +424,6 @@ jobs:
           set ftp:prefer-epsv false
           set net:max-retries 3
           set net:timeout 30
-          mirror -R --verbose --no-perms --parallel=2 deploy-payload/public/assets/queue-audio "$FTP_REMOTE_DIR/assets/queue-audio"
           put deploy-payload/public/assets/queue-recorded.js -o "assets/queue-recorded.js"
           put deploy-payload/public/assets/appointments-workspace.js -o "assets/appointments-workspace.js"
           put deploy-payload/public/assets/appointments.js -o "assets/appointments.js"
