@@ -153,6 +153,7 @@ jobs:
           python scripts/browser-registry-automation-e2e.py
           python scripts/browser-auth-security-e2e.py
           python scripts/browser-extension-ui-e2e.py
+          python scripts/browser-appointments-e2e.py
       - name: Save disposable browser QA screenshots and print sample
         if: always()
         uses: actions/upload-artifact@v4
@@ -401,6 +402,35 @@ jobs:
           bye
           EOF
           fi
+          # Stage new include dependencies and local audio before an active module can reference them.
+          lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
+          set cmd:fail-exit yes
+          set xfer:use-temp-file true
+          set ftp:ssl-allow false
+          set ftp:passive-mode true
+          set ftp:prefer-epsv false
+          set net:max-retries 3
+          set net:timeout 30
+          mirror -R --verbose --no-perms --parallel=2 deploy-payload/public/assets/queue-audio "$FTP_REMOTE_DIR/assets/queue-audio"
+          put deploy-payload/public/assets/queue-recorded.js -o "assets/queue-recorded.js"
+          put deploy-payload/public/assets/appointments-workspace.js -o "assets/appointments-workspace.js"
+          put deploy-payload/public/assets/appointments.js -o "assets/appointments.js"
+          put deploy-payload/public/assets/appointments.css -o "assets/appointments.css"
+          put deploy-payload/_private/src/appointments_intake.php -o "_private/src/appointments_intake.php"
+          put deploy-payload/_private/src/appointments_workspace.php -o "_private/src/appointments_workspace.php"
+          put deploy-payload/_private/src/sms_inbox.php -o "_private/src/sms_inbox.php"
+          put deploy-payload/_private/src/sms_inbox_page.php -o "_private/src/sms_inbox_page.php"
+          get "_private/src/appointments_intake.php" -o "$RUNNER_TEMP/sodoryar-dependency-appointments_intake.php"
+          get "_private/src/appointments_workspace.php" -o "$RUNNER_TEMP/sodoryar-dependency-appointments_workspace.php"
+          get "_private/src/sms_inbox.php" -o "$RUNNER_TEMP/sodoryar-dependency-sms_inbox.php"
+          get "_private/src/sms_inbox_page.php" -o "$RUNNER_TEMP/sodoryar-dependency-sms_inbox_page.php"
+          get "assets/queue-audio/1.wav" -o "$RUNNER_TEMP/sodoryar-audio-one.wav"
+          bye
+          EOF
+          for file in appointments_intake.php appointments_workspace.php sms_inbox.php sms_inbox_page.php; do
+            cmp "deploy-payload/_private/src/$file" "$RUNNER_TEMP/sodoryar-dependency-$file"
+          done
+          cmp deploy-payload/public/assets/queue-audio/1.wav "$RUNNER_TEMP/sodoryar-audio-one.wav"
           # Force freshly built PHP source. This is deliberately separate from vendor.
           lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
           set cmd:fail-exit yes
@@ -470,7 +500,7 @@ jobs:
           set -euo pipefail
           # Read-only FTP readback: verify the critical private source that
           # the public PHP router uses; never expose PHP source over HTTPS.
-          for file in modules.php localization.php reporting.php invoice_numbers.php cashbox.php expenses.php expenses_page.php expense_workflow.php expense_settlement.php expense_returns.php expense_reports.php expense_report_center.php expense_pdf.php finance_schema_health.php registry_import.php registry_import_page.php registry_reference.php registry_queue.php registry_mapping.php sms_settings.php sms_settings_page.php appointments.php freight_registry.php sms_center.php sms_center_page.php sms_reminders.php correspondence.php correspondence_page.php correspondence_rich.php correspondence_organization.php; do
+          for file in modules.php localization.php reporting.php invoice_numbers.php cashbox.php expenses.php expenses_page.php expense_workflow.php expense_settlement.php expense_returns.php expense_reports.php expense_report_center.php expense_pdf.php finance_schema_health.php registry_import.php registry_import_page.php registry_reference.php registry_queue.php registry_mapping.php sms_settings.php sms_settings_page.php appointments.php appointments_intake.php appointments_workspace.php sms_inbox.php sms_inbox_page.php sms_inbox_cli.php freight_registry.php sms_center.php sms_center_page.php sms_reminders.php correspondence.php correspondence_page.php correspondence_rich.php correspondence_organization.php; do
             test -s "deploy-payload/_private/src/$file"
           done
           lftp --user "$FTP_USER" --password "$FTP_PASS" "ftp://$FTP_HOST:21" <<EOF
@@ -506,6 +536,11 @@ jobs:
           get "_private/src/sms_settings.php" -o "$RUNNER_TEMP/sodoryar-readback-sms_settings.php"
           get "_private/src/sms_settings_page.php" -o "$RUNNER_TEMP/sodoryar-readback-sms_settings_page.php"
           get "_private/src/appointments.php" -o "$RUNNER_TEMP/sodoryar-readback-appointments.php"
+          get "_private/src/appointments_intake.php" -o "$RUNNER_TEMP/sodoryar-readback-appointments_intake.php"
+          get "_private/src/appointments_workspace.php" -o "$RUNNER_TEMP/sodoryar-readback-appointments_workspace.php"
+          get "_private/src/sms_inbox.php" -o "$RUNNER_TEMP/sodoryar-readback-sms_inbox.php"
+          get "_private/src/sms_inbox_page.php" -o "$RUNNER_TEMP/sodoryar-readback-sms_inbox_page.php"
+          get "_private/src/sms_inbox_cli.php" -o "$RUNNER_TEMP/sodoryar-readback-sms_inbox_cli.php"
           get "_private/src/freight_registry.php" -o "$RUNNER_TEMP/sodoryar-readback-freight_registry.php"
           get "_private/src/sms_center.php" -o "$RUNNER_TEMP/sodoryar-readback-sms_center.php"
           get "_private/src/sms_center_page.php" -o "$RUNNER_TEMP/sodoryar-readback-sms_center_page.php"
@@ -524,7 +559,7 @@ jobs:
             actual="$(sha256sum "$RUNNER_TEMP/sodoryar-readback-versioned-$file" | cut -d' ' -f1)"
             test "$expected" = "$actual" || { echo "::error::Versioned runtime $file does not match the commit."; exit 1; }
           done
-          for file in modules.php localization.php reporting.php invoice_numbers.php cashbox.php expenses.php expenses_page.php expense_workflow.php expense_settlement.php expense_returns.php expense_reports.php expense_report_center.php expense_pdf.php finance_schema_health.php registry_import.php registry_import_page.php registry_reference.php registry_queue.php registry_mapping.php sms_settings.php sms_settings_page.php appointments.php freight_registry.php sms_center.php sms_center_page.php sms_reminders.php correspondence.php correspondence_page.php correspondence_rich.php correspondence_organization.php; do
+          for file in modules.php localization.php reporting.php invoice_numbers.php cashbox.php expenses.php expenses_page.php expense_workflow.php expense_settlement.php expense_returns.php expense_reports.php expense_report_center.php expense_pdf.php finance_schema_health.php registry_import.php registry_import_page.php registry_reference.php registry_queue.php registry_mapping.php sms_settings.php sms_settings_page.php appointments.php appointments_intake.php appointments_workspace.php sms_inbox.php sms_inbox_page.php sms_inbox_cli.php freight_registry.php sms_center.php sms_center_page.php sms_reminders.php correspondence.php correspondence_page.php correspondence_rich.php correspondence_organization.php; do
             expected="$(sha256sum "deploy-payload/_private/src/$file" | cut -d' ' -f1)"
             actual="$(sha256sum "$RUNNER_TEMP/sodoryar-readback-$file" | cut -d' ' -f1)"
             if [[ "$expected" != "$actual" ]]; then

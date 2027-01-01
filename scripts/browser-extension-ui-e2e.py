@@ -98,9 +98,17 @@ with sync_playwright() as pw:
         page.locator("#nextButton").click()
         page.locator('[data-stage="1"]').wait_for(state="visible")
         assert page.locator("#serviceList input").count()==1
-        page.evaluate("revokePermission()")
+        page.evaluate("""() => {
+          document.getElementById('queueRows').textContent='Synthetic previous account queue';
+          queueRows.push({id:99,status:'waiting'});queueKeys.set('old-account','synthetic');
+          document.getElementById('queuePanel').open=true;
+          revokePermission();
+        }""")
         page.locator("#permissionView").wait_for(state="visible")
         assert page.locator("#invoiceView").is_hidden()
+        assert page.locator('#queueRows').inner_text()==''
+        assert page.locator('#queueBranch option').count()==0
+        assert page.evaluate('queueRows.length===0&&queueKeys.size===0&&!document.getElementById("queuePanel").open')
         assert not errors, errors
         context.close()
     browser.close()

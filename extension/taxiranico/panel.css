@@ -249,3 +249,5 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .driver-type-badge { display: inline-block; margin: 0 0 12px; padding: 5px 10px; border: 1px solid #d8d1e8; border-radius: 999px; background: var(--brand-soft); color: var(--brand-strong); font-weight: 700; }
 .driver-type-badge[data-type="freight"] { border-color: #b7d9d3; background: #e8f4f1; color: #155e52; }
+/* Authenticated, branch-scoped appointment controls. */
+.queue-panel{margin-block:1rem;padding:1rem;border:1px solid #b9cfd2;border-radius:12px;background:#f3faf9;color:#153b40}.queue-panel summary{cursor:pointer;font-weight:700;min-height:44px;align-content:center}.queue-panel>button{margin:.4rem .2rem;min-height:44px}.queue-panel article{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;padding:.8rem 0;border-bottom:1px solid #cbdedd}.queue-panel article strong{font-size:1.2rem;direction:ltr}.queue-panel article button{min-height:44px}.queue-panel :focus-visible{outline:3px solid #006879;outline-offset:3px}

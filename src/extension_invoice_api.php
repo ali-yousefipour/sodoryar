@@ -319,6 +319,21 @@ function sodoryar_extension_api_handle(): never {
             $actor=extension_api_bearer();
             query('UPDATE extension_access_tokens SET revoked_at=NOW() WHERE token_hash=?',[$actor['token_hash']]);audit('extension.logout');extension_api_reply(['loggedOut'=>true]);
         }
+        if(in_array($op,['queue','queue_call'],true)){
+            if(($_SERVER['REQUEST_METHOD']??'')!=='POST')extension_api_reply(['error'=>'روش درخواست مجاز نیست.'],405);
+            [$tenant,$actor,$tokenHash]=extension_api_context();extension_api_limit_driver_lookup($tokenHash);
+            if(!appointment_ready()||!appointment_intake_ready())extension_api_reply(['error'=>'نوبت‌دهی نیازمند مهاجرت ۰۶۵ است.'],503);
+            $input=extension_api_input();$branch=appointment_scope($tenant,$input['branchId']??null);
+            if($op==='queue_call'){
+                $operation=(string)($input['operation']??'next');
+                if(!in_array($operation,['next','call','recall','start','complete'],true))throw new RuntimeException('عملیات فراخوان مجاز نیست.');
+                $result=appointment_command($tenant,$branch,$actor,['operation'=>$operation,'appointment_id'=>$input['appointmentId']??0,'booth'=>appointment_booth($tenant,$branch,$actor),'request_key'=>$input['requestKey']??'']);
+                extension_api_reply(['ok'=>true,'appointmentId'=>$result['id']]);
+            }
+            $rows=query("SELECT id,queue_number,status,booth FROM appointments WHERE company_id=? AND branch_id=? AND queue_date=? AND status IN ('waiting','called','serving') ORDER BY id LIMIT 100",[$tenant,$branch,(new DateTimeImmutable('now',new DateTimeZone('Asia/Tehran')))->format('Y-m-d')])->fetchAll();
+            $online=(bool)query('SELECT pager_seen_at>=NOW()-INTERVAL 60 SECOND FROM appointment_branch_settings WHERE company_id=? AND branch_id=?',[$tenant,$branch])->fetchColumn();
+            extension_api_reply(['rows'=>$rows,'booth'=>appointment_booth($tenant,$branch,$actor),'pagerOnline'=>$online]);
+        }
         if($op==='bootstrap')extension_api_bootstrap();
         if($op==='catalog')extension_api_catalog();
         [$tenant,$actor,$tokenHash]=extension_api_context();

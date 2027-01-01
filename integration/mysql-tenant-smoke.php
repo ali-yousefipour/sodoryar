@@ -31,6 +31,11 @@ function integration_assert(bool $result,string $message): void {
 }
 function apply_sql_fixture(string $path): void {
     $raw=(string)file_get_contents($path);
+    if(defined('SODORYAR_TEST_PRE065')&&basename($path)==='install.sql'){
+        $marker=strpos($raw,'-- Appointment display upgrade 065');
+        if($marker===false)throw new RuntimeException('Appointment upgrade fixture marker missing');
+        $raw=substr($raw,0,$marker);
+    }
     // Files under test use ordinary SQL statements, not stored procedures.
     $raw=(string)preg_replace('/^\s*--[^\n]*(?:\n|$)/m','',$raw);
     foreach (explode(';',$raw) as $statement) {

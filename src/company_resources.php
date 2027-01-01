@@ -49,7 +49,13 @@ function company_resources_post(string $page,string $action): never {
     db()->beginTransaction();
     try {
         query('SELECT id FROM companies WHERE id=? FOR UPDATE',[$tenant])->fetch();
-        if ($page==='branches' && $action==='add') {
+        if($page==='branch_users'&&$action==='appointment_booth'){
+            if(!function_exists('appointment_intake_ready')||!appointment_intake_ready())throw new RuntimeException('ابتدا مهاجرت ۰۶۵ را اجرا کنید.');
+            $branch=branch_require($tenant,$actor,$_POST['branch_id']??null);$uid=(int)($_POST['user_id']??0);$booth=trim((string)($_POST['appointment_booth']??''));
+            if(!preg_match('/^[\p{L}\p{N} _-]{1,40}$/u',$booth))throw new RuntimeException('شماره یا نام باجه معتبر نیست.');
+            if(!query('SELECT 1 FROM user_branch_assignments WHERE company_id=? AND branch_id=? AND user_id=? AND is_active=1 FOR UPDATE',[$tenant,$branch,$uid])->fetchColumn())throw new RuntimeException('تخصیص فعال کاربر به شعبه لازم است.');
+            query('UPDATE user_branch_assignments SET appointment_booth=? WHERE company_id=? AND branch_id=? AND user_id=? AND is_active=1',[$booth,$tenant,$branch,$uid]);
+        } elseif ($page==='branches' && $action==='add') {
             $fields=company_branch_fields($_POST);
             $name=$fields['name'];
             $num=filter_var(ascii_digits((string)($_POST['number']??'')),FILTER_VALIDATE_INT,['options'=>['min_range'=>2,'max_range'=>999999]]);
@@ -164,6 +170,7 @@ function render_company_resources(string $page): void {
         echo '<h1>تخصیص کاربران به شعب</h1><button type="button" data-dialog-open="syBranchAssign">+ تخصیص جدید</button><dialog class="app-dialog sy-resource-dialog" id="syBranchAssign" aria-labelledby="syBranchAssignTitle"><div class="heading"><h2 id="syBranchAssignTitle">تخصیص کاربر</h2><button type="button" class="secondary small" data-dialog-close>بستن</button></div><form method="post" class="form-grid">'.$csrf.'<input type="hidden" name="action" value="assign"><label>کاربر<select name="user_id" required>'.resource_options($users,'full_name').'</select></label><label>شعبه<select name="branch_id" required>'.$options.'</select></label><label><input type="checkbox" name="is_default" value="1">شعبه پیش‌فرض</label><div class="wide dialog-actions"><button type="button" class="secondary" data-dialog-close>انصراف</button><button>ثبت تخصیص</button></div></form></dialog>';
         $assignments=query('SELECT a.*,u.full_name,b.name FROM user_branch_assignments a JOIN users u ON u.id=a.user_id AND u.company_id=a.company_id JOIN branches b ON b.id=a.branch_id AND b.company_id=a.company_id WHERE a.company_id=? ORDER BY u.full_name,b.branch_number',[$tenant])->fetchAll();
         foreach($assignments as $assignment){
+            if((int)$assignment['is_active']&&function_exists('appointment_intake_ready')&&appointment_intake_ready())echo '<form class="card form-grid" method="post">'.$csrf.'<input type="hidden" name="action" value="appointment_booth"><input type="hidden" name="user_id" value="'.(int)$assignment['user_id'].'"><input type="hidden" name="branch_id" value="'.(int)$assignment['branch_id'].'"><label>باجهٔ '.e($assignment['full_name']).' در '.e($assignment['name']).'<input name="appointment_booth" maxlength="40" value="'.e($assignment['appointment_booth']??'۱').'" required></label><button>ذخیره باجه نوبت‌دهی</button></form>';
             echo '<div class="card"><p>'.e($assignment['full_name']).' — '.e($assignment['name']).' — '.((int)$assignment['is_active']?'فعال':'لغوشده').((int)$assignment['is_default']?' — پیش‌فرض':'').'</p>';
             if((int)$assignment['is_active'])echo '<form method="post">'.$csrf.'<input type="hidden" name="action" value="revoke"><input type="hidden" name="user_id" value="'.(int)$assignment['user_id'].'"><input type="hidden" name="branch_id" value="'.(int)$assignment['branch_id'].'"><button class="secondary">لغو دسترسی شعبه</button></form>';
             echo '</div>';
